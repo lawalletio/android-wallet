@@ -2,6 +2,7 @@
 
 package io.lawallet.wallet.ui.screens
 
+import io.lawallet.wallet.ui.LeaveWhenGone
 import io.lawallet.wallet.ui.components.LoadingBox
 import io.lawallet.wallet.ui.components.AmountDisplay
 import io.lawallet.wallet.ui.components.FieldCaption
@@ -719,7 +720,7 @@ fun OnchainWalletDetailScreen(id: String) {
     val privateTitle = stringResource(R.string.onchain_privateKey)
     val scope = rememberCoroutineScope()
     val copied = stringResource(R.string.common_copied)
-    if (w == null) { LaunchedEffect(Unit) { nav.popBackStack() }; return }
+    if (w == null) { LeaveWhenGone(); return }
     LaunchedEffect(id) { runCatching { c.onchainWallets.refresh(id) } }
     val state = states[id]
     val online by c.onchainWallets.connected(w).collectAsState()

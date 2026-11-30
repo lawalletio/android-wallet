@@ -124,6 +124,18 @@ fun rememberSettled(): Boolean {
     LaunchedEffect(Unit) { nav.awaitSettled(); settled = true }
     return settled
 }
+
+/**
+ * Leaves this screen when what it shows is gone (a wallet removed, a draft dropped). Pops only while this screen is
+ * still on top: when the action that removed it already went back, popping again would take the screen below too.
+ */
+@Composable
+fun LeaveWhenGone() {
+    val nav = LocalNav.current
+    val entry = androidx.compose.ui.platform.LocalLifecycleOwner.current as? androidx.navigation.NavBackStackEntry
+    LaunchedEffect(Unit) { if (entry == null || nav.currentBackStackEntry?.id == entry.id) nav.popBackStack() }
+}
+
 /** Shared-element scopes: the layout around the NavHost, and the destination's own enter/exit. */
 @OptIn(ExperimentalSharedTransitionApi::class)
 val LocalSharedScope = staticCompositionLocalOf<SharedTransitionScope?> { null }

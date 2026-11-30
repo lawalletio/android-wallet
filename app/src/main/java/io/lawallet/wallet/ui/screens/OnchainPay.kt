@@ -2,6 +2,7 @@
 
 package io.lawallet.wallet.ui.screens
 
+import io.lawallet.wallet.ui.LeaveWhenGone
 import android.content.ClipboardManager
 import android.content.Intent
 import android.net.Uri
@@ -222,7 +223,7 @@ private fun ColumnScope.OnchainReceiveBody(id: String, onPick: ((String) -> Unit
     val wallets by c.onchain.wallets.collectAsState()
     val states by c.onchainWallets.states.collectAsState()
     val w = wallets.find { it.id == id }
-    if (w == null) { LaunchedEffect(Unit) { nav.popBackStack() }; return }
+    if (w == null) { LeaveWhenGone(); return }
     val address = states[id]?.receive
     var sats by rememberSaveable(id) { mutableStateOf<Long?>(null) }
     var amountOpen by remember { mutableStateOf(false) }
@@ -487,7 +488,7 @@ fun OnchainSendAmountScreen() {
     val c = LocalContainer.current
     val nav = LocalNav.current
     val s = c.flow.onchainSend
-    if (s == null) { LaunchedEffect(Unit) { nav.popBackStack() }; return }
+    if (s == null) { LeaveWhenGone(); return }
     val currencies by c.prefs.currencies.collectAsState()
     val rates by c.rates.rates.collectAsState()
     val states by c.onchainWallets.states.collectAsState()
@@ -566,7 +567,7 @@ fun OnchainSendReviewScreen() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val s0 = c.flow.onchainSend
-    if (s0 == null) { LaunchedEffect(Unit) { nav.popBackStack() }; return }
+    if (s0 == null) { LeaveWhenGone(); return }
     val wallets by c.onchain.wallets.collectAsState()
     val chain = Descriptors.chainOf(s0.address) ?: Chain.MAINNET
     var walletId by rememberSaveable { mutableStateOf(s0.walletId) }
@@ -586,7 +587,7 @@ fun OnchainSendReviewScreen() {
     var error by remember { mutableStateOf<Throwable?>(null) }
     val d = draft?.getOrNull()
     val failed = draft?.exceptionOrNull()
-    if (w == null) { LaunchedEffect(Unit) { nav.popBackStack() }; return }
+    if (w == null) { LeaveWhenGone(); return }
     val canSign = !w.watchOnly
     val payjoin = s0.payjoin?.let { Payjoin.endpoint(it) } != null
     val joins = payjoin && c.onchainWallets.canPayjoin(w, s0.address)
@@ -706,7 +707,7 @@ fun OnchainTxScreen(walletId: String, txid: String) {
     var speeding by remember { mutableStateOf(false) }
     var explaining by remember { mutableStateOf(false) }
     val sp = remember(txid) { if (tx?.incoming == false) c.onchainWallets.silentPayment(txid) else null }
-    if (w == null) { LaunchedEffect(Unit) { nav.popBackStack() }; return }
+    if (w == null) { LeaveWhenGone(); return }
     val tip by c.onchainWallets.tip(w.chain).collectAsState()
     val addressKey = stringResource(if (tx?.incoming == true) R.string.onchain_tx_address else R.string.send_to)
     Column(Modifier.fillMaxSize()) {
@@ -866,7 +867,7 @@ fun OnchainPsbtScreen(id: String) {
     var busy by remember { mutableStateOf(false) }
     var done by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    if (w == null) { LaunchedEffect(Unit) { nav.popBackStack() }; return }
+    if (w == null) { LeaveWhenGone(); return }
     val status = remember(psbt) { psbt?.let { runCatching { c.onchainWallets.status(id, it) }.getOrNull() } }
     val wrong = stringResource(R.string.onchain_err_wrongPsbt)
     val invalid = stringResource(R.string.onchain_psbt_invalid)
