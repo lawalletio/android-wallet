@@ -38,7 +38,7 @@ object Scrubber {
     private val sdkCategories = setOf("app.lifecycle", "ui.lifecycle", "device.event", "network.event")
     private val tags = setOf(
         "reason", "importance", "pss_mb", "rss_mb", "state", "fgs_running", "relay_connected", "uptime_min",
-        "heap_mb", "native_mb", "isSideLoaded", "installerStore",
+        "heap_mb", "native_mb", "isSideLoaded", "installerStore", "description",
     )
     private val contexts = setOf("app", "device", "os", "runtime", "trace", "gpu")
 

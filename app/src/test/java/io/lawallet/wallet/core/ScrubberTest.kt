@@ -79,10 +79,12 @@ class ScrubberTest {
             message = Message().apply { formatted = "exit.low_memory" }
             setTag("reason", "low_memory")
             setTag("pss_mb", "212")
+            setTag("description", "remove task ${secrets[8]}")
         }
         Scrubber.event(event)
         assertEquals("exit.low_memory", event.message?.formatted)
         assertEquals("212", event.getTag("pss_mb"))
+        assertEquals("remove task [redacted]", event.getTag("description"))
     }
 
     @Test

@@ -79,7 +79,10 @@ object Diagnostics {
     val prompt: StateFlow<List<ExitRecord>> = _prompt
 
     data class ExitRecord(val at: Long, val reason: String, val importance: Int, val pssKb: Long, val rssKb: Long, val state: String, val description: String) {
-        val abnormal get() = reason in ABNORMAL
+        /** A cached (backgrounded, no service) process killed for memory is Android working as designed, not a bug. */
+        val abnormal get() = reason in ABNORMAL && !(reason == "low_memory" && cached)
+        /** IMPORTANCE_CACHED and above: nothing of ours was running or visible. */
+        val cached get() = importance >= 400
         fun line() = listOf(at, reason, importance, pssKb, rssKb, state, description).joinToString("|") { it.toString().replace('|', '/').replace('\n', ' ') }
 
         companion object {
@@ -257,6 +260,7 @@ object Diagnostics {
                 SentryAttribute.stringAttribute("reason", r.reason),
                 SentryAttribute.integerAttribute("importance", r.importance),
                 SentryAttribute.stringAttribute("state", r.state),
+                SentryAttribute.stringAttribute("description", r.description),
             )), "exit.%s", r.reason)
             return
         }
@@ -268,12 +272,15 @@ object Diagnostics {
         Sentry.captureEvent(SentryEvent(Date(r.at)).apply {
             message = Message().apply { formatted = "exit.${r.reason}" }
             level = if (r.abnormal) SentryLevel.WARNING else SentryLevel.INFO
-            fingerprints = listOf("exit", r.reason)
+            // Kills of a backgrounded app and of a running one (listener, open screen) are separate problems.
+            fingerprints = listOf("exit", r.reason, if (r.cached) "cached" else "active")
             setTag("reason", r.reason)
             setTag("importance", r.importance.toString())
             setTag("pss_mb", (r.pssKb shr 10).toString())
             setTag("rss_mb", (r.rssKb shr 10).toString())
             setTag("state", r.state)
+            // The system's own words (e.g. "remove task", "excessive cpu"): the only detail an "other" kill has. Redacted on record.
+            r.description.takeIf { it.isNotEmpty() }?.let { setTag("description", it) }
             // The run that ended here, as it recorded itself (already redacted on the device).
             deadRunTrail?.takeIf { it.first == r.at }?.second?.let { lines ->
                 breadcrumbs = lines.map { Breadcrumb().apply { category = "trail"; message = it; origin = Scrubber.TRAIL } }
@@ -319,18 +326,26 @@ object Diagnostics {
     /** Every 15 min and on each relay change: a trail line, and on API 30+ setProcessStateSummary (≤128 bytes, returned with the next exit record). */
     @OptIn(ExperimentalCoroutinesApi::class)
     private fun trackState(context: Context, c: AppContainer) {
-        val am = context.getSystemService(ActivityManager::class.java)
         c.scope.launch {
             c.wallet.client.flatMapLatest { it?.connected ?: flowOf(false) }.collectLatest { connected ->
                 while (true) {
-                    val summary = "fgs=${if (PaymentListenerService.running) 1 else 0};relay=${if (connected) 1 else 0}" +
-                        ";up=${(SystemClock.elapsedRealtime() - Process.getStartElapsedRealtime()) / 60_000}m;${memory()}"
-                    Trail.add("state", summary)
-                    if (Build.VERSION.SDK_INT >= 30) runCatching { am.setProcessStateSummary(summary.toByteArray()) }
+                    Trail.add("state", writeState(context, connected))
                     delay(15 * 60_000L)
                 }
             }
         }
+    }
+
+    /**
+     * The summary the next exit record carries (≤128 bytes). Also rewritten on trim-memory and
+     * foreground/background, so a kill reports the memory and visibility it died with, not the last 15-min tick.
+     */
+    private fun writeState(context: Context, connected: Boolean = container.wallet.client.value?.connected?.value == true): String {
+        val ui = ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+        val summary = "fgs=${if (PaymentListenerService.running) 1 else 0};relay=${if (connected) 1 else 0};ui=${if (ui) 1 else 0}" +
+            ";up=${(SystemClock.elapsedRealtime() - Process.getStartElapsedRealtime()) / 60_000}m;${memory()}"
+        if (Build.VERSION.SDK_INT >= 30) runCatching { context.getSystemService(ActivityManager::class.java).setProcessStateSummary(summary.toByteArray()) }
+        return summary
     }
 
     private fun memory(): String {
@@ -346,11 +361,11 @@ object Diagnostics {
         c.scope.launch { c.wallet.notices.collect { Trail.add("payment", it.type) } } // the type only — never the amount
         c.scope.launch { c.prefs.backgroundListener.collect { Trail.add("app", "listener ${if (it) "on" else "off"}") } }
         ProcessLifecycleOwner.get().lifecycle.addObserver(LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_START) Trail.add("app", "foreground")
-            if (event == Lifecycle.Event.ON_STOP) { Trail.add("app", "background"); Perf.background() }
+            if (event == Lifecycle.Event.ON_START) { Trail.add("app", "foreground"); writeState(context) }
+            if (event == Lifecycle.Event.ON_STOP) { Trail.add("app", "background"); Perf.background(); writeState(context) }
         })
         context.registerComponentCallbacks(object : ComponentCallbacks2 {
-            override fun onTrimMemory(level: Int) = Trail.add("memory", "trim level=$level ${memory()}")
+            override fun onTrimMemory(level: Int) { Trail.add("memory", "trim level=$level ${memory()}"); writeState(context) }
             override fun onConfigurationChanged(newConfig: Configuration) {}
             @Deprecated("Deprecated in Java") override fun onLowMemory() {}
         })
