@@ -128,7 +128,7 @@ internal fun onchainSubtitle(w: OnchainWallet, chain: Boolean = true): String {
 @Composable
 internal fun SignetBadge(modifier: Modifier = Modifier) = Box(modifier.testTag("signet-badge")) { Pill(stringResource(R.string.onchain_signet), Lw.Signet) }
 
-/** The wallet's tile: the ₿ for keys held here, an eye for watch-only. */
+/** The wallet's tile: the ₿ for keys held here, an eye for watch-only, a mask for silent payments (either). */
 @Composable
 internal fun OnchainMark(w: OnchainWallet, size: Int, sel: Float = 1f) {
     val accent = lerp(Lw.MutedFg, if (w.chain == Chain.SIGNET) Lw.Signet else Lw.Bitcoin, sel)
@@ -137,7 +137,7 @@ internal fun OnchainMark(w: OnchainWallet, size: Int, sel: Float = 1f) {
             .background(Brush.linearGradient(listOf(accent.copy(alpha = 0.16f + 0.2f * sel), accent.copy(alpha = 0.06f + 0.04f * sel)))),
         contentAlignment = Alignment.Center,
     ) {
-        val icon = when { w.multisig -> L.drawable.lucide_ic_users; w.watchOnly -> L.drawable.lucide_ic_eye; else -> L.drawable.lucide_ic_bitcoin }
+        val icon = when { w.silent -> L.drawable.lucide_ic_venetian_mask; w.multisig -> L.drawable.lucide_ic_users; w.watchOnly -> L.drawable.lucide_ic_eye; else -> L.drawable.lucide_ic_bitcoin }
         LwIcon(icon, size = (size * 0.5f).dp, tint = lerp(Lw.MutedFg, if (w.chain == Chain.SIGNET) Lw.Signet else Lw.Bitcoin, 0.4f + 0.6f * sel))
     }
 }

@@ -37,7 +37,15 @@ data class OnchainWallet(
     val descriptors: DescriptorPair? = null,
     /** Multisig ([watch] = MULTISIG): the seed wallet in this store holding one of its keys, if any. */
     val signer: String? = null,
+    /** Silent payments: the block height to scan from (null: from the server's tip when first scanned). */
+    val birthday: Int? = null,
+    /** Silent payments: its `sp1…` address (public), so it's shown and told apart without decrypting a key. */
+    val address: String? = null,
 ) {
+    /** BIP-352: no descriptor; payments found by a silent payments server ([OnchainStore.frigate]). */
+    val silent get() = script == ScriptType.SILENT
+    /** This phone can build and sign a payment from it, alone or as a PSBT for other signers. */
+    val canSend get() = descriptors != null || (silent && !watchOnly)
     val multisig get() = watch == WatchKind.MULTISIG
     /** No key on this phone: spending goes out as a PSBT for other signers. */
     val watchOnly get() = watch != null && signer == null
@@ -45,7 +53,8 @@ data class OnchainWallet(
     /** A spending wallet from an extended private key: no phrase to show or back up. */
     val keyOnly get() = seed && words == 0
     val path get() = when {
-        watch == WatchKind.ADDRESS -> null
+        // A single address, or a silent payment watch key: neither says where it was derived.
+        watch == WatchKind.ADDRESS || watch == WatchKind.SILENT -> null
         multisig -> Descriptors.cosignerPath(chain)
         else -> script?.path(chain)
     }
@@ -102,6 +111,15 @@ class OnchainStore(context: Context) {
     fun setElectrum(chain: Chain, url: String?) {
         _electrum.getValue(chain).value = url ?: chain.electrum
         sp.edit { if (url == null) remove("electrum:${chain.name}") else putString("electrum:${chain.name}", url) }
+    }
+
+    private val _frigate = Chain.entries.associateWith { MutableStateFlow(sp.getString("frigate:${it.name}", null) ?: it.frigate) }
+    /** The silent payments server (Frigate) silent payment wallets on [chain] scan with; null when none is set. */
+    fun frigate(chain: Chain): StateFlow<String?> = _frigate.getValue(chain)
+    /** Null resets to the default server. */
+    fun setFrigate(chain: Chain, url: String?) {
+        _frigate.getValue(chain).value = url ?: chain.frigate
+        sp.edit { if (url == null) remove("frigate:${chain.name}") else putString("frigate:${chain.name}", url) }
     }
 
     companion object {

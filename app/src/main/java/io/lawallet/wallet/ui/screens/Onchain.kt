@@ -2,6 +2,7 @@
 
 package io.lawallet.wallet.ui.screens
 
+import io.lawallet.wallet.ui.LeaveWhenGone
 import io.lawallet.wallet.ui.components.LoadingBox
 import io.lawallet.wallet.ui.components.AmountDisplay
 import io.lawallet.wallet.ui.components.FieldCaption
@@ -95,6 +96,7 @@ import io.lawallet.wallet.core.btc.Chain
 import io.lawallet.wallet.core.btc.Descriptors
 import io.lawallet.wallet.core.btc.PhraseProblem
 import io.lawallet.wallet.core.btc.ScriptType
+import io.lawallet.wallet.core.btc.SilentPayment
 import io.lawallet.wallet.core.btc.Unsupported
 import io.lawallet.wallet.core.btc.WatchKind
 import io.lawallet.wallet.core.fx.Currencies
@@ -186,7 +188,45 @@ private fun ScriptPicker(selected: ScriptType, onSelect: (ScriptType) -> Unit, l
             )
         }
     }
+    if (selected == ScriptType.SILENT) SilentNote(chain)
 }
+
+/** What a silent payment wallet is, and whose server finds its payments (none set on signet: say where to set one). */
+@Composable
+private fun SilentNote(chain: Chain) {
+    val c = LocalContainer.current
+    val nav = LocalNav.current
+    val server by c.onchain.frigate(chain).collectAsState()
+    Column(
+        Modifier.fillMaxWidth().glass(RoundedCornerShape(20.dp), GlassLevel.Thin, tint = Lw.Bitcoin.copy(alpha = 0.08f)).padding(14.dp).testTag("onchain-sp-note"),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            LwIcon(L.drawable.lucide_ic_eye_off, size = 18.dp, tint = Lw.Bitcoin)
+            Spacer(Modifier.width(10.dp))
+            Txt(stringResource(R.string.onchain_sp_note_title), size = 14.sp, weight = FontWeight.SemiBold)
+        }
+        MutedText(stringResource(R.string.onchain_sp_note), size = 13.sp)
+        val host = server?.removePrefix("ssl://")?.removePrefix("tcp://")?.substringBeforeLast(':')
+        if (host != null) MutedText(stringResource(R.string.onchain_sp_note_server, host), size = 12.sp)
+        else Txt(stringResource(R.string.onchain_sp_noServer), Modifier.clip(RoundedCornerShape(8.dp)).clickable { nav.navigate(R0.ONCHAIN_SETTINGS) }, size = 12.sp, color = Lw.Orange, lineHeight = 17.sp)
+    }
+}
+
+/** Where a restored silent payment wallet's scan starts: earlier finds older payments, and takes longer. */
+@Composable
+private fun BirthdayField(value: String, onValue: (String) -> Unit, chain: Chain) = Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    FieldCaption(stringResource(R.string.onchain_sp_birthday))
+    OutlinedTextField(
+        value, { v -> onValue(v.filter(Char::isDigit).take(7)) }, Modifier.fillMaxWidth().testTag("onchain-sp-birthday"),
+        placeholder = { Txt(silentFloor(chain).toString(), color = Lw.MutedFg) }, singleLine = true, colors = lwFieldColors(), shape = RoundedCornerShape(16.dp),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+    )
+    MutedText(stringResource(R.string.onchain_sp_birthday_body), Modifier.padding(horizontal = 4.dp), size = 12.sp)
+}
+
+/** No silent payment can be older than taproot (mainnet block 709,632): a restore scans from there unless told otherwise. */
+private fun silentFloor(chain: Chain) = if (chain == Chain.MAINNET) 709_632 else 0
 
 /** Advanced, folded away: the BIP39 passphrase ("25th word"). */
 @Composable
@@ -264,8 +304,14 @@ fun CreateOnchainWalletScreen() {
                     val phrase = withContext(Dispatchers.Default) { c.bip39.generate(words) }
                     val secret = phrase.joinToString(" ") + if (usePass) "\n$pass" else ""
                     val w = withContext(Dispatchers.IO) {
-                        val d = Descriptors.fromPhrase(phrase, pass.takeIf { usePass }, script, chain)
-                        c.onchain.add(OnchainWallet(name = name.trim().ifBlank { defaultName }, script = script, words = words, passphrase = usePass, backedUp = false, chain = chain, descriptors = d), secret)
+                        val silent = script == ScriptType.SILENT
+                        val d = if (silent) null else Descriptors.fromPhrase(phrase, pass.takeIf { usePass }, script, chain)
+                        // A new silent payment wallet has no payments before now: its scan starts at the tip.
+                        val address = if (silent) Descriptors.secretKey(phrase, pass.takeIf { usePass }, chain).use { SilentPayment.keys(it, chain) }.address() else null
+                        c.onchain.add(OnchainWallet(
+                            name = name.trim().ifBlank { defaultName }, script = script, words = words, passphrase = usePass, backedUp = false, chain = chain, descriptors = d,
+                            birthday = if (silent) c.onchainWallets.tip(chain).value else null, address = address,
+                        ), secret)
                     }
                     // Straight to the phrase: Add and Create leave the back stack, so Back from it lands on Home.
                     nav.navigate(R0.onchainBackup(w.id)) { popUpTo(R0.HOME) }
@@ -446,6 +492,7 @@ fun ImportOnchainWalletScreen() {
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var phraseChain by rememberSaveable { mutableStateOf(Chain.MAINNET) }
+    var birthday by rememberSaveable { mutableStateOf("") }
     val signet by c.onchain.signet.collectAsState()
     val bip39 = c.bip39
     val detected = remember(text.text) { BtcImport.detect(text.text, bip39) }
@@ -530,11 +577,11 @@ fun ImportOnchainWalletScreen() {
                     }
                 }
                 is BtcInput.WatchOnly -> if (watch == null) Detected(L.drawable.lucide_ic_circle_alert, stringResource(R.string.onchain_reject_testnet), Lw.Red) else {
-                    val kind = stringResource(when (d.kind) { WatchKind.XPUB -> R.string.onchain_kind_xpub; WatchKind.DESCRIPTOR -> R.string.onchain_kind_descriptor; WatchKind.ADDRESS -> R.string.onchain_kind_address; WatchKind.MULTISIG -> R.string.onchain_kind_multisig })
+                    val kind = stringResource(when (d.kind) { WatchKind.XPUB -> R.string.onchain_kind_xpub; WatchKind.DESCRIPTOR -> R.string.onchain_kind_descriptor; WatchKind.ADDRESS -> R.string.onchain_kind_address; WatchKind.MULTISIG -> R.string.onchain_kind_multisig; WatchKind.SILENT -> R.string.onchain_kind_silent })
                     val what = if (d.kind == WatchKind.MULTISIG) Descriptors.quorum(BtcImport.normalizeKeys(d.value))?.let { (m, n) -> stringResource(R.string.onchain_multisig_label, m, n) } ?: "" else d.script?.label ?: stringResource(R.string.onchain_address)
                     val net = if (d.chain == Chain.SIGNET) " · " + stringResource(R.string.onchain_signet) else ""
                     Detected(if (d.kind == WatchKind.MULTISIG) L.drawable.lucide_ic_users else L.drawable.lucide_ic_eye, "$kind · $what$net", Lw.Green)
-                    MutedText(stringResource(if (d.kind == WatchKind.MULTISIG) R.string.onchain_detect_multisig else R.string.onchain_detect_watch), Modifier.padding(horizontal = 4.dp), size = 13.sp)
+                    MutedText(stringResource(when (d.kind) { WatchKind.MULTISIG -> R.string.onchain_detect_multisig; WatchKind.SILENT -> R.string.onchain_detect_silentWatch; else -> R.string.onchain_detect_watch }), Modifier.padding(horizontal = 4.dp), size = 13.sp)
                 }
                 is BtcInput.Export -> when {
                     export == null && d.export.cosigner != null && d.export.accounts.isEmpty() && d.export.multisig == null ->
@@ -550,7 +597,7 @@ fun ImportOnchainWalletScreen() {
                 }
                 is BtcInput.PrivateKey -> if (priv == null) Detected(L.drawable.lucide_ic_circle_alert, stringResource(R.string.onchain_reject_testnet), Lw.Red) else {
                     val net = if (d.chain == Chain.SIGNET) " · " + stringResource(R.string.onchain_signet) else ""
-                    Detected(L.drawable.lucide_ic_key_round, stringResource(R.string.onchain_kind_xprv) + " · " + effective.label + net, Lw.Green)
+                    Detected(L.drawable.lucide_ic_key_round, stringResource(if (d.script == ScriptType.SILENT) R.string.onchain_kind_silentSpend else R.string.onchain_kind_xprv) + " · " + effective.label + net, Lw.Green)
                     MutedText(stringResource(R.string.onchain_detect_private), Modifier.padding(horizontal = 4.dp), size = 13.sp)
                 }
                 is BtcInput.Rejected -> Detected(
@@ -566,9 +613,11 @@ fun ImportOnchainWalletScreen() {
                 if (phrase != null) NetworkPicker(phraseChain) { phraseChain = it }
                 if (export != null && export.multisig == null) ScriptPicker(effective, { script = it }, locked = export.accounts.size < 2, chain = chain, options = ScriptType.entries.filter { it in export.accounts })
                 else if (export == null && watch?.kind != WatchKind.MULTISIG && (watch?.kind != WatchKind.ADDRESS || watch.script != null)) {
-                    ScriptPicker(effective, { script = it }, locked = !pickable, chain = chain)
+                    // Silent payment keys derive from a phrase only: an xpub or xprv can't give them.
+                    ScriptPicker(effective, { script = it }, locked = !pickable, chain = chain, options = ScriptType.entries.filter { phrase != null || it != ScriptType.SILENT })
                     if (pickable) MutedText(stringResource(R.string.onchain_import_script_hint), Modifier.padding(horizontal = 4.dp), size = 12.sp)
                 }
+                if (effective == ScriptType.SILENT) BirthdayField(birthday, { birthday = it }, chain)
                 NameField(name, { name = it }, defaultName)
                 if (phrase != null) PassphraseSection(usePass, { usePass = it }, pass, { pass = it })
             }
@@ -582,6 +631,22 @@ fun ImportOnchainWalletScreen() {
                     val result = withContext(Dispatchers.IO) {
                         runCatching {
                             val passphrase = pass.takeIf { usePass && it.isNotEmpty() }
+                            if (effective == ScriptType.SILENT && export == null) {
+                                val keys = (if (phrase != null) Descriptors.secretKey(phrase.words, passphrase, chain).use { SilentPayment.keys(it, chain) } else SilentPayment.parseKeys((watch?.value ?: priv?.value)!!))!!
+                                val address = keys.address()
+                                if (wallets.any { it.address == address }) return@runCatching false
+                                val w = OnchainWallet(
+                                    name = label, script = ScriptType.SILENT, watch = if (watch != null) WatchKind.SILENT else null, source = watch?.value,
+                                    words = phrase?.words?.size ?: 0, passphrase = passphrase != null, chain = chain,
+                                    birthday = birthday.toIntOrNull() ?: silentFloor(chain), address = address,
+                                )
+                                c.onchain.add(w, when {
+                                    phrase != null -> phrase.words.joinToString(" ") + if (passphrase != null) "\n$passphrase" else ""
+                                    priv != null -> io.lawallet.wallet.app.OnchainStore.KEY + priv.value
+                                    else -> null
+                                })
+                                return@runCatching true
+                            }
                             val d = when {
                                 phrase != null -> Descriptors.fromPhrase(phrase.words, passphrase, effective, chain)
                                 priv != null -> Descriptors.fromXprv(priv.value, effective, chain)
@@ -655,11 +720,12 @@ fun OnchainWalletDetailScreen(id: String) {
     val privateTitle = stringResource(R.string.onchain_privateKey)
     val scope = rememberCoroutineScope()
     val copied = stringResource(R.string.common_copied)
-    if (w == null) { LaunchedEffect(Unit) { nav.popBackStack() }; return }
+    if (w == null) { LeaveWhenGone(); return }
     LaunchedEffect(id) { runCatching { c.onchainWallets.refresh(id) } }
     val state = states[id]
-    val online by c.onchainWallets.connected(w.chain).collectAsState()
+    val online by c.onchainWallets.connected(w).collectAsState()
     val accent = if (w.chain == Chain.SIGNET) Lw.Signet else Lw.Bitcoin
+    val watchKeyTitle = stringResource(R.string.onchain_sp_watchKey)
     val cosignerTitle = stringResource(R.string.onchain_cosigner)
     val descriptorTitle = stringResource(R.string.onchain_descriptor)
     Column(Modifier.fillMaxSize()) {
@@ -687,7 +753,7 @@ fun OnchainWalletDetailScreen(id: String) {
                 Spacer(Modifier.height(16.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     LwButton(stringResource(R.string.home_receive), { nav.navigate(R0.onchainReceive(id)) }, Modifier.weight(1f).testTag("onchain-detail-receive"), BtnVariant.Secondary, height = 42.dp, icon = L.drawable.lucide_ic_arrow_down_left)
-                    if (w.descriptors != null) LwButton(stringResource(R.string.home_send), {
+                    if (w.canSend) LwButton(stringResource(R.string.home_send), {
                         c.flow.onchainSend = null
                         nav.navigate(R0.onchainSend(id))
                     }, Modifier.weight(1f).testTag("onchain-detail-send"), BtnVariant.Secondary, height = 42.dp, icon = L.drawable.lucide_ic_arrow_up_right)
@@ -700,6 +766,16 @@ fun OnchainWalletDetailScreen(id: String) {
                 LwIcon(L.drawable.lucide_ic_shield_alert, size = 20.dp, tint = Lw.Orange)
                 Spacer(Modifier.width(12.dp))
                 Txt(stringResource(R.string.onchain_backup_warning), Modifier.weight(1f), size = 13.sp, lineHeight = 18.sp)
+                Spacer(Modifier.width(8.dp))
+                LwIcon(L.drawable.lucide_ic_chevron_right, size = 18.dp, tint = Lw.MutedFg)
+            }
+            if (w.silent && state?.error == io.lawallet.wallet.app.SilentRepository.NO_SERVER) Row(
+                Modifier.fillMaxWidth().glass(RoundedCornerShape(20.dp), tint = Lw.Orange.copy(alpha = 0.10f)).clickable { nav.navigate(R0.ONCHAIN_SETTINGS) }.padding(14.dp).testTag("onchain-sp-noServer"),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                LwIcon(L.drawable.lucide_ic_server_off, size = 20.dp, tint = Lw.Orange)
+                Spacer(Modifier.width(12.dp))
+                Txt(stringResource(R.string.onchain_sp_noServer), Modifier.weight(1f), size = 13.sp, lineHeight = 18.sp)
                 Spacer(Modifier.width(8.dp))
                 LwIcon(L.drawable.lucide_ic_chevron_right, size = 18.dp, tint = Lw.MutedFg)
             }
@@ -720,6 +796,18 @@ fun OnchainWalletDetailScreen(id: String) {
                     SettingsRow(stringResource(R.string.onchain_signsWith), null, icon = L.drawable.lucide_ic_key_round,
                         value = w.signer?.let { s -> wallets.find { it.id == s }?.name } ?: stringResource(R.string.onchain_noKeyHere))
                 }
+                if (w.silent) {
+                    (state?.receive ?: w.address)?.let { a ->
+                        GroupDivider()
+                        SettingsRow(stringResource(R.string.onchain_address), { context.copyToClipboard(a, copied) }, Modifier.testTag("onchain-sp-address-row"), icon = L.drawable.lucide_ic_at_sign, value = a.take(8) + "…" + a.takeLast(6)) {
+                            LwIcon(R.drawable.ic_copy, size = 18.dp, tint = Lw.MutedFg)
+                        }
+                    }
+                    GroupDivider()
+                    SettingsRow(watchKeyTitle, { c.onchainWallets.watchKey(id)?.let { showing = watchKeyTitle to it } }, Modifier.testTag("onchain-sp-watch-key"),
+                        icon = L.drawable.lucide_ic_eye, subtitle = stringResource(R.string.onchain_sp_watchKey_body))
+                    w.birthday?.let { b -> GroupDivider(); SettingsRow(stringResource(R.string.onchain_sp_birthday), null, icon = L.drawable.lucide_ic_calendar, value = "%,d".format(b)) }
+                }
                 if (w.watch == WatchKind.ADDRESS || w.watch == WatchKind.XPUB) w.source?.let { src ->
                     GroupDivider()
                     val kind = stringResource(if (w.watch == WatchKind.ADDRESS) R.string.onchain_kind_address else R.string.onchain_kind_xpub)
@@ -728,8 +816,9 @@ fun OnchainWalletDetailScreen(id: String) {
                     }
                 }
                 GroupDivider()
-                SettingsRow(stringResource(R.string.onchain_server), { nav.navigate(R0.ONCHAIN_SETTINGS) }, icon = L.drawable.lucide_ic_server,
-                    value = stringResource(if (state?.syncing == true) R.string.onchain_server_syncing else if (online) R.string.onchain_server_online else R.string.onchain_server_offline))
+                SettingsRow(stringResource(R.string.onchain_server), { nav.navigate(R0.ONCHAIN_SETTINGS) }, Modifier.testTag("onchain-detail-server"), icon = L.drawable.lucide_ic_server,
+                    value = state?.progress?.let { stringResource(R.string.onchain_sp_scanning, (it * 100).toInt()) }
+                        ?: stringResource(if (state?.syncing == true) R.string.onchain_server_syncing else if (online) R.string.onchain_server_online else R.string.onchain_server_offline))
             }
             if (w.descriptors != null) SettingsGroup {
                 SettingsRow(descriptorTitle, { showing = descriptorTitle to w.descriptors.external }, icon = L.drawable.lucide_ic_file_text, subtitle = stringResource(R.string.onchain_descriptor_body), modifier = Modifier.testTag("onchain-descriptor"))

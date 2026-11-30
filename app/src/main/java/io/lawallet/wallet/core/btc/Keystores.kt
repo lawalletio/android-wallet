@@ -161,6 +161,7 @@ object Keystores {
         ScriptType.P2TR -> "tr($key)"
         ScriptType.P2SH_P2WPKH -> "sh(wpkh($key))"
         ScriptType.P2PKH -> "pkh($key)"
+        ScriptType.SILENT -> "sp($key)"
     }
 
     private fun multi(wrapper: String, m: Int, keys: List<String>): String {

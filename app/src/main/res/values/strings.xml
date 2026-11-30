@@ -803,4 +803,22 @@
     <string name="onchain_sp_again_title">To pay them again</string>
     <string name="onchain_sp_again">Use their silent payment address:</string>
     <string name="onchain_sp_ok">Got it</string>
+    <!-- Silent payment wallets (BIP-352) -->
+    <string name="onchain_sp_note_title">One address, private payments</string>
+    <string name="onchain_sp_note">Share one address as often as you like: each payment to it lands at a new address on the blockchain, and only this wallet can tell they\'re yours. To find them, a silent payments server is given this wallet\'s scan key. It can see what you receive, but it can never spend.</string>
+    <string name="onchain_sp_note_server">Payments are found by %1$s. You can change it in Settings → Onchain.</string>
+    <string name="onchain_sp_noServer">No silent payments server is set for this network. Add one in Settings → Onchain to find payments.</string>
+    <string name="onchain_sp_birthday">Scan from block</string>
+    <string name="onchain_sp_birthday_body">Payments before this block aren\'t found. Leave it empty to scan from the start of taproot; an earlier block means a longer first scan.</string>
+    <string name="onchain_kind_silent">Silent payments watch key</string>
+    <string name="onchain_kind_silentSpend">Silent payments spend key</string>
+    <string name="onchain_detect_silentWatch">Watch-only: you\'ll see payments to this silent payment address as they arrive, but you can\'t spend from this phone.</string>
+    <string name="onchain_sp_watchKey">Watch-only key</string>
+    <string name="onchain_sp_watchKey_body">The scan key and spend public key (spscan): watch this wallet in another app. Whoever has it sees every payment you receive.</string>
+    <string name="onchain_sp_server">Silent payments server</string>
+    <string name="onchain_sp_server_none">Not set</string>
+    <string name="onchain_sp_server_clear">Remove this server</string>
+    <string name="onchain_sp_server_body">Silent payment wallets give this server their scan key to find the payments they receive. It can see those payments, never spend them. Frigate servers work; your own gives you the most privacy.</string>
+    <string name="onchain_sp_scanning">Scanning · %1$d%%</string>
+    <string name="onchain_receive_spHint">Share this address as often as you like: every payment to it arrives at a new address only you can find.</string>
 </resources>

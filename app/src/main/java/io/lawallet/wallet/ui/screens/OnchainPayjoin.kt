@@ -1,5 +1,6 @@
 package io.lawallet.wallet.ui.screens
 
+import io.lawallet.wallet.ui.LeaveWhenGone
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -92,7 +93,7 @@ fun OnchainPayjoinScreen() {
     val s = c.flow.onchainSend
     val r = run
     val draft = s?.draft
-    if (r == null || draft == null) { LaunchedEffect(Unit) { nav.popBackStack() }; return }
+    if (r == null || draft == null) { LeaveWhenGone(); return }
     // Nothing to go back to while it runs: the payment is on its way either way.
     BackHandler(enabled = !r.finished) {}
     PayjoinProgress(r, onBack = { nav.popBackStack() }, onReceipt = {

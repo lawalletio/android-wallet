@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -59,6 +60,9 @@ class Electrum(val url: String, private val scope: CoroutineScope, private val a
     val status: SharedFlow<Pair<String, String?>> = _status
     private val _lastError = MutableStateFlow<String?>(null)
     val lastError: StateFlow<String?> = _lastError
+    private val _silent = MutableSharedFlow<JsonArray>(extraBufferCapacity = 256)
+    /** A silent payments server's (Frigate's) notifications: `[subscription, progress, history]`. */
+    val silent: SharedFlow<JsonArray> = _silent
 
     private val watched: MutableSet<String> = ConcurrentHashMap.newKeySet()
     private val pending = ConcurrentHashMap<Int, CompletableDeferred<JsonElement>>()
@@ -153,7 +157,8 @@ class Electrum(val url: String, private val scope: CoroutineScope, private val a
     private fun handle(msg: JsonElement) {
         val o = msg as? JsonObject ?: return
         val id = (o["id"] as? JsonPrimitive)?.contentOrNull?.toIntOrNull()
-        if (id != null) {
+        // A notification names its method; Frigate's also carry an "id", which isn't an answer to anything.
+        if (id != null && o["method"] == null) {
             val d = pending.remove(id) ?: return
             val err = o["error"]?.takeIf { it !is JsonNull }
             if (err != null) d.completeExceptionally(ElectrumException((err as? JsonObject)?.get("message")?.jsonPrimitive?.contentOrNull ?: err.toString()))
@@ -163,6 +168,7 @@ class Electrum(val url: String, private val scope: CoroutineScope, private val a
         val params = o["params"] as? JsonArray ?: return
         when ((o["method"] as? JsonPrimitive)?.contentOrNull) {
             "blockchain.headers.subscribe" -> params.firstOrNull()?.jsonObject?.get("height")?.jsonPrimitive?.int?.let { _tip.value = it }
+            "blockchain.silentpayments.subscribe" -> _silent.tryEmit(params)
             "blockchain.scripthash.subscribe" -> {
                 val hash = params.getOrNull(0)?.jsonPrimitive?.contentOrNull ?: return
                 _status.tryEmit(hash to params.getOrNull(1)?.jsonPrimitive?.contentOrNull)
@@ -170,7 +176,8 @@ class Electrum(val url: String, private val scope: CoroutineScope, private val a
         }
     }
 
-    private fun send(text: String) {
+    // A socket write is network I/O: never on the caller's (possibly main) thread.
+    private suspend fun send(text: String) = withContext(Dispatchers.IO) {
         val s = socket ?: throw IOException("electrum: not connected")
         synchronized(writeLock) { s.getOutputStream().apply { write((text + "\n").toByteArray()); flush() } }
     }
@@ -180,7 +187,8 @@ class Electrum(val url: String, private val scope: CoroutineScope, private val a
         val d = CompletableDeferred<JsonElement>().also { pending[id] = it }
         val t0 = System.currentTimeMillis()
         try {
-            send(buildJsonObject { put("id", id); put("method", method); put("params", params) }.toString())
+            // "jsonrpc" is in the protocol; Frigate refuses requests without it.
+            send(buildJsonObject { put("jsonrpc", "2.0"); put("id", id); put("method", method); put("params", params) }.toString())
             return withTimeout(timeoutMs) { d.await() }.also {
                 if (method != "server.ping") Perf.record("electrum", mapOf("method" to method, "ms" to System.currentTimeMillis() - t0))
             }
@@ -195,7 +203,7 @@ class Electrum(val url: String, private val scope: CoroutineScope, private val a
             val calls = chunk.associateBy { ids.incrementAndGet() }
             val waits = calls.keys.associateWith { CompletableDeferred<JsonElement>().also { d -> pending[it] = d } }
             try {
-                send(JsonArray(calls.map { (id, h) -> buildJsonObject { put("id", id); put("method", "blockchain.scripthash.subscribe"); put("params", buildJsonArray { add(JsonPrimitive(h)) }) } }).toString())
+                send(JsonArray(calls.map { (id, h) -> buildJsonObject { put("jsonrpc", "2.0"); put("id", id); put("method", "blockchain.scripthash.subscribe"); put("params", buildJsonArray { add(JsonPrimitive(h)) }) } }).toString())
                 withTimeout(30_000) {
                     for ((id, h) in calls) _status.emit(h to (waits.getValue(id).await() as? JsonPrimitive)?.contentOrNull)
                 }
