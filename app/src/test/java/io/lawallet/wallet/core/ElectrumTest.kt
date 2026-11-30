@@ -138,4 +138,26 @@ class ElectrumTest {
         assertTrue(runCatching { Electrum.parse("host") }.isFailure)
         assertEquals(null, Electrum.satPerVb(-1.0))
     }
+
+    // regression: eb57402 fix(electrum): reach a local server by name, and plain TCP for a bare local address
+    // umbrel.local:60001 meant TLS to a plain-TCP Frigate: it never connected.
+    @Test fun regression_eb57402_aBareLocalAddressIsPlainTcp() {
+        assertEquals(Triple("tcp", "umbrel.local", 60001), Electrum.parse("umbrel.local:60001"))
+        assertEquals(Triple("tcp", "192.168.1.8", 50001), Electrum.parse("192.168.1.8:50001"))
+        assertEquals(Triple("tcp", "10.0.2.2", 50001), Electrum.parse("10.0.2.2:50001"))
+        assertEquals(Triple("ssl", "umbrel.local", 50002), Electrum.parse("ssl://umbrel.local:50002"))
+        assertEquals(Triple("ssl", "172.32.0.1", 50002), Electrum.parse("172.32.0.1:50002"))
+    }
+
+    // regression: eb57402 fix(electrum): reach a local server by name, and plain TCP for a bare local address
+    // umbrel.local also resolves to an unreachable IPv6 link-local address; only the first address was tried.
+    @Test fun regression_eb57402_triesEveryAddressOfAName() {
+        java.net.ServerSocket(0, 1, java.net.InetAddress.getByName("127.0.0.1")).use { server ->
+            val closed = java.net.ServerSocket(0).let { s -> s.localPort.also { s.close() } }
+            val dead = java.net.InetSocketAddress("127.0.0.1", closed)
+            Electrum("tcp://localhost:1", scope, allowTcp = true).connect(listOf(dead, java.net.InetSocketAddress("127.0.0.1", server.localPort))).use { s ->
+                assertEquals(server.localPort, s.port)
+            }
+        }
+    }
 }

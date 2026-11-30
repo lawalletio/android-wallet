@@ -34,6 +34,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import java.io.IOException
+import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.util.concurrent.ConcurrentHashMap
@@ -136,12 +137,23 @@ class Electrum(val url: String, private val scope: CoroutineScope, private val a
     private fun open(): Socket {
         val (scheme, host, port) = parse(url)
         if (scheme == "tcp" && !allowTcp) throw IOException("electrum: plain tcp not allowed")
-        val raw = Socket().apply { connect(InetSocketAddress(host, port), CONNECT_MS); soTimeout = 0; tcpNoDelay = true }
+        // Every address the name has, in turn: a `.local` name also resolves to an IPv6 link-local address that often
+        // can't be reached (no scope), and trying only the first one would hang there and give up.
+        val raw = connect(InetAddress.getAllByName(host).map { InetSocketAddress(it, port) }).apply { soTimeout = 0; tcpNoDelay = true }
         if (scheme == "tcp") return raw
         return (SSLSocketFactory.getDefault() as SSLSocketFactory).createSocket(raw, host, port, true).let { it as SSLSocket }.apply {
             sslParameters = sslParameters.apply { endpointIdentificationAlgorithm = "HTTPS" }
             startHandshake()
         }
+    }
+
+    internal fun connect(addresses: List<InetSocketAddress>): Socket {
+        var last: IOException? = null
+        for (a in addresses) {
+            val s = Socket()
+            try { s.connect(a, if (addresses.size > 1) CONNECT_MS / 2 else CONNECT_MS); return s } catch (e: IOException) { runCatching { s.close() }; last = e }
+        }
+        throw last ?: IOException("electrum: no address")
     }
 
     private fun read(s: Socket) {
@@ -220,15 +232,25 @@ class Electrum(val url: String, private val scope: CoroutineScope, private val a
         private const val BATCH = 15
         private val json = Json { ignoreUnknownKeys = true }
 
-        /** `ssl://host:port` or `tcp://host:port`; a bare `host:port` means TLS. Throws on anything else. */
+        /**
+         * `ssl://host:port` or `tcp://host:port`. A bare `host:port` means TLS, except on the local network (`.local`,
+         * localhost, private IPv4), where servers (Umbrel's Frigate and electrs) speak plain TCP. Throws on anything else.
+         */
         fun parse(url: String): Triple<String, String, Int> {
             val u = url.trim()
-            val scheme = u.substringBefore("://", "ssl").lowercase()
             val rest = u.substringAfter("://")
             val host = rest.substringBeforeLast(':')
+            val scheme = u.substringBefore("://", if (local(host)) "tcp" else "ssl").lowercase()
             val port = rest.substringAfterLast(':', "").toIntOrNull()
             require(scheme in setOf("ssl", "tcp") && host.isNotBlank() && '/' !in host && port != null && port in 1..65535) { "bad electrum url" }
             return Triple(scheme, host, port)
+        }
+
+        private fun local(host: String): Boolean {
+            val h = host.lowercase()
+            if (h == "localhost" || h.endsWith(".local")) return true
+            val ip = h.split('.').mapNotNull { it.toIntOrNull() }.takeIf { it.size == 4 } ?: return false
+            return ip[0] == 10 || ip[0] == 127 || (ip[0] == 192 && ip[1] == 168) || (ip[0] == 172 && ip[1] in 16..31)
         }
 
         /** Electrum fee estimates are BTC/kvB; -1 means the server has no estimate. */
