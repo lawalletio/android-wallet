@@ -118,7 +118,7 @@ object Payjoin {
     private val V1_CODE = Regex(""""errorCode"\s*:\s*"([a-z-]+)"""")
 
     /** An input's size in vbytes, for the fee the receiver may take from our change to pay for theirs. */
-    fun inputVbytes(s: ScriptType) = when (s) { ScriptType.P2WPKH -> 68; ScriptType.P2TR -> 58; ScriptType.P2SH_P2WPKH -> 91; ScriptType.P2PKH -> 148 }
+    fun inputVbytes(s: ScriptType) = when (s) { ScriptType.P2WPKH -> 68; ScriptType.P2TR -> 58; ScriptType.P2SH_P2WPKH -> 91; ScriptType.P2PKH -> 148; ScriptType.SILENT -> 58 }
 
     /** BIP-78: posts [offer] to [endpoint]; the receiver's proposal. */
     fun request(http: OkHttpClient, endpoint: HttpUrl, offer: Offer): Psbt {

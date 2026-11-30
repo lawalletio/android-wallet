@@ -75,7 +75,7 @@ class SilentPaymentTest {
 
     @Test fun draftsFromEveryScriptType() {
         val xprv = "xprv9s21ZrQH143K3QTDL4LXw2F7HEK3wJUD2nW2nRk4stbPy6cq3jPPqjiChkVvvNKmPGJxWUtg6LnF5kejMRNNU3TGtRBeJgk33yuGBxrMPHi"
-        val cases = ScriptType.entries.map { t -> Triple(Descriptors.fromPhrase(abandon, null, t, Chain.MAINNET), Descriptors.secretKey(abandon, null, Chain.MAINNET), Descriptors.secret(abandon, null, t, Chain.MAINNET)) } +
+        val cases = ScriptType.entries.filter { it != ScriptType.SILENT }.map { t -> Triple(Descriptors.fromPhrase(abandon, null, t, Chain.MAINNET), Descriptors.secretKey(abandon, null, Chain.MAINNET), Descriptors.secret(abandon, null, t, Chain.MAINNET)) } +
             Triple(Descriptors.fromXprv(xprv, ScriptType.P2WPKH, Chain.MAINNET), DescriptorSecretKey.fromString(BtcImport.extendedKey(xprv)!!.xpub), Descriptors.xprvSecret(xprv, ScriptType.P2WPKH, Chain.MAINNET))
         for ((pair, root, secret) in cases) for (sats in listOf(30_000L, null)) {
             val w = wallet(pair)

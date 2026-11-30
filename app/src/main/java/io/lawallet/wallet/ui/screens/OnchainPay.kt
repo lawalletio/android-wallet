@@ -137,7 +137,7 @@ import com.composables.icons.lucide.R as L
  */
 
 /** Wallets on [chain] that can build a payment (all but a single watched address). */
-internal fun payingWallets(c: AppContainer, chain: Chain) = c.onchain.wallets.value.filter { it.chain == chain && it.descriptors != null }
+internal fun payingWallets(c: AppContainer, chain: Chain) = c.onchain.wallets.value.filter { it.chain == chain && it.canSend }
 
 /** The wallet to suggest for [b] when the selected one is on another chain: the primary there, else the first. */
 internal fun chainPayer(c: AppContainer, b: Bip21) = Descriptors.chainOf(b.address)?.let { chain ->
@@ -275,7 +275,7 @@ private fun ColumnScope.OnchainReceiveBody(id: String, onPick: ((String) -> Unit
                 }
             })
         })
-        MutedText(stringResource(if (w.chain == Chain.SIGNET) R.string.onchain_receive_signetHint else R.string.onchain_receive_hint), Modifier.padding(horizontal = 12.dp), align = TextAlign.Center, size = 12.sp)
+        MutedText(stringResource(if (w.silent) R.string.onchain_receive_spHint else if (w.chain == Chain.SIGNET) R.string.onchain_receive_signetHint else R.string.onchain_receive_hint), Modifier.padding(horizontal = 12.dp), align = TextAlign.Center, size = 12.sp)
         Spacer(Modifier.height(16.dp))
     }
     if (amountOpen) AmountSheet(sats, { amountOpen = false }) { sats = it; amountOpen = false }
@@ -718,7 +718,7 @@ fun OnchainTxScreen(walletId: String, txid: String) {
             }
             return@Column
         }
-        if (tx.pending && !tx.incoming && tx.rbf && w.descriptors != null) Callout(
+        if (tx.pending && !tx.incoming && tx.rbf && w.canSend) Callout(
             L.drawable.lucide_ic_rocket, stringResource(R.string.onchain_speedup_body), Lw.Bitcoin, { speeding = true },
             Modifier.padding(horizontal = 16.dp).testTag("onchain-speedup"),
         )

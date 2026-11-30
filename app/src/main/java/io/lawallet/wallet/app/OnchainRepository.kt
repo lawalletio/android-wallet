@@ -111,6 +111,8 @@ data class OnchainState(
     val receive: String? = null,
     val syncing: Boolean = false,
     val error: String? = null,
+    /** Silent payments: how far the server's scan for payments is (0–1), while it runs. */
+    val progress: Float? = null,
 )
 
 /** Fee rates (sat/vB) for the next block, about an hour, and about a day. */
@@ -159,7 +161,7 @@ class OnchainRepository(context: Context, private val store: OnchainStore, priva
         var persister: Persister? = null
         /** scripthash → is a look-ahead (unrevealed) script. */
         @Volatile var hashes: Map<String, Boolean> = emptyMap()
-        val incoming = ConcurrentHashMap<String, String?>()
+        val incoming = ConcurrentHashMap<String, String>() // "": the history was cleared (a ConcurrentHashMap holds no nulls)
         @Volatile var full = false
         var job: Job? = null
         var shown: UInt? = null
@@ -174,6 +176,12 @@ class OnchainRepository(context: Context, private val store: OnchainStore, priva
     private val reconcile = Mutex()
     @Volatile private var running = false
 
+    private val silent = SilentRepository(
+        dir, store, scope, ::setState, ::setBalance,
+        received = { w, tx -> _received.tryEmit(w to tx) }, confirmed = { w, tx -> _confirmed.tryEmit(w to tx) },
+        paidSp = { cache.getString("sp:$it", null) },
+    )
+
     init {
         cache.getString("seen", null)?.split(';')?.forEach { e -> e.split('=').takeIf { it.size == 2 }?.let { seen[it[0]] = it[1] } }
         // Last known balances, so Home has a figure before the first sync.
@@ -182,11 +190,18 @@ class OnchainRepository(context: Context, private val store: OnchainStore, priva
         }
         scope.launch(Dispatchers.IO) { store.wallets.collect { reconcile(it) } }
         Chain.entries.forEach { chain -> scope.launch { store.electrum(chain).drop(1).collect { restart(chain) } } }
+        Chain.entries.forEach { chain -> scope.launch { store.frigate(chain).drop(1).collect { silent.restart(chain) } } }
     }
 
     fun state(id: String) = _states.value[id]
     fun tip(chain: Chain): StateFlow<Int?> = electrum(chain).tip
     fun connected(chain: Chain): StateFlow<Boolean> = electrum(chain).connected
+    /** The server [w] syncs with is connected: Frigate for a silent payment wallet, Electrum for the rest. */
+    fun connected(w: OnchainWallet): StateFlow<Boolean> = if (w.silent) silent.connected(w.chain) else connected(w.chain)
+    /** The silent payments server for [chain] is connected (false while none is set, or no wallet uses it). */
+    fun silentConnected(chain: Chain): StateFlow<Boolean> = silent.connected(chain)
+    /** A silent payment wallet's `spscan…` key (scan key + spend public key), for watching it elsewhere. */
+    fun watchKey(id: String): String? = silent.watchKey(id)
 
     // ---- lifecycle ----------------------------------------------------------------------------------------------
 
@@ -194,11 +209,13 @@ class OnchainRepository(context: Context, private val store: OnchainStore, priva
     fun start() {
         running = true
         store.wallets.value.map { it.chain }.distinct().forEach { electrum(it).start() }
+        silent.start()
     }
 
     fun stop() {
         running = false
         electrums.values.forEach { it.stop() }
+        silent.stop()
     }
 
     private fun electrum(chain: Chain): Electrum = electrums.getOrPut(chain) {
@@ -220,10 +237,12 @@ class OnchainRepository(context: Context, private val store: OnchainStore, priva
     private suspend fun reconcile(list: List<OnchainWallet>) = reconcile.withLock {
         val ids = list.map { it.id }.toSet()
         handles.keys.filter { it !in ids }.forEach { id -> handles.remove(id)?.let { drop(it) } }
+        silent.ids().filter { it !in ids }.forEach { id -> silent.drop(id); _states.update { it - id }; cache.edit().remove("bal:$id").apply() }
         for (w in list) {
             val h = handles[w.id]
             if (h != null) { h.w = w; continue }
-            runCatching { load(w) }.onFailure { e ->
+            if (w.silent && silent.has(w.id)) { silent.update(w); continue }
+            runCatching { if (w.silent) silent.load(w) else load(w) }.onFailure { e ->
                 Trail.add("onchain", "load failed: ${e.javaClass.simpleName}", error = true)
                 setState(w.id) { it.copy(error = e.javaClass.simpleName) }
             }
@@ -246,7 +265,7 @@ class OnchainRepository(context: Context, private val store: OnchainStore, priva
             ?: store.secret(w.id)?.let { (words, pass) -> Descriptors.fromPhrase(words, pass, w.script ?: return null, w.chain) }
         WatchKind.XPUB -> Descriptors.fromXpub(w.source ?: return null, w.script ?: return null, w.chain)
         WatchKind.DESCRIPTOR, WatchKind.MULTISIG -> Descriptors.fromDescriptor(w.source ?: return null, w.chain)
-        WatchKind.ADDRESS -> null
+        WatchKind.ADDRESS, WatchKind.SILENT -> null
     }
 
     private suspend fun load(w0: OnchainWallet) {
@@ -293,7 +312,7 @@ class OnchainRepository(context: Context, private val store: OnchainStore, priva
     private fun onStatus(hash: String, status: String?) {
         val h = handles.values.firstOrNull { hash in it.hashes } ?: return
         if (seen[hash] == status || (status == null && !seen.containsKey(hash))) return
-        h.incoming[hash] = status
+        h.incoming[hash] = status ?: ""
         if (h.hashes[hash] == true) h.full = true
         schedule(h)
     }
@@ -305,7 +324,7 @@ class OnchainRepository(context: Context, private val store: OnchainStore, priva
     }
 
     /** Re-reads a wallet now (pull to refresh). */
-    suspend fun refresh(id: String) { handles[id]?.let { sync(it) } }
+    suspend fun refresh(id: String) { handles[id]?.let { sync(it) } ?: silent.refresh(id) }
 
     private fun client(chain: Chain): ElectrumClient = clients.getOrPut(chain) {
         val url = store.electrum(chain).value
@@ -335,7 +354,7 @@ class OnchainRepository(context: Context, private val store: OnchainStore, priva
                     val fresh = scripts(bdk)
                     if (fresh.keys != h.hashes.keys) { h.hashes = fresh; electrum(w.chain).watch(fresh.keys) }
                 }
-                committing.forEach { (k, v) -> if (v == null) seen.remove(k) else seen[k] = v; h.incoming.remove(k, v) }
+                committing.forEach { (k, v) -> if (v.isEmpty()) seen.remove(k) else seen[k] = v; h.incoming.remove(k, v) }
                 saveSeen()
                 val txs = _states.value[w.id]?.txs.orEmpty()
                 if (h.synced) txs.filter { it.incoming && it.txid !in before }.forEach { _received.tryEmit(w to it) }
@@ -430,6 +449,8 @@ class OnchainRepository(context: Context, private val store: OnchainStore, priva
 
     /** A new address past the current one. Null for a single watched address; throws GAP past 20 unused in a row. */
     suspend fun newAddress(id: String): String? = withContext(Dispatchers.IO) {
+        // A silent payment address is reused by design: every payment to it is a new output anyway.
+        if (silent.has(id)) return@withContext _states.value[id]?.receive
         val h = handles[id] ?: return@withContext null
         h.lock.withLock {
             val bdk = h.bdk ?: return@withLock null
@@ -467,6 +488,7 @@ class OnchainRepository(context: Context, private val store: OnchainStore, priva
      * address needs this phone's keys: its output is derived from them (BIP-352).
      */
     suspend fun draft(id: String, address: String, sats: Long?, satVb: Double): OnchainDraft = withContext(Dispatchers.IO) {
+        wallet(id)?.takeIf { it.silent }?.let { return@withContext silent.draft(it, address, sats, satVb) }
         val h = handle(id)
         val sp = SilentPayment.parse(address)
         val root = if (sp != null) root(h.w) ?: throw OnchainException(OnchainException.Reason.NO_KEY) else null
@@ -494,6 +516,7 @@ class OnchainRepository(context: Context, private val store: OnchainStore, priva
 
     /** Speeds up an unconfirmed send of ours: the same payment at [satVb], replacing [txid] (BIP-125). */
     suspend fun bump(id: String, txid: String, satVb: Double): OnchainDraft = withContext(Dispatchers.IO) {
+        wallet(id)?.takeIf { it.silent }?.let { return@withContext silent.bump(it, txid, satVb) }
         val h = handle(id)
         h.lock.withLock {
             val bdk = h.bdk ?: throw OnchainException(OnchainException.Reason.NO_KEY)
@@ -534,6 +557,11 @@ class OnchainRepository(context: Context, private val store: OnchainStore, priva
      * instead when it checks out; otherwise the draft does.
      */
     suspend fun send(draft: OnchainDraft, payjoin: String? = null, onRun: (PayjoinRun) -> Unit = {}): SendOutcome = withContext(Dispatchers.IO) {
+        wallet(draft.walletId)?.takeIf { it.silent }?.let { w ->
+            val txid = silent.send(w, draft)
+            if (SilentPayment.isAddress(draft.address)) cache.edit().putString("sp:$txid", draft.address).apply()
+            return@withContext SendOutcome.Sent(txid)
+        }
         val h = handle(draft.walletId)
         val psbt = Psbt(draft.psbt)
         val keys = signers(h.w)
@@ -608,7 +636,9 @@ class OnchainRepository(context: Context, private val store: OnchainStore, priva
     /** The silent payment address (`sp1…`) a send of ours paid, or null when it was a plain one. */
     fun silentPayment(txid: String): String? = cache.getString("sp:$txid", null)
 
-    fun canPayjoin(w: OnchainWallet, address: String) = !w.watchOnly && !w.multisig && !SilentPayment.isAddress(address)
+    fun canPayjoin(w: OnchainWallet, address: String) = !w.watchOnly && !w.multisig && !w.silent && !SilentPayment.isAddress(address)
+
+    private fun wallet(id: String) = store.wallets.value.firstOrNull { it.id == id }
 
     /** Adds this phone's signature to [psbt] (base64), if it holds a key for the wallet. */
     suspend fun sign(id: String, psbt: String): String = withContext(Dispatchers.IO) {

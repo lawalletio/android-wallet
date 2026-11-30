@@ -30,6 +30,7 @@ object Descriptors {
         ScriptType.P2TR -> Descriptor.newBip86(key, keychain, chain.kind)
         ScriptType.P2SH_P2WPKH -> Descriptor.newBip49(key, keychain, chain.kind)
         ScriptType.P2PKH -> Descriptor.newBip44(key, keychain, chain.kind)
+        ScriptType.SILENT -> throw IllegalArgumentException("silent payments have no descriptor")
     }
 
     /** A seed wallet's signing descriptors (both chains). Hold them only while signing. */
@@ -44,6 +45,7 @@ object Descriptors {
         ScriptType.P2TR -> "tr($key)"
         ScriptType.P2SH_P2WPKH -> "sh(wpkh($key))"
         ScriptType.P2PKH -> "pkh($key)"
+        ScriptType.SILENT -> throw IllegalArgumentException("silent payments have no descriptor")
     }
 
     /** Watch-only from an account key (xpub/ypub/zpub/tpub/vpub…), with no origin info (the key doesn't carry it). */
@@ -136,13 +138,16 @@ object Descriptors {
 data class Bip21(val address: String, val sats: Long? = null, val label: String? = null, val message: String? = null, val lightning: String? = null, val pj: String? = null) {
     /** As a URI. Bech32 addresses are upper-cased when [qr] (QR alphanumeric mode: a smaller code). */
     fun uri(qr: Boolean = false): String {
+        // BIP-321: a silent payment address goes in `sp=`, with nothing before the `?`.
+        val sp = SilentPayment.isAddress(address)
         val a = if (qr && (address.startsWith("bc1", true) || address.startsWith("tb1", true))) address.uppercase() else address
         val q = listOfNotNull(
+            if (sp) "sp=$a" else null,
             sats?.let { "amount=" + BigDecimal.valueOf(it, 8).stripTrailingZeros().toPlainString() },
             label?.takeIf { it.isNotBlank() }?.let { "label=" + enc(it) },
             message?.takeIf { it.isNotBlank() }?.let { "message=" + enc(it) },
         )
-        return (if (qr) "BITCOIN:" else "bitcoin:") + a + if (q.isEmpty()) "" else "?" + q.joinToString("&")
+        return (if (qr) "BITCOIN:" else "bitcoin:") + (if (sp) "" else a) + if (q.isEmpty()) "" else "?" + q.joinToString("&")
     }
 
     companion object {

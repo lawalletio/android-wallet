@@ -805,4 +805,22 @@
     <string name="onchain_sp_again_title">Para volver a pagarle</string>
     <string name="onchain_sp_again">Usá su dirección de pago silencioso:</string>
     <string name="onchain_sp_ok">Entendido</string>
+    <!-- Billeteras de pagos silenciosos (BIP-352) -->
+    <string name="onchain_sp_note_title">Una dirección, pagos privados</string>
+    <string name="onchain_sp_note">Compartí una sola dirección las veces que quieras: cada pago llega a una dirección nueva en la blockchain, y solo esta billetera sabe que son tuyos. Para encontrarlos, un servidor de pagos silenciosos recibe la clave de escaneo de esta billetera. Puede ver lo que recibís, pero nunca gastarlo.</string>
+    <string name="onchain_sp_note_server">Los pagos los encuentra %1$s. Podés cambiarlo en Ajustes → Onchain.</string>
+    <string name="onchain_sp_noServer">No hay un servidor de pagos silenciosos para esta red. Agregá uno en Ajustes → Onchain para encontrar pagos.</string>
+    <string name="onchain_sp_birthday">Escanear desde el bloque</string>
+    <string name="onchain_sp_birthday_body">Los pagos anteriores a este bloque no se encuentran. Dejalo vacío para escanear desde el inicio de taproot; un bloque más viejo hace más largo el primer escaneo.</string>
+    <string name="onchain_kind_silent">Clave de observación de pagos silenciosos</string>
+    <string name="onchain_kind_silentSpend">Clave de gasto de pagos silenciosos</string>
+    <string name="onchain_detect_silentWatch">Solo lectura: vas a ver los pagos a esta dirección de pagos silenciosos cuando lleguen, pero no podés gastar desde este teléfono.</string>
+    <string name="onchain_sp_watchKey">Clave de solo lectura</string>
+    <string name="onchain_sp_watchKey_body">La clave de escaneo y la clave pública de gasto (spscan): para ver esta billetera en otra app. Quien la tenga ve todos los pagos que recibís.</string>
+    <string name="onchain_sp_server">Servidor de pagos silenciosos</string>
+    <string name="onchain_sp_server_none">Sin configurar</string>
+    <string name="onchain_sp_server_clear">Quitar este servidor</string>
+    <string name="onchain_sp_server_body">Las billeteras de pagos silenciosos le dan a este servidor su clave de escaneo para encontrar los pagos que reciben. Puede ver esos pagos, nunca gastarlos. Sirve cualquier servidor Frigate; uno propio te da más privacidad.</string>
+    <string name="onchain_sp_scanning">Escaneando · %1$d%%</string>
+    <string name="onchain_receive_spHint">Compartí esta dirección las veces que quieras: cada pago llega a una dirección nueva que solo vos podés encontrar.</string>
 </resources>

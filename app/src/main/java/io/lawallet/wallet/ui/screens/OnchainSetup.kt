@@ -229,6 +229,7 @@ fun OnchainSettingsScreen() {
     val wallets by c.onchain.wallets.collectAsState()
     val signet by c.onchain.signet.collectAsState()
     var editing by remember { mutableStateOf<Chain?>(null) }
+    var editingSp by remember { mutableStateOf<Chain?>(null) }
     val badUrl = stringResource(if (BuildConfig.DEBUG) R.string.onchain_settings_invalidUrlDebug else R.string.onchain_settings_invalidUrl)
     val chains = Chain.entries.filter { it == Chain.MAINNET || signet || wallets.any { w -> w.chain == it } }
     SettingsPage(stringResource(R.string.onchain_settings_title)) {
@@ -249,10 +250,39 @@ fun OnchainSettingsScreen() {
             }
         }
         MutedText(stringResource(R.string.onchain_settings_serverBody), Modifier.padding(horizontal = 6.dp), size = 12.sp)
+        SettingsGroup(stringResource(R.string.onchain_sp_server)) {
+            chains.forEachIndexed { i, chain ->
+                if (i > 0) GroupDivider()
+                val url by c.onchain.frigate(chain).collectAsState()
+                val online by c.onchainWallets.silentConnected(chain).collectAsState()
+                val used = wallets.any { it.silent && it.chain == chain }
+                SettingsRow(
+                    stringResource(if (chain == Chain.MAINNET) R.string.onchain_settings_mainnet else R.string.onchain_signet), { editingSp = chain }, Modifier.testTag("frigate-${chain.name}"),
+                    icon = L.drawable.lucide_ic_eye_off,
+                    subtitle = url?.let { u -> u.removePrefix("ssl://") + if (used) " · " + stringResource(if (online) R.string.onchain_server_online else R.string.onchain_server_offline) else "" }
+                        ?: stringResource(R.string.onchain_sp_server_none),
+                )
+                if (url != chain.frigate) {
+                    GroupDivider()
+                    SettingsRow(
+                        chain.frigate?.let { stringResource(R.string.onchain_settings_reset, it.removePrefix("ssl://")) } ?: stringResource(R.string.onchain_sp_server_clear),
+                        { c.onchain.setFrigate(chain, null) }, Modifier.testTag("frigate-reset-${chain.name}"), icon = L.drawable.lucide_ic_rotate_ccw,
+                    )
+                }
+            }
+        }
+        MutedText(stringResource(R.string.onchain_sp_server_body), Modifier.padding(horizontal = 6.dp), size = 12.sp)
         SettingsGroup {
             SettingsSwitchRow(stringResource(R.string.onchain_settings_signet), signet, { c.onchain.setSignet(it) }, Modifier.testTag("onchain-signet-toggle"), icon = L.drawable.lucide_ic_flask_conical)
         }
         MutedText(stringResource(R.string.onchain_settings_signetBody), Modifier.padding(horizontal = 6.dp), size = 12.sp)
+    }
+    editingSp?.let { chain ->
+        val current by c.onchain.frigate(chain).collectAsState()
+        TextPrompt(stringResource(R.string.onchain_sp_server), current.orEmpty(), { editingSp = null }, saveLabel = stringResource(R.string.onchain_settings_save), placeholder = chain.frigate ?: "ssl://", maxLength = 200) { url ->
+            val ok = runCatching { Electrum.parse(url) }.getOrNull()?.let { it.first == "ssl" || BuildConfig.DEBUG } == true
+            if (!ok) context.toast(badUrl) else { c.onchain.setFrigate(chain, url.takeIf { it != chain.frigate }); editingSp = null }
+        }
     }
     editing?.let { chain ->
         val current by c.onchain.electrum(chain).collectAsState()

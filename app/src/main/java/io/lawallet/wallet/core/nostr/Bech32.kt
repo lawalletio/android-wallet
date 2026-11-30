@@ -20,9 +20,9 @@ object Bech32 {
             hrp.forEachIndexed { i, c -> out[i] = c.code ushr 5; out[i + hrp.length + 1] = c.code and 31 }
         }
 
-    fun encode(hrp: String, words: IntArray): String {
+    fun encode(hrp: String, words: IntArray, bech32m: Boolean = false): String {
         val values = hrpExpand(hrp) + words + IntArray(6)
-        val mod = polymod(values) xor 1
+        val mod = polymod(values) xor if (bech32m) 0x2bc830a3 else 1
         val checksum = IntArray(6) { (mod ushr (5 * (5 - it))) and 31 }
         return hrp + "1" + (words + checksum).joinToString("") { CHARSET[it].toString() }
     }

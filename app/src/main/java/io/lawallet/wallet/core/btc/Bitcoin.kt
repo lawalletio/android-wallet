@@ -12,9 +12,10 @@ import java.security.SecureRandom
  */
 
 /** The chains an onchain wallet can live on. Signet is for testing: its coins are worthless. */
-enum class Chain(val bdk: org.bitcoindevkit.Network, val coin: Int, val explorer: String, val electrum: String) {
-    MAINNET(org.bitcoindevkit.Network.BITCOIN, 0, "https://mempool.space", "ssl://electrum.blockstream.info:50002"),
-    SIGNET(org.bitcoindevkit.Network.SIGNET, 1, "https://mempool.space/signet", "ssl://mempool.space:60602");
+/** [frigate]: the public silent payments server (Frigate, by 2140.dev) silent payment wallets scan with; none on signet. */
+enum class Chain(val bdk: org.bitcoindevkit.Network, val coin: Int, val explorer: String, val electrum: String, val frigate: String?) {
+    MAINNET(org.bitcoindevkit.Network.BITCOIN, 0, "https://mempool.space", "ssl://electrum.blockstream.info:50002", "ssl://frigate.2140.dev:50002"),
+    SIGNET(org.bitcoindevkit.Network.SIGNET, 1, "https://mempool.space/signet", "ssl://mempool.space:60602", null);
 
     val kind get() = if (this == MAINNET) org.bitcoindevkit.NetworkKind.MAIN else org.bitcoindevkit.NetworkKind.TEST
     fun txUrl(txid: String) = "$explorer/tx/$txid"
@@ -25,10 +26,12 @@ enum class ScriptType(val purpose: Int, val label: String, val short: String) {
     P2WPKH(84, "Native SegWit", "bc1q…"),
     P2TR(86, "Taproot", "bc1p…"),
     P2SH_P2WPKH(49, "Nested SegWit", "3…"),
-    P2PKH(44, "Legacy", "1…");
+    P2PKH(44, "Legacy", "1…"),
+    /** BIP-352: one reusable `sp1…` address, each payment to it a new taproot output only this wallet finds. No descriptor. */
+    SILENT(352, "Silent Payments", "sp1…");
 
     /** How its addresses start on [chain]. */
-    fun prefix(chain: Chain) = if (chain == Chain.MAINNET) short else when (this) { P2WPKH -> "tb1q…"; P2TR -> "tb1p…"; P2SH_P2WPKH -> "2…"; P2PKH -> "m… n…" }
+    fun prefix(chain: Chain) = if (chain == Chain.MAINNET) short else when (this) { P2WPKH -> "tb1q…"; P2TR -> "tb1p…"; P2SH_P2WPKH -> "2…"; P2PKH -> "m… n…"; SILENT -> "tsp1…" }
 
     /** First account: m/84'/0'/0' on mainnet, m/84'/1'/0' on signet. */
     fun path(chain: Chain = Chain.MAINNET) = "m/$purpose'/${chain.coin}'/0'"
@@ -98,7 +101,8 @@ internal object Base58 {
     }
 }
 
-enum class WatchKind { XPUB, DESCRIPTOR, ADDRESS, MULTISIG }
+/** [SILENT]: a silent payment wallet's scan key and spend public key (BIP-392 `spscan…`). */
+enum class WatchKind { XPUB, DESCRIPTOR, ADDRESS, MULTISIG, SILENT }
 enum class Unsupported { PRIVATE_KEY, TESTNET, MULTISIG, INVALID }
 
 /** What an import field holds. */
@@ -145,6 +149,7 @@ object BtcImport {
         val s = raw.trim().let { if (it.startsWith("bitcoin:", ignoreCase = true)) it.substring(8).substringBefore('?') else it }
         if (s.isEmpty()) return null
         Keystores.parse(s)?.let { return BtcInput.Export(it) }
+        silent(s)?.let { return it }
         val words = s.lowercase().split(Regex("\\s+"))
         // Two words or more, or one short lowercase word (the first one being typed), is a phrase.
         if (words.size > 1 || (s.length <= 8 && s.all { it in 'a'..'z' })) return BtcInput.Phrase(words, bip39.problem(words))
@@ -161,11 +166,18 @@ object BtcImport {
         val s = raw.trim()
         Keystores.parse(s)?.let { return BtcInput.Export(it) }
         if (s.isEmpty() || s.any { it.isWhitespace() } && '(' !in s) return null
+        silent(s)?.let { return it }
         return if ('(' in s) descriptor(s).takeIf { it !is BtcInput.Rejected || (it as BtcInput.Rejected).reason == Unsupported.PRIVATE_KEY } else extended(s)
     }
 
+    /** A BIP-392 silent payment key: `spscan…` watches (scan key + spend public key), `spspend…` spends. Kept canonical. */
+    private fun silent(s: String): BtcInput? = SilentPayment.parseKeys(s)?.let { k ->
+        if (k.spend != null) BtcInput.PrivateKey(k.export(spending = true), ScriptType.SILENT, k.chain)
+        else BtcInput.WatchOnly(WatchKind.SILENT, k.export(), ScriptType.SILENT, k.chain)
+    }
+
     /** "zpub", "xprv", "Vpub"…: how a key names itself, for "zpub detected". Descriptors say "descriptor". */
-    fun keyLabel(raw: String): String = raw.trim().let { s -> Keystores.parse(s)?.source ?: if ('(' in s) "descriptor" else s.take(4) }
+    fun keyLabel(raw: String): String = raw.trim().let { s -> Keystores.parse(s)?.source ?: SilentPayment.parseKeys(s)?.let { if (it.spend != null) "spspend" else "spscan" } ?: if ('(' in s) "descriptor" else s.take(4) }
 
     private fun payload(key: String) = Base58.decodeCheck(key)?.takeIf { it.size == 78 }
     private fun version(p: ByteArray) = (0..3).fold(0) { acc, i -> (acc shl 8) or (p[i].toInt() and 0xff) }
