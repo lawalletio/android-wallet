@@ -2,6 +2,8 @@ package io.lawallet.wallet.ui.flows
 
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
 import fr.acinq.secp256k1.Secp256k1
 import io.lawallet.wallet.core.btc.Chain
 import io.lawallet.wallet.core.btc.ScriptType
@@ -70,8 +72,25 @@ class SilentWalletFlowTest : FlowTest() {
         waitForTag("onchain-address")
         waitForText("Share this address as often as you like: every payment to it arrives at a new address only you can find.")
         assertTrue(rule.onAllNodes(androidx.compose.ui.test.hasTestTag("onchain-new-address"), useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
+        waitForTag("qr-image") // drawn off the main thread: wait for it, or the golden catches a blank QR
         shot("onchain_receive_silent")
         assertEquals("bitcoin:?sp=${keys.address()}&amount=0.0001", io.lawallet.wallet.core.btc.Bip21(keys.address(), 10_000).uri())
+    }
+
+    @Test fun theDeckShowsASilentPaymentWalletWithItsOwnMark() {
+        c.onchain.setFrigate(Chain.MAINNET, "tcp://127.0.0.1:9")
+        c.onchain.add(io.lawallet.wallet.app.OnchainWallet(name = "Donations", script = ScriptType.SILENT, watch = io.lawallet.wallet.core.btc.WatchKind.SILENT,
+            source = keys.export(), birthday = 900_000, address = keys.address()))
+        c.onchain.add(io.lawallet.wallet.app.OnchainWallet(name = "Savings", script = ScriptType.P2WPKH, watch = io.lawallet.wallet.core.btc.WatchKind.ADDRESS,
+            source = "bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu"))
+        HomePager.show(PayNetwork.ONCHAIN.page)
+        launch()
+        waitForTag("home-onchain")
+        tag("home-onchain").performTouchInput { swipeDown(startY = centerY - 200f, endY = bottom - 10f) }
+        waitForTag("onchain-wallet-Donations")
+        waitForTag("onchain-wallet-Savings")
+        // A mask for the silent payment wallet, the eye for the plain watch-only one.
+        shot("onchain_deck_silent")
     }
 
     @Test fun theServerIsInOnchainSettingsAndCanBeReset() {
