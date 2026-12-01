@@ -79,7 +79,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.graphics.Path
@@ -331,11 +330,8 @@ internal fun WalletsReveal(
     val folded = { w: RemoteWallet -> (folds && !w.isDefault) || w.id in leaving }
     var adding by remember { mutableStateOf(false) }
     if (adding) AddWalletSheet({ adding = false }, onAdd)
-    // Derived: read every frame of the reveal, but only this flip recomposes.
-    val ready by remember { derivedStateOf { reveal.progress > 0.5f } }
     RevealDeck(
         reveal, sorted, keyOf, Modifier.testTag("home-wallets"), hidden = folded,
-        top = { AddWalletCard(ready && placeholder == null) { adding = true } }, hasTop = sweepFrom == null,
         header = {
             AnimatedContent(
                 sweepFrom != null,
@@ -347,7 +343,7 @@ internal fun WalletsReveal(
             ) { picking ->
                 if (picking) SweepPickBanner(onSweepCancel)
                 else Column {
-                    DeckTitle(reveal, stringResource(R.string.settings_remoteWallets), onManage, null)
+                    DeckTitle(reveal, stringResource(R.string.settings_remoteWallets), onManage, { adding = true }, addEnabled = placeholder == null)
                     // Where the other wallets would be: how to get them back.
                     AnimatedVisibility(locked, enter = fadeIn(tween(220)) + expandVertically(), exit = fadeOut(tween(150)) + shrinkVertically()) {
                         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 4.dp).testTag("home-wallets-locked"), verticalAlignment = Alignment.CenterVertically) {
@@ -402,9 +398,6 @@ internal fun <T> RevealDeck(
     footer: @Composable () -> Unit = {},
     /** Cards folded out of the list (shrinking and fading, the rest closing over them) without leaving it. */
     hidden: (T) -> Boolean = { false },
-    /** Above every card (the list's last stop scrolling up), e.g. Add wallet; also shown on an empty list. */
-    top: @Composable () -> Unit = {},
-    hasTop: Boolean = false,
     card: @Composable (T) -> Unit,
 ) {
     val top = reveal.headerBottom - reveal.rootTop
@@ -423,7 +416,7 @@ internal fun <T> RevealDeck(
         header()
         when {
             items == null -> LoadingBox(Modifier.padding(top = 32.dp))
-            items.isEmpty() -> { if (hasTop) Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) { top() }; empty() }
+            items.isEmpty() -> empty()
             else -> {
                 Column(Modifier.weight(1f, fill = false)) {
                 // Laid out from the bottom (reverseLayout), so the primary stays right above the balance even when
@@ -491,19 +484,6 @@ internal fun <T> RevealDeck(
                                 exit = fadeOut(tween(160)) + shrinkVertically(spring(0.9f, Spring.StiffnessMediumLow), shrinkTowards = Alignment.Top),
                             ) { Box(if (d > 0) Modifier.padding(bottom = 10.dp) else Modifier) { card(w) } }
                         }
-                    }
-                    if (hasTop) item(key = "deck-top") {
-                        Box(
-                            Modifier.animateItem(placementSpec = spring(0.8f, Spring.StiffnessMediumLow)).padding(bottom = 10.dp).graphicsLayer {
-                                val d = items.size
-                                val t = deckEntrance(d, if (reveal.hero) smooth(0.2f, 1f, reveal.progress) else reveal.progress)
-                                alpha = t
-                                translationY = -(1f - reveal.progress) * reveal.range - (1f - t) * 12.dp.toPx() * d
-                                val s = 0.92f + 0.08f * t
-                                scaleX = s; scaleY = s
-                                transformOrigin = TransformOrigin(0.5f, 1f)
-                            },
-                        ) { top() }
                     }
                 }
                 footer()
@@ -601,30 +581,6 @@ internal fun WalletsTotal(sats: Long, code: String, rates: Rates?, hidden: Boole
  * dimmed; tapping one makes it primary, and the two cards cross-fade their states. Long press opens details.
  */
 @OptIn(ExperimentalFoundationApi::class)
-/** Add wallet, shaped like a wallet card at rest: the top of the deck. */
-@Composable
-private fun AddWalletCard(enabled: Boolean, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(24.dp)
-    Row(
-        Modifier.fillMaxWidth()
-            .graphicsLayer { alpha = if (enabled) 0.7f else 0.35f }
-            .glass(shape, GlassLevel.Thin)
-            .border(1.dp, Color.White.copy(alpha = 0.05f), shape)
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 14.dp)
-            .testTag("home-wallets-add"),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            Modifier.size(44.dp).clip(RoundedCornerShape(14.dp))
-                .background(Brush.linearGradient(listOf(Lw.MutedFg.copy(alpha = 0.16f), Lw.MutedFg.copy(alpha = 0.06f)))),
-            contentAlignment = Alignment.Center,
-        ) { LwIcon(L.drawable.lucide_ic_plus, size = 20.dp, tint = Lw.Foreground) }
-        Spacer(Modifier.width(14.dp))
-        Txt(stringResource(R.string.rw_add), size = 16.sp, weight = FontWeight.SemiBold, maxLines = 1, color = Lw.Foreground)
-    }
-}
-
 @Composable
 private fun WalletRevealCard(
     w: RemoteWallet, balance: Long?, loading: Boolean, code: String, rates: Rates?, hidden: Boolean,

@@ -124,7 +124,7 @@ import com.composables.icons.lucide.R as L
 object HomeLightningAddress {
     var free by mutableStateOf(false)
     var alias by mutableStateOf(false)
-    /** How open the Lightning wallet list is (0..1), read at draw time: the tab bar steps aside for its Add button. */
+    /** How open the Lightning wallet list is (0..1), read at draw time: the tab bar steps aside for it. */
     var deck: () -> Float = { 0f }
 }
 
