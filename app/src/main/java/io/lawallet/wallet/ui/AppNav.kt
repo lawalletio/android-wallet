@@ -333,7 +333,7 @@ private fun TabBar(route: String?, shown: Map<String, State<Float>>, nav: NavHos
     // Home's activity sheet rising swaps the tabs for search + filters, 1:1 with the finger.
     // Only Lightning has the sheet: swiping to Onchain swaps the search back to the tabs, 1:1 with the pager.
     val sheet = { if (route == R0.HOME) ActivitySearch.sheet * HomePager.weight(LIGHTNING) else ActivitySearch.sheet }
-    // The Lightning wallet list open puts its own Add button down here: the bar fades and drops out for it.
+    // The Lightning wallet list open reaches down here: the bar fades and drops out for it.
     val deck = { if (route == R0.HOME) io.lawallet.wallet.ui.screens.HomeLightningAddress.deck().coerceIn(0f, 1f) * HomePager.weight(LIGHTNING) else 0f }
     val deckOut by remember(route) { derivedStateOf { deck() >= 0.5f } }
     val tabs by remember(route) { derivedStateOf { sheet() < 1f } }
