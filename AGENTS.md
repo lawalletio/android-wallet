@@ -164,7 +164,6 @@ The app is under active development and we track as much as we can to keep impro
    and commit both. Then `gh release upload vX.Y.Z` it as `lawallet-X.Y.Z-card.png` (no `.apk`, so zsp and the
    updater skip it) and put `![LaWallet vX.Y.Z](<its download URL>)` at the top of the release notes. The look
    lives in `scripts/release-image/template.html`.
-
 5. Release notes: write `docs/releases/vX.Y.Z.md` (copy the last one) from the release's PRs (`gh pr view <n>`): the
    card on top, a one-line pitch, a `##` section per feature (flagship first) with `###` subsections and bullets that
    say what users get and how, then Fixes, Under the hood and Download, and GitHub's generated "What's Changed" list
