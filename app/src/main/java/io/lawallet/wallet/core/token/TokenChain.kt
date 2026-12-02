@@ -6,8 +6,6 @@ import java.math.BigInteger
 /** What a USDT network does for a wallet. One implementation per [Family]; everything above it is network-agnostic. */
 interface TokenChain {
     val network: TokenNetwork
-    fun address(priv: ByteArray): String
-    fun isAddress(s: String): Boolean
     suspend fun balances(address: String): Balances
     /** What one ordinary USDT transfer from [address] costs now, for "≈ N transfers left". */
     suspend fun feeModel(address: String): FeeModel
@@ -81,8 +79,48 @@ class TokenException(val reason: Reason, message: String? = null) : Exception(me
     enum class Reason { RPC, NO_USDT, NO_FEE, BAD_ADDRESS, SELF, REJECTED }
 }
 
+/** The address [priv] has on this network. */
+fun TokenNetwork.addressOf(priv: ByteArray): String = TokenKeys.publicKey(priv).let { pub ->
+    when (family) { Family.TRON -> TronAddress.fromPub(pub); Family.EVM -> EvmAddress.fromPub(pub) }
+}
+
+/** Whether [s] is an address on this network (EVM: mixed case must match its checksum). */
+fun TokenNetwork.isAddress(s: String): Boolean = when (family) {
+    Family.TRON -> TronAddress.decode(s) != null
+    Family.EVM -> EvmAddress.decode(s.trim()) != null
+}
+
+/** The network an address belongs to, if any. ponytail: one network per family; a second EVM chain needs the user to pick. */
+fun networkOf(address: String): TokenNetwork? = TokenNetwork.entries.firstOrNull { it.isAddress(address.trim()) }
+
 /** The [TokenChain] for this network at [rpc] ([apiKey]: Tron's optional TronGrid key). */
 fun TokenNetwork.chain(rpc: String, apiKey: String?, http: okhttp3.OkHttpClient): TokenChain = when (family) {
     Family.TRON -> TronChain(this, rpc, apiKey, http)
     Family.EVM -> EvmChain(this, rpc, http)
+}
+
+/** A USDT payment request: who, on which network, and maybe how much (micro-USDT). */
+data class TokenTarget(val network: TokenNetwork, val address: String, val amount: Long? = null)
+
+/**
+ * A scanned or pasted USDT destination: a bare address, `tron:<address>`, or an EIP-681 link
+ * (`ethereum:<USDT contract>@137/transfer?address=<to>&uint256=<amount>`, what exchanges show for ERC-20 deposits;
+ * `ethereum:<to>@137` too). Null for anything else, including a token or chain other than USDT on our networks.
+ */
+fun parseTokenTarget(raw: String): TokenTarget? {
+    val s = raw.trim()
+    networkOf(s)?.let { return TokenTarget(it, s) }
+    val lower = s.lowercase()
+    if (lower.startsWith("tron:")) return s.substring(5).substringBefore('?').let { a -> TokenTarget(TokenNetwork.TRON, a).takeIf { TokenNetwork.TRON.isAddress(a) } }
+    if (!lower.startsWith("ethereum:")) return null
+    val body = s.substring(9).removePrefix("pay-")
+    val target = body.substringBefore('@').substringBefore('/').substringBefore('?')
+    val chainId = body.substringAfter('@', "").substringBefore('/').substringBefore('?').toLongOrNull()
+    val network = TokenNetwork.entries.firstOrNull { it.family == Family.EVM && it.chainId == chainId } ?: return null
+    val query = body.substringAfter('?', "").split('&').mapNotNull { p -> p.split('=', limit = 2).takeIf { it.size == 2 }?.let { it[0] to it[1] } }.toMap()
+    return if (body.substringAfter('/', "").startsWith("transfer")) {
+        if (!target.equals(network.contract, ignoreCase = true)) return null
+        val to = query["address"]?.takeIf { network.isAddress(it) } ?: return null
+        TokenTarget(network, to, query["uint256"]?.let { runCatching { java.math.BigDecimal(it).toBigIntegerExact().toLong() }.getOrNull() })
+    } else TokenTarget(network, target).takeIf { network.isAddress(target) }
 }

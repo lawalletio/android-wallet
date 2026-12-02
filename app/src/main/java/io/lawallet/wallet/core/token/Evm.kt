@@ -77,9 +77,6 @@ class EvmChain(override val network: TokenNetwork, private val rpc: String, priv
     private val token = EvmAddress.decode(network.contract)!!
     private var id = 0
 
-    override fun address(priv: ByteArray) = EvmAddress.fromPub(TokenKeys.publicKey(priv))
-    override fun isAddress(s: String) = EvmAddress.decode(s) != null
-
     internal suspend fun call(method: String, vararg params: JsonElement): JsonElement {
         val body = buildJsonObject {
             put("jsonrpc", "2.0"); put("id", ++id); put("method", method); put("params", JsonArray(params.toList()))
@@ -111,7 +108,7 @@ class EvmChain(override val network: TokenNetwork, private val rpc: String, priv
     private suspend fun prices(): Pair<BigInteger, BigInteger> {
         val base = call("eth_getBlockByNumber", JsonPrimitive("latest"), JsonPrimitive(false)).jsonObject["baseFeePerGas"]!!.big()
         val tip = runCatching { call("eth_maxPriorityFeePerGas").big() }.getOrDefault(MIN_TIP).max(MIN_TIP)
-        return tip to base * BigInteger.TWO + tip
+        return tip to base * BigInteger.valueOf(2) + tip
     }
 
     override suspend fun feeModel(address: String): FeeModel = FeeModel(BigInteger.valueOf(TYPICAL_GAS) * prices().second)

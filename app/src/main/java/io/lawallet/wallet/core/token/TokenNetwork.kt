@@ -61,3 +61,7 @@ fun TokenNetwork.formatNative(units: BigInteger, max: Int = 4): String =
 
 /** The native amount as a double (only for display math such as converting a fee to fiat). */
 fun TokenNetwork.nativeDouble(units: BigInteger): Double = BigDecimal(units, nativeDecimals).toDouble()
+
+/** [micro] USDT in sats at the BTC/USD rate ([rates] are per BTC), for showing USDT in the user's other currencies. */
+fun Usdt.toSats(micro: Long, rates: Map<String, Double>?): Long? =
+    rates?.get("USD")?.takeIf { it.isFinite() && it > 0 }?.let { (micro / 1e6 / it * 1e8).toLong() }

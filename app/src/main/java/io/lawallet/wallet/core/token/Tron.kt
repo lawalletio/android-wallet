@@ -75,9 +75,6 @@ class TronChain(override val network: TokenNetwork, rpc: String, private val api
     private val headers get() = apiKey?.takeIf { it.isNotBlank() }?.let { mapOf("TRON-PRO-API-KEY" to it) }.orEmpty()
     @Volatile private var params: Map<String, Long>? = null
 
-    override fun address(priv: ByteArray) = TronAddress.fromPub(TokenKeys.publicKey(priv))
-    override fun isAddress(s: String) = TronAddress.decode(s) != null
-
     private suspend fun post(path: String, body: JsonObject): JsonObject =
         http.json("$base$path", body.toString(), headers).jsonObject.also { o ->
             o["Error"]?.jsonPrimitive?.contentOrNull?.let { throw TokenException(TokenException.Reason.RPC, it) }

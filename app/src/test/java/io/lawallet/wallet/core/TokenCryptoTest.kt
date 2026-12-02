@@ -15,6 +15,8 @@ import io.lawallet.wallet.core.token.TronTx
 import io.lawallet.wallet.core.token.Usdt
 import io.lawallet.wallet.core.token.keccak256
 import io.lawallet.wallet.core.token.formatNative
+import io.lawallet.wallet.core.token.TokenTarget
+import io.lawallet.wallet.core.token.parseTokenTarget
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -135,5 +137,22 @@ class TokenCryptoTest {
         assertEquals("0.0123", TokenNetwork.POLYGON.formatNative(BigInteger("12345678900000000")))
         assertEquals("23.5", TokenNetwork.TRON.formatNative(BigInteger.valueOf(23_500_000)))
         assertEquals("0", TokenNetwork.TRON.formatNative(BigInteger.ZERO))
+    }
+
+    @Test fun parsesPaymentTargets() {
+        val tron = "TPL66VK2gCXNCD7EJg9pgJRfqcRazjhUZY"
+        val evm = "0x9858EfFD232B4033E47d90003D41EC34EcaEda94"
+        assertEquals(TokenTarget(TokenNetwork.TRON, tron), parseTokenTarget(" $tron "))
+        assertEquals(TokenTarget(TokenNetwork.TRON, tron), parseTokenTarget("tron:$tron?amount=5"))
+        assertEquals(TokenTarget(TokenNetwork.POLYGON, evm), parseTokenTarget(evm))
+        assertEquals(TokenTarget(TokenNetwork.POLYGON, evm), parseTokenTarget("ethereum:$evm@137"))
+        // An exchange's ERC-20 deposit link: the token contract, then the recipient and amount in base units.
+        val usdt = TokenNetwork.POLYGON.contract
+        assertEquals(TokenTarget(TokenNetwork.POLYGON, evm, 12_500_000), parseTokenTarget("ethereum:$usdt@137/transfer?address=$evm&uint256=1.25e7"))
+        // Another token, another chain, a broken checksum: not ours to pay.
+        assertNull(parseTokenTarget("ethereum:0x0000000000000000000000000000000000000001@137/transfer?address=$evm&uint256=1"))
+        assertNull(parseTokenTarget("ethereum:$evm@1"))
+        assertNull(parseTokenTarget(evm.replace("Ef", "eF")))
+        assertNull(parseTokenTarget("TPL66VK2gCXNCD7EJg9pgJRfqcRazjhUZz"))
     }
 }

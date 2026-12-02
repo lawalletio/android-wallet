@@ -1,0 +1,200 @@
+package io.lawallet.wallet.app
+
+import android.content.Context
+import androidx.core.content.edit
+import io.lawallet.wallet.core.diag.Perf
+import io.lawallet.wallet.core.diag.Trail
+import io.lawallet.wallet.core.token.FeeModel
+import io.lawallet.wallet.core.token.Quote
+import io.lawallet.wallet.core.token.TokenChain
+import io.lawallet.wallet.core.token.TokenException
+import io.lawallet.wallet.core.token.TokenKeys
+import io.lawallet.wallet.core.token.TokenNetwork
+import io.lawallet.wallet.core.token.TokenTx
+import io.lawallet.wallet.core.token.TxState
+import io.lawallet.wallet.core.token.chain
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import okhttp3.OkHttpClient
+import java.io.IOException
+import java.math.BigInteger
+
+/** A USDT wallet as last seen: balances, fee model ("transfers left"), activity. */
+data class TokenState(
+    val usdt: Long = 0,
+    val native: BigInteger = BigInteger.ZERO,
+    val fees: FeeModel? = null,
+    val txs: List<TokenTx> = emptyList(),
+    val cursor: Long? = null,
+    val synced: Boolean = false,
+    val syncing: Boolean = false,
+    val error: String? = null,
+) {
+    /** Null until the fee model is known. */
+    val transfersLeft: Int? get() = fees?.transfersLeft(native)
+}
+
+@Serializable
+private data class Cached(val usdt: Long, val native: String, val per: String? = null, val free: Int = 0, val txs: List<TokenTx> = emptyList(), val cursor: Long? = null)
+
+/**
+ * Keeps every [TokenWallet] synced by polling its network (no node pushes to us): every [FOREGROUND_MS] while the app is
+ * open, every [BACKGROUND_MS] while only the payment listener keeps the process alive. New incoming USDT and fee
+ * top-ups go out on [received] / [toppedUp], never for what the first sync finds.
+ */
+class TokenRepository(context: Context, private val store: TokenStore, private val scope: CoroutineScope, private val http: OkHttpClient) {
+    private val cache = context.getSharedPreferences("tokens-cache", Context.MODE_PRIVATE)
+    private val json = io.lawallet.wallet.core.relaxedJson
+
+    /** How a network's client is made; tests swap in a fake. */
+    var chainFactory: (TokenNetwork, String, String?) -> TokenChain = { n, rpc, key -> n.chain(rpc, key, http) }
+    fun chain(n: TokenNetwork): TokenChain = chainFactory(n, store.rpc(n).value, store.apiKey(n).value)
+
+    private val _states = MutableStateFlow(store.wallets.value.associate { it.id to load(it.id) })
+    val states: StateFlow<Map<String, TokenState>> = _states
+    fun state(id: String) = _states.value[id] ?: TokenState()
+
+    private val _received = MutableSharedFlow<Pair<TokenWallet, TokenTx>>(extraBufferCapacity = 16)
+    val received: SharedFlow<Pair<TokenWallet, TokenTx>> = _received
+    private val _toppedUp = MutableSharedFlow<Pair<TokenWallet, BigInteger>>(extraBufferCapacity = 16)
+    /** A wallet's fee balance went up by this much (a top-up arrived). */
+    val toppedUp: SharedFlow<Pair<TokenWallet, BigInteger>> = _toppedUp
+
+    private val lock = Mutex()
+    private var loop: Job? = null
+    /** Only the listener keeps us running: poll slowly. */
+    @Volatile var background = false
+
+    init {
+        scope.launch {
+            store.wallets.collect { list ->
+                val ids = list.map { it.id }.toSet()
+                _states.update { m -> m.filterKeys { it in ids } + list.filter { it.id !in m }.associate { it.id to TokenState() } }
+                cache.edit { cache.all.keys.filter { it.removePrefix("state:") !in ids }.forEach { remove(it) } }
+                if (loop != null) list.filter { !state(it.id).synced }.forEach { scope.launch { refresh(it.id) } }
+            }
+        }
+        // A new node: the next poll asks it, and fee models are re-read from it.
+        scope.launch {
+            merge(*TokenNetwork.entries.flatMap { listOf(store.rpc(it).drop(1), store.apiKey(it).drop(1)) }.toTypedArray()).collect {
+                if (loop != null) refreshAll()
+            }
+        }
+    }
+
+    fun start() {
+        background = false
+        if (loop?.isActive == true) return
+        loop = scope.launch {
+            while (true) {
+                refreshAll()
+                delay(if (background) BACKGROUND_MS else FOREGROUND_MS)
+            }
+        }
+    }
+
+    fun stop() { loop?.cancel(); loop = null }
+
+    suspend fun refreshAll() = store.wallets.value.forEach { refresh(it.id) }
+
+    suspend fun refresh(id: String) {
+        val w = store.wallet(id) ?: return
+        lock.withLock {
+            val before = state(id)
+            set(id) { it.copy(syncing = true) }
+            val started = System.currentTimeMillis()
+            try {
+                val chain = chain(w.network)
+                val bal = chain.balances(w.address)
+                val fees = runCatching { chain.feeModel(w.address) }.getOrElse { if (it is CancellationException) throw it; before.fees }
+                val hist = chain.history(w.address, before.cursor)
+                val pending = before.txs.filter { it.state == TxState.PENDING }.associate { tx ->
+                    tx.txid to runCatching { chain.status(tx.txid) }.getOrNull()
+                }
+                val found = hist.txs.associateBy { it.txid }
+                val kept = before.txs.filter { it.txid !in found }.map { tx ->
+                    pending[tx.txid]?.let { s -> tx.copy(state = s.state, fee = s.fee?.toString() ?: tx.fee) } ?: tx
+                }
+                // History doesn't know our fee; keep the one the receipt told.
+                val merged = (kept + hist.txs.map { t -> before.txs.firstOrNull { it.txid == t.txid }?.let { t.copy(fee = it.fee) } ?: t })
+                    .sortedByDescending { it.time }.take(MAX_TXS)
+                val next = TokenState(bal.usdt, bal.native, fees, merged, hist.next ?: before.cursor, synced = true)
+                set(id) { next }
+                save(id, next)
+                if (before.synced) {
+                    val known = before.txs.map { it.txid }.toSet()
+                    merged.filter { it.incoming && it.txid !in known }.forEach { _received.tryEmit(w to it) }
+                    if (bal.native > before.native) _toppedUp.tryEmit(w to (bal.native - before.native))
+                }
+                Perf.record("token_sync", mapOf("net" to w.network.name, "ms" to System.currentTimeMillis() - started, "ok" to true))
+            } catch (e: CancellationException) {
+                set(id) { it.copy(syncing = false) }
+                throw e
+            } catch (e: Exception) {
+                set(id) { it.copy(syncing = false, error = e.message ?: e.javaClass.simpleName) }
+                Perf.record("token_sync", mapOf("net" to w.network.name, "ms" to System.currentTimeMillis() - started, "ok" to false))
+                Trail.add("usdt", "sync ${w.network.name} failed ${e.javaClass.simpleName}", error = true)
+                if (e !is IOException && e !is TokenException) Diagnostics.nonFatal(e)
+            }
+        }
+    }
+
+    /** The exact fee of sending [amount] micro-USDT from [id] to [to]. */
+    suspend fun quote(id: String, to: String, amount: Long): Quote {
+        val w = store.wallet(id) ?: throw TokenException(TokenException.Reason.RPC, "no wallet")
+        return chain(w.network).quote(w.address, to.trim(), amount)
+    }
+
+    /** Signs and broadcasts [quote]; the transfer shows pending at once and settles on a later poll. */
+    suspend fun send(id: String, quote: Quote): String {
+        val w = store.wallet(id) ?: throw TokenException(TokenException.Reason.RPC, "no wallet")
+        val key = withContext(Dispatchers.Default) { signingKey(w) } ?: throw TokenException(TokenException.Reason.REJECTED, "no key")
+        val txid = try { chain(w.network).send(key, quote) } finally { key.fill(0) }
+        Trail.add("usdt", "sent on ${w.network.name}")
+        val tx = TokenTx(txid, -quote.amount, quote.to, System.currentTimeMillis(), TxState.PENDING, quote.fee.toString())
+        set(id) { it.copy(txs = listOf(tx) + it.txs) }
+        save(id, state(id))
+        scope.launch { delay(STATUS_MS); refresh(id) }
+        return txid
+    }
+
+    /** The wallet's private key, from its phrase or the imported key. Blocking (Keystore, key stretching). */
+    fun signingKey(w: TokenWallet): ByteArray? =
+        store.secret(w.id)?.let { (words, pass) -> TokenKeys.derive(words, pass, w.network) }
+            ?: store.privateKey(w.id)?.let { TokenKeys.parsePrivate(it) }
+
+    private fun set(id: String, f: (TokenState) -> TokenState) = _states.update { it + (id to f(it[id] ?: TokenState())) }
+
+    private fun save(id: String, s: TokenState) = cache.edit {
+        putString("state:$id", json.encodeToString(Cached.serializer(), Cached(s.usdt, s.native.toString(), s.fees?.perTransfer?.toString(), s.fees?.free ?: 0, s.txs, s.cursor)))
+    }
+
+    private fun load(id: String): TokenState = cache.getString("state:$id", null)?.let { raw ->
+        runCatching { json.decodeFromString(Cached.serializer(), raw) }.getOrNull()?.let { c ->
+            // Shown at once; synced stays false so the first poll this run doesn't notify what came in meanwhile.
+            TokenState(c.usdt, BigInteger(c.native), c.per?.let { FeeModel(BigInteger(it), c.free) }, c.txs, c.cursor)
+        }
+    } ?: TokenState()
+
+    companion object {
+        const val FOREGROUND_MS = 15_000L
+        const val BACKGROUND_MS = 60_000L
+        const val STATUS_MS = 4_000L
+        const val MAX_TXS = 200
+    }
+}
