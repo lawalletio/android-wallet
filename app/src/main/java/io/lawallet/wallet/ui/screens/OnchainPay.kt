@@ -249,7 +249,7 @@ private fun ColumnScope.OnchainReceiveBody(id: String, onPick: ((String) -> Unit
             if (choosable) LwIcon(L.drawable.lucide_ic_chevrons_up_down, size = 16.dp, tint = Lw.MutedFg)
         }
         // Upper-cased in the QR (alphanumeric mode, a smaller code); copied and shared as typed.
-        BigQr(request?.uri(qr = true), if (w.chain == Chain.SIGNET) Lw.Signet else Lw.Bitcoin, L.drawable.lucide_ic_bitcoin, credit) { copyValue?.let { context.copyToClipboard(it, copied) } }
+        BigQr(request?.uri(qr = true), if (w.chain == Chain.SIGNET) Lw.Signet else Lw.Bitcoin, L.drawable.lucide_ic_bitcoin, credit?.let { "+" + Currencies.formatSats(it) + " sats" }) { copyValue?.let { context.copyToClipboard(it, copied) } }
         if (address != null) Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Txt(
                 grouped(address), Modifier.clip(RoundedCornerShape(16.dp)).clickable { context.copyToClipboard(address, copied) }.padding(horizontal = 12.dp, vertical = 4.dp).testTag("onchain-address"),

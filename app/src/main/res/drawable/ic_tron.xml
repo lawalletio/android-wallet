@@ -1,0 +1,7 @@
+<!-- Tron network mark: a simplified triangle on Tron red, to tell the network apart in pickers and cards. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#FFEB0029" android:pathData="M12,0A12,12 0,1 1,12 24A12,12 0,1 1,12 0Z" />
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="1.5" android:strokeLineJoin="round"
+        android:pathData="M6,6.5L18.5,9.2L11.5,18.5ZM6,6.5L13.2,11.2L11.5,18.5M13.2,11.2L18.5,9.2" />
+</vector>

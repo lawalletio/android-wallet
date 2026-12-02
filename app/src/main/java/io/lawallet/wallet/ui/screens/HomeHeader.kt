@@ -133,7 +133,7 @@ internal fun HomeHeader(intro: Boolean, pages: HomePages) {
     val avatar = accountPubkey?.let { profiles[it]?.picture }
     val onchain by c.onchain.wallets.collectAsState()
     val primary = onchain.firstOrNull { it.isPrimary }
-    val usdtSoon = stringResource(R.string.usdt_soon)
+    val tokenWallets by LocalContainer.current.tokens.wallets.collectAsState()
     // An activity sheet rising takes the header away with the page (as ActivitySheetLayout does); once it's
     // gone it leaves the composition, so it never catches taps meant for the raised list.
     val sheet = { pages.sheetAt(HomePager.position) }
@@ -214,7 +214,7 @@ internal fun HomeHeader(intro: Boolean, pages: HomePages) {
                         when (HomePager.page) {
                             ONCHAIN -> nav.navigate(primary?.let { R0.onchainWallet(it.id) } ?: R0.ONCHAIN_ADD) { launchSingleTop = true }
                             LIGHTNING -> if (address != null) picker = !picker
-                            else -> context.toast(usdtSoon)
+                            else -> nav.navigate(tokenWallets.firstOrNull { it.isPrimary }?.let { R0.usdtReceive(it.id) } ?: R0.USDT_ADD) { launchSingleTop = true }
                         }
                     }.testTag("home-address"),
             ) {

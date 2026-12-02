@@ -156,12 +156,12 @@ fun AddOnchainWalletScreen() {
 }
 
 @Composable
-private fun OptionCard(icon: Int, title: String, body: String, tag: String, onClick: () -> Unit) {
+internal fun OptionCard(icon: Int, title: String, body: String, tag: String, tint: Color = Lw.Bitcoin, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().glass(RoundedCornerShape(24.dp)).clickable(onClick = onClick).padding(16.dp).testTag(tag), verticalAlignment = Alignment.CenterVertically) {
         Box(
-            Modifier.size(48.dp).clip(RoundedCornerShape(16.dp)).background(Brush.linearGradient(listOf(Lw.Bitcoin.copy(alpha = 0.32f), Lw.Bitcoin.copy(alpha = 0.08f)))),
+            Modifier.size(48.dp).clip(RoundedCornerShape(16.dp)).background(Brush.linearGradient(listOf(tint.copy(alpha = 0.32f), tint.copy(alpha = 0.08f)))),
             contentAlignment = Alignment.Center,
-        ) { LwIcon(icon, size = 22.dp, tint = Lw.Bitcoin) }
+        ) { LwIcon(icon, size = 22.dp, tint = tint) }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Txt(title, size = 16.sp, weight = FontWeight.SemiBold)
@@ -230,7 +230,7 @@ private fun silentFloor(chain: Chain) = if (chain == Chain.MAINNET) 709_632 else
 
 /** Advanced, folded away: the BIP39 passphrase ("25th word"). */
 @Composable
-private fun PassphraseSection(on: Boolean, onToggle: (Boolean) -> Unit, value: String, onValue: (String) -> Unit) {
+internal fun PassphraseSection(on: Boolean, onToggle: (Boolean) -> Unit, value: String, onValue: (String) -> Unit) {
     var open by rememberSaveable { mutableStateOf(on) }
     Column(Modifier.animateContentSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(Modifier.clip(CircleShape).clickable { open = !open }.padding(horizontal = 6.dp, vertical = 6.dp).testTag("onchain-advanced"), verticalAlignment = Alignment.CenterVertically) {
@@ -325,7 +325,7 @@ fun CreateOnchainWalletScreen() {
 
 /** Keeps the phrase out of screenshots, screen recordings and the recents thumbnail while it's shown. */
 @Composable
-private fun SecureWindow() {
+internal fun SecureWindow() {
     val window = LocalActivity.current?.window
     DisposableEffect(window) {
         window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
@@ -372,15 +372,15 @@ fun OnchainBackupScreen(id: String) {
 }
 
 @Composable
-private fun PhraseStep(words: List<String>, passphrase: Boolean, fresh: Boolean, onWritten: () -> Unit, onLater: () -> Unit, onDone: () -> Unit) {
+internal fun PhraseStep(words: List<String>, passphrase: Boolean, fresh: Boolean, onWritten: () -> Unit, onLater: () -> Unit, onDone: () -> Unit, tint: Color = Lw.Bitcoin, body: String = stringResource(R.string.onchain_backup_body)) {
     var revealed by rememberSaveable { mutableStateOf(false) }
     val sensitiveGate = rememberSensitiveGate()
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Row(Modifier.fillMaxWidth().glass(RoundedCornerShape(20.dp), GlassLevel.Thin, tint = Lw.Bitcoin.copy(alpha = 0.08f)).padding(14.dp)) {
-                LwIcon(L.drawable.lucide_ic_shield_alert, size = 20.dp, tint = Lw.Bitcoin)
+            Row(Modifier.fillMaxWidth().glass(RoundedCornerShape(20.dp), GlassLevel.Thin, tint = tint.copy(alpha = 0.08f)).padding(14.dp)) {
+                LwIcon(L.drawable.lucide_ic_shield_alert, size = 20.dp, tint = tint)
                 Spacer(Modifier.width(12.dp))
-                Txt(stringResource(R.string.onchain_backup_body), size = 13.sp, lineHeight = 19.sp)
+                Txt(body, size = 13.sp, lineHeight = 19.sp)
             }
             Box {
                 // Column-major, like the paper backup cards: 1–6 down the left, 7–12 down the right.
@@ -433,7 +433,7 @@ private fun RowScope.WordChip(n: Int, word: String) =
 
 /** Three random positions, three candidates each (the right word + two that aren't in the phrase). */
 @Composable
-private fun VerifyStep(words: List<String>, bip39: Bip39, onVerified: () -> Unit) {
+internal fun VerifyStep(words: List<String>, bip39: Bip39, tint: Color = Lw.Bitcoin, onVerified: () -> Unit) {
     val haptics = LocalHapticFeedback.current
     val context = LocalContext.current
     val confirmed = stringResource(R.string.onchain_verify_done)
@@ -450,11 +450,11 @@ private fun VerifyStep(words: List<String>, bip39: Bip39, onVerified: () -> Unit
                         options.getValue(p).forEach { opt ->
                             val on = picked[p] == opt
                             val wrong = on && opt != words[p]
-                            val tint = when { wrong -> Lw.Red; on -> Lw.Bitcoin; else -> null }
+                            val wash = when { wrong -> Lw.Red; on -> tint; else -> null }
                             Box(
                                 Modifier.weight(1f).height(48.dp)
-                                    .glass(RoundedCornerShape(14.dp), if (on) GlassLevel.Strong else GlassLevel.Thin, tint = tint?.copy(alpha = 0.16f))
-                                    .border(1.dp, tint?.copy(alpha = 0.6f) ?: Color.Transparent, RoundedCornerShape(14.dp))
+                                    .glass(RoundedCornerShape(14.dp), if (on) GlassLevel.Strong else GlassLevel.Thin, tint = wash?.copy(alpha = 0.16f))
+                                    .border(1.dp, wash?.copy(alpha = 0.6f) ?: Color.Transparent, RoundedCornerShape(14.dp))
                                     .clickable {
                                         picked[p] = opt
                                         haptics.performHapticFeedback(if (opt == words[p]) HapticFeedbackType.Confirm else HapticFeedbackType.Reject)
