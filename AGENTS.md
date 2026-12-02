@@ -161,4 +161,11 @@ The app is under active development and we track as much as we can to keep impro
 3. Play listing, store metadata and console declarations: [PLAY_STORE.md](PLAY_STORE.md).
 4. Social card: write `docs/releases/vX.Y.Z.json` (copy the last one: headline, one flagship feature, three
    cards, two app screenshots from `app/src/test/screenshots`), run `scripts/release-image.py X.Y.Z`, look at the PNG
-   and commit both. The look lives in `scripts/release-image/template.html`.
+   and commit both. Then `gh release upload vX.Y.Z` it as `lawallet-X.Y.Z-card.png` (no `.apk`, so zsp and the
+   updater skip it) and put `![LaWallet vX.Y.Z](<its download URL>)` at the top of the release notes. The look
+   lives in `scripts/release-image/template.html`.
+5. Release notes: write `docs/releases/vX.Y.Z.md` (copy the last one) from the release's PRs (`gh pr view <n>`): the
+   card on top, a one-line pitch, a `##` section per feature (flagship first) with `###` subsections and bullets that
+   say what users get and how, then Fixes, Under the hood and Download, and GitHub's generated "What's Changed" list
+   at the end. `gh release edit vX.Y.Z --notes-file docs/releases/vX.Y.Z.md`. No keys, addresses or amounts from real
+   wallets.
