@@ -486,12 +486,6 @@
     <string name="poll_custom_add">Agregar</string>
     <string name="poll_custom_tag">Tu sugerencia</string>
     <string name="poll_custom_remove">Quitar</string>
-    <string name="usdt_poll_title">Ayudanos a elegir la red de USDT</string>
-    <string name="usdt_poll_subtitle">Ordená las redes que usarías. Te lleva 10 segundos.</string>
-    <string name="usdt_poll_cta">Votar ahora</string>
-    <string name="usdt_poll_voted_title">Tu ranking de redes USDT</string>
-    <string name="usdt_poll_change">Cambiar preferencia</string>
-    <string name="usdt_poll_recorded">Respuesta registrada</string>
     <string name="lock_title">Bloqueo</string>
     <string name="lock_hint">Usa tu huella, rostro o bloqueo de pantalla. Datos sensibles: un saldo oculto, cadenas de conexión y frases de recuperación. Inicio: al abrir la app. Apertura: cada vez que la traés de vuelta desde segundo plano.</string>
     <string name="lock_require">Requerir</string>

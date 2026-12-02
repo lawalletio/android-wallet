@@ -1,5 +1,7 @@
 package io.lawallet.wallet.ui.screens
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
@@ -18,7 +20,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -49,19 +50,11 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
 import io.lawallet.wallet.ui.theme.GlassLevel
-import androidx.compose.foundation.clickable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.draw.clip
-import io.lawallet.wallet.core.api.ApiException
-import io.lawallet.wallet.core.api.PollState
-import io.lawallet.wallet.ui.components.LwIcon
-import io.lawallet.wallet.ui.rememberSettled
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -183,7 +176,7 @@ internal fun UsdtPage(current: Boolean, anchors: HomePages) {
             },
             below = {
                 when {
-                    wallets.isEmpty() -> UsdtCta(Modifier.revealAside(reveal), current) { heroExtra = it }
+                    wallets.isEmpty() -> UsdtCta(Modifier.revealAside(reveal)) { heroExtra = it }
                     primary?.backedUp == false -> Callout(
                         L.drawable.lucide_ic_shield_alert, stringResource(R.string.usdt_backup_warning), Lw.Orange, { nav.navigate(R0.usdtBackup(primary.id)) },
                         Modifier.revealAside(reveal).padding(start = 16.dp, end = 16.dp, top = 12.dp).testTag("usdt-backup-nudge"),
@@ -316,110 +309,28 @@ private fun UsdtActivity(sheet: ActivitySheet, w: TokenWallet, txs: List<TokenTx
     }
 }
 
-internal const val USDT_POLL = "usdt-tech"
-
-/**
- * What USDT will be. While the instance runs the USDT poll it is a hero card: before voting it asks which network
- * users want; after, it shows their ranking with a way to change it (or that it's recorded, for a one-time poll).
- * Otherwise it offers to create or import a wallet. [onExtra]: how much taller than that row it is, in px.
- */
+/** No wallet yet: create or import one. [onExtra]: how much taller than the compact row it is, in px. */
 @Composable
-private fun UsdtCta(modifier: Modifier, current: Boolean, onExtra: (Float) -> Unit) {
-    val c = LocalContainer.current
+private fun UsdtCta(modifier: Modifier, onExtra: (Float) -> Unit) {
     val nav = LocalNav.current
     val density = LocalDensity.current
-    val ser = PollState.serializer()
-    // Re-read on every return to Home, so a fresh answer shows right away.
-    var poll by remember { mutableStateOf(c.prefs.cached(pollCacheKey(USDT_POLL), ser)) }
-    val settled = rememberSettled()
-    LaunchedEffect(current && settled) {
-        if (current && settled) runCatching { c.session.api.value.poll(USDT_POLL) }
-            .onSuccess { poll = it; c.prefs.setCached(pollCacheKey(USDT_POLL), ser, it) }
-            .onFailure { if ((it as? ApiException)?.status == 404) poll = null }
-    }
-    val p = poll?.takeIf { it.poll.open || it.response != null }
-    if (p == null) {
-        Column(
-            modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp).fillMaxWidth()
-                .onSizeChanged { onExtra((it.height - with(density) { ROW_H.toPx() }).coerceAtLeast(0f)) }
-                .glass(RoundedCornerShape(24.dp), tint = Lw.Tether.copy(alpha = 0.10f)).padding(12.dp).testTag("usdt-cta"),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Row(Modifier.padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Image(painterResource(R.drawable.ic_usdt), null, Modifier.size(20.dp))
-                Spacer(Modifier.width(8.dp))
-                Txt(stringResource(R.string.usdt_cta_title), size = 14.sp, weight = FontWeight.SemiBold, maxLines = 1)
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                LwButton(stringResource(R.string.onchain_create), { nav.navigate(R0.USDT_CREATE) }, Modifier.weight(1f).testTag("usdt-cta-create"), BtnVariant.Secondary, height = 40.dp, icon = L.drawable.lucide_ic_plus)
-                LwButton(stringResource(R.string.onchain_import), { nav.navigate(R0.USDT_IMPORT) }, Modifier.weight(1f).testTag("usdt-cta-import"), BtnVariant.Secondary, height = 40.dp, icon = L.drawable.lucide_ic_import)
-            }
-        }
-        return
-    }
-    val open = { nav.navigate(R0.poll(USDT_POLL)) { launchSingleTop = true } }
-    val ranked = p.response?.choices.orEmpty()
-    val shape = RoundedCornerShape(28.dp)
     Column(
         modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp).fillMaxWidth()
             .onSizeChanged { onExtra((it.height - with(density) { ROW_H.toPx() }).coerceAtLeast(0f)) }
-            .glass(shape, GlassLevel.Regular, tint = Lw.Tether.copy(alpha = 0.16f))
-            .border(1.dp, Brush.verticalGradient(listOf(Lw.Tether.copy(alpha = 0.55f), Lw.Tether.copy(alpha = 0.08f))), shape)
-            .clip(shape).clickable(onClick = open).padding(16.dp).testTag("usdt-poll"),
+            .glass(RoundedCornerShape(24.dp), tint = Lw.Tether.copy(alpha = 0.10f)).padding(12.dp).testTag("usdt-cta"),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(44.dp).glass(CircleShape, GlassLevel.Thin, tint = Lw.Tether.copy(alpha = 0.25f)), contentAlignment = Alignment.Center) {
-                Image(painterResource(R.drawable.ic_usdt), null, Modifier.size(26.dp))
-            }
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Txt(stringResource(if (ranked.isEmpty()) R.string.usdt_poll_title else R.string.usdt_poll_voted_title), size = 17.sp, weight = FontWeight.SemiBold, lineHeight = 21.sp)
-                if (ranked.isEmpty()) Txt(stringResource(R.string.usdt_poll_subtitle), size = 13.sp, color = Lw.MutedFg, lineHeight = 17.sp)
-            }
+        Row(Modifier.padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Image(painterResource(R.drawable.ic_usdt), null, Modifier.size(20.dp))
+            Spacer(Modifier.width(8.dp))
+            Txt(stringResource(R.string.usdt_cta_title), size = 14.sp, weight = FontWeight.SemiBold, maxLines = 1)
         }
-        if (ranked.isNotEmpty()) {
-            Spacer(Modifier.height(12.dp))
-            // Their ranking, one per line, podium-tinted like the poll screen.
-            Column(Modifier.padding(start = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                ranked.forEachIndexed { i, choice -> RankLine(i, p.label(choice)) }
-            }
-        }
-        Spacer(Modifier.height(14.dp))
-        when {
-            ranked.isEmpty() -> UsdtPollButton(stringResource(R.string.usdt_poll_cta), onClick = open)
-            p.locked || !p.poll.open -> Row(verticalAlignment = Alignment.CenterVertically) {
-                LwIcon(L.drawable.lucide_ic_circle_check, size = 16.dp, tint = Lw.Tether)
-                Spacer(Modifier.width(6.dp))
-                Txt(stringResource(R.string.usdt_poll_recorded), size = 13.sp, color = Lw.Tether, weight = FontWeight.Medium)
-            }
-            else -> UsdtPollButton(stringResource(R.string.usdt_poll_change), icon = L.drawable.lucide_ic_pencil, onClick = open)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            LwButton(stringResource(R.string.onchain_create), { nav.navigate(R0.USDT_CREATE) }, Modifier.weight(1f).testTag("usdt-cta-create"), BtnVariant.Secondary, height = 40.dp, icon = L.drawable.lucide_ic_plus)
+            LwButton(stringResource(R.string.onchain_import), { nav.navigate(R0.USDT_IMPORT) }, Modifier.weight(1f).testTag("usdt-cta-import"), BtnVariant.Secondary, height = 40.dp, icon = L.drawable.lucide_ic_import)
         }
     }
 }
 
 /** The compact teaser row's height (4dp top + 10dp padding twice + the 22dp icon): what the other pages dock under. */
 private val ROW_H = 46.dp
-
-@Composable
-private fun RankLine(index: Int, label: String) {
-    val tint = rankColor(index)
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(24.dp).clip(CircleShape).background(tint.copy(alpha = if (index < 3) 0.22f else 0.10f)), contentAlignment = Alignment.Center) {
-            Txt("${index + 1}", size = 12.sp, weight = FontWeight.Bold, color = if (index < 3) tint else Lw.Foreground)
-        }
-        Spacer(Modifier.width(12.dp))
-        Txt(label, size = 15.sp, weight = FontWeight.Medium, maxLines = 1)
-    }
-}
-
-/** Full-width solid Tether action: "Rank now" before voting, "Change preference" (with a pencil) after. */
-@Composable
-private fun UsdtPollButton(text: String, onClick: () -> Unit, @androidx.annotation.DrawableRes icon: Int? = null) {
-    Row(
-        Modifier.fillMaxWidth().height(44.dp).clip(CircleShape).background(Lw.Tether).clickable(onClick = onClick).testTag("usdt-poll-action"),
-        horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (icon != null) { LwIcon(icon, size = 16.dp, tint = Color.White); Spacer(Modifier.width(8.dp)) }
-        Txt(text, size = 15.sp, weight = FontWeight.SemiBold, color = Color.White)
-    }
-}

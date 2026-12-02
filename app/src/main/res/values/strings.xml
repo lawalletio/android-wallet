@@ -486,12 +486,6 @@
     <string name="poll_custom_add">Add</string>
     <string name="poll_custom_tag">Your suggestion</string>
     <string name="poll_custom_remove">Remove</string>
-    <string name="usdt_poll_title">Help us pick the USDT network</string>
-    <string name="usdt_poll_subtitle">Rank the networks you\'d use. It takes 10 seconds.</string>
-    <string name="usdt_poll_cta">Rank now</string>
-    <string name="usdt_poll_voted_title">Your USDT network ranking</string>
-    <string name="usdt_poll_change">Change preference</string>
-    <string name="usdt_poll_recorded">Answer recorded</string>
     <string name="lock_title">Locking</string>
     <string name="lock_hint">Uses your fingerprint, face or screen lock. Sensitive data: a hidden balance, connection strings and recovery phrases. Startup: when the app launches. Open: every time you bring it back from the background.</string>
     <string name="lock_require">Require</string>
