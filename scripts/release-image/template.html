@@ -1,0 +1,182 @@
+<!doctype html>
+<!--
+  Release social card, 1200×675 CSS px rendered at 2× (2400×1350 PNG) by scripts/release-image.py, which fills it
+  from docs/releases/v<version>.json. Edit the look here; edit the words and screenshots in the JSON.
+  Colours, font and icons are the app's own: Lw in ui/theme/Theme.kt, res/font/inter.ttf, Lucide.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<style>
+  @font-face { font-family: Inter; src: url(../../app/src/main/res/font/inter.ttf); font-weight: 100 900; }
+  :root {
+    --bg: #0a0a0a; --card: #171717; --border: #262626; --muted: #a3a3a3;
+    --btc: #f7931a; --orange: #f97316; --red: #e95052; --yellow: #fdc800; --green: #55b68c;
+  }
+  * { box-sizing: border-box; margin: 0; }
+  html, body { width: 1200px; height: 675px; overflow: hidden; background: var(--bg); color: #f5f5f5;
+    font-family: Inter, sans-serif; -webkit-font-smoothing: antialiased; }
+  .canvas { position: relative; width: 1200px; height: 675px; overflow: hidden;
+    background:
+      radial-gradient(ellipse 560px 460px at 88% 30%, rgba(247,147,26,.30), transparent 70%),
+      radial-gradient(ellipse 520px 380px at 0% 100%, rgba(34,197,94,.20), transparent 70%),
+      radial-gradient(ellipse 380px 260px at 55% 108%, rgba(233,80,82,.16), transparent 70%),
+      radial-gradient(ellipse 420px 260px at 8% -10%, rgba(253,200,0,.10), transparent 70%),
+      var(--bg); }
+  .grid { position: absolute; inset: 0;
+    background-image: linear-gradient(rgba(255,255,255,.03) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(255,255,255,.03) 1px, transparent 1px);
+    background-size: 40px 40px;
+    mask-image: radial-gradient(ellipse 620px 520px at 80% 40%, #000, transparent); }
+  /* The big faded ₿ the Onchain home draws behind its balance. */
+  .glyph { position: absolute; right: -70px; top: 40px; width: 560px; height: 560px; color: var(--btc);
+    opacity: .09; transform: rotate(14deg); }
+  .glyph svg { width: 100%; height: 100%; }
+  .orbit { position: absolute; border-radius: 50%; border: 1px dashed rgba(247,147,26,.22); }
+
+  .left { position: absolute; left: 64px; top: 50px; width: 600px; }
+  header { display: flex; align-items: center; gap: 12px; height: 34px; }
+  header img { height: 30px; margin-right: 10px; }
+  .pill { font: 800 12px/1 Inter; letter-spacing: .16em; padding: 9px 13px 8px; border-radius: 999px; }
+  .pill.new { background: var(--yellow); color: #111; }
+  .pill.os { border: 1px solid rgba(255,255,255,.18); color: rgba(255,255,255,.78); display: flex; gap: 7px; align-items: center; }
+  .pill.os i { width: 7px; height: 7px; border-radius: 50%; background: var(--green); box-shadow: 0 0 10px var(--green); }
+
+  .hero { display: flex; align-items: flex-end; gap: 22px; margin-top: 30px; }
+  .version { font: 900 104px/.86 Inter; letter-spacing: -.035em; padding-right: 4px;
+    background: linear-gradient(95deg, #fff 45%, var(--btc) 100%); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .headline { font: 800 30px/1.05 Inter; letter-spacing: -.025em; padding-bottom: 6px; }
+  .headline em { font-style: normal; color: var(--btc); }
+  .tagline { margin-top: 14px; font: 400 17px/1.35 Inter; color: rgba(255,255,255,.62); }
+
+  .flagship { position: relative; margin-top: 24px; padding: 20px 22px 20px 20px; border-radius: 20px;
+    display: flex; gap: 18px; align-items: flex-start;
+    background: linear-gradient(135deg, rgba(247,147,26,.20), rgba(247,147,26,.05) 55%, rgba(255,255,255,.02));
+    border: 1px solid rgba(247,147,26,.45);
+    box-shadow: 0 0 0 1px rgba(0,0,0,.4) inset, 0 18px 60px -20px rgba(247,147,26,.55); }
+  .flagship .kicker { position: absolute; top: -11px; left: 20px; background: var(--btc); color: #111;
+    font: 800 11px/1 Inter; letter-spacing: .18em; padding: 6px 10px 5px; border-radius: 999px; }
+  .tile { flex: none; width: 58px; height: 58px; border-radius: 16px; display: grid; place-items: center;
+    background: rgba(247,147,26,.22); color: var(--btc); border: 1px solid rgba(247,147,26,.35); }
+  .tile svg { width: 30px; height: 30px; }
+  .flagship h2 { font: 800 27px/1.1 Inter; letter-spacing: -.02em; }
+  .flagship p { margin-top: 6px; font: 400 15.5px/1.4 Inter; color: rgba(255,255,255,.80); }
+  .flagship .meta { margin-top: 12px; display: flex; gap: 8px; align-items: center; flex-wrap: nowrap; }
+  .code { font: 600 12.5px/1 ui-monospace, Menlo, monospace; color: rgba(255,255,255,.7); padding: 7px 10px;
+    border-radius: 8px; background: rgba(0,0,0,.35); border: 1px solid rgba(255,255,255,.08); white-space: nowrap; }
+  .tag { font: 700 11.5px/1 Inter; color: var(--btc); padding: 7px 9px; border-radius: 999px;
+    background: rgba(247,147,26,.12); border: 1px solid rgba(247,147,26,.28); white-space: nowrap; }
+
+  .cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 16px; }
+  .item { height: 112px; padding: 15px 15px 0; border-radius: 16px; background: rgba(23,23,23,.78);
+    border: 1px solid rgba(255,255,255,.08); backdrop-filter: blur(8px); }
+  .item h3 { display: flex; align-items: center; gap: 9px; font: 700 17px/1 Inter; letter-spacing: -.01em; }
+  .item h3 span { width: 28px; height: 28px; border-radius: 9px; display: grid; place-items: center;
+    background: color-mix(in srgb, var(--dot) 18%, transparent); color: var(--dot); }
+  .item h3 svg { width: 16px; height: 16px; }
+  .item p { margin-top: 10px; font: 400 13.5px/1.35 Inter; color: rgba(255,255,255,.72); }
+
+  /* Phones: the app's own screenshots in a plain dark frame, overlaid by native-drawn bits of its UI. */
+  .phone { position: absolute; width: 262px; aspect-ratio: 393 / 852; border-radius: 40px; padding: 8px;
+    background: linear-gradient(160deg, #2a2a2a, #0d0d0d 40%, #1c1c1c);
+    box-shadow: 0 0 0 1px rgba(255,255,255,.10), 0 40px 80px -20px rgba(0,0,0,.9), 0 0 120px -30px rgba(247,147,26,.5); }
+  .phone img { width: 100%; height: 100%; border-radius: 32px; display: block; object-fit: cover; object-position: top; }
+  .phone.front { left: 900px; top: 96px; width: 248px; transform: rotate(5deg); z-index: 3; }
+  .phone.back { left: 712px; top: 128px; width: 220px; transform: rotate(-9deg); z-index: 2; filter: brightness(.62) saturate(.9); }
+
+  .float { position: absolute; z-index: 4; left: 712px; top: 452px; width: 340px; transform: rotate(-3deg);
+    display: flex; align-items: center; gap: 13px; padding: 14px 18px 14px 14px; border-radius: 18px;
+    background: linear-gradient(135deg, rgba(64,40,14,.96), rgba(28,22,16,.96)); border: 1px solid rgba(247,147,26,.6);
+    box-shadow: 0 24px 50px -12px rgba(0,0,0,.85), 0 0 40px -8px rgba(247,147,26,.45); }
+  .float .tile { width: 44px; height: 44px; border-radius: 12px; }
+  .float .tile svg { width: 22px; height: 22px; }
+  .float b { display: block; font: 700 17px/1.1 Inter; }
+  .float small { white-space: nowrap; display: block; margin-top: 4px; font: 500 12.5px/1 Inter; color: var(--btc); }
+  .float .amt { margin-left: auto; font: 800 20px/1 Inter; letter-spacing: -.02em; }
+  .float .amt span { font: 500 11px/1 Inter; color: var(--muted); margin-left: 3px; }
+
+  .chip { position: absolute; z-index: 4; left: 716px; top: 40px; transform: rotate(-4deg);
+    display: flex; align-items: center; gap: 9px; padding: 9px 12px 9px 9px; border-radius: 999px;
+    background: rgba(23,23,23,.94); border: 1px solid rgba(255,255,255,.14); box-shadow: 0 16px 40px -10px rgba(0,0,0,.9); }
+  .chip i { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; background: var(--btc); color: #111; }
+  .chip i svg { width: 15px; height: 15px; }
+  .chip span { font: 600 14px/1 Inter; }
+  .chip em { font: 800 10px/1 Inter; font-style: normal; letter-spacing: .1em; color: #0a0a0a; background: var(--green);
+    padding: 5px 7px 4px; border-radius: 999px; }
+
+  footer { position: absolute; left: 64px; right: 64px; bottom: 34px; display: flex; justify-content: space-between;
+    align-items: center; font: 400 14px/1 Inter; color: rgba(255,255,255,.5); z-index: 5; }
+  footer b { font-weight: 600; color: #fff; }
+  .bars { display: flex; align-items: center; gap: 12px; }
+  .bars span { width: 26px; height: 5px; border-radius: 3px; }
+</style>
+</head>
+<body>
+<div class="canvas">
+  <div class="grid"></div>
+  <div class="glyph" data-icon="bitcoin"></div>
+  <div class="orbit" style="left:720px;top:-120px;width:620px;height:620px"></div>
+  <div class="orbit" style="left:800px;top:-40px;width:460px;height:460px;border-style:solid;border-color:rgba(255,255,255,.05)"></div>
+
+  <section class="left">
+    <header>
+      <img src="lawallet.svg" alt="lawallet" />
+      <div class="pill new">NEW RELEASE</div>
+      <div class="pill os"><i></i>ANDROID</div>
+    </header>
+    <div class="hero">
+      <div class="version" id="version"></div>
+      <h1 class="headline" id="headline"></h1>
+    </div>
+    <p class="tagline" id="tagline"></p>
+    <div class="flagship" id="flagship"></div>
+    <div class="cards" id="cards"></div>
+  </section>
+
+  <div class="phone back"><img id="back" alt="" /></div>
+  <div class="phone front"><img id="front" alt="" /></div>
+  <div class="float" id="float"></div>
+  <div class="chip" id="chip"></div>
+
+  <footer>
+    <div><b>Lightning + Bitcoin onchain</b> &nbsp;·&nbsp; Nostr Wallet Connect &nbsp;·&nbsp; open source</div>
+    <div class="bars">
+      <span style="background:var(--red)"></span><span style="background:var(--yellow)"></span><span style="background:var(--green)"></span>
+    </div>
+  </footer>
+</div>
+<script>
+  // Lucide paths (the app's icon set, 24×24, stroke 2).
+  const ICONS = {
+    mask: ['M18 11c-1.5 0-2.5.5-3 2', 'M4 6a2 2 0 0 0-2 2v4a5 5 0 0 0 5 5 8 8 0 0 1 5 2 8 8 0 0 1 5-2 5 5 0 0 0 5-5V8a2 2 0 0 0-2-2h-3a8 8 0 0 0-5 2 8 8 0 0 0-5-2Z', 'M6 11c1.5 0 2.5.5 3 2'],
+    merge: ['M21 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z', 'M9 6a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z', 'M6 21V9a9 9 0 0 0 9 9'],
+    at: ['M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z', 'M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8'],
+    bitcoin: ['M11.767 19.089c4.924.868 6.14-6.025 1.216-6.894m-1.216 6.894L5.86 18.047m5.908 1.042-.347 1.97m1.563-8.864c4.924.869 6.14-6.025 1.215-6.893m-1.215 6.893-3.94-.694m5.155-6.2L8.29 4.26m5.908 1.042.348-1.97M7.48 20.364l3.126-17.727'],
+    zap: ['M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14Z'],
+    route: ['M9 19a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z', 'M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15', 'M21 5a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z'],
+  }
+  const icon = (n, w = 2) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round">${(ICONS[n] || []).map(d => `<path d="${d}"/>`).join('')}</svg>`
+  const DOT = { green: 'var(--green)', red: 'var(--red)', yellow: 'var(--yellow)', orange: 'var(--btc)' }
+  const $ = id => document.getElementById(id)
+
+  // Called by scripts/release-image.py with the release's JSON (screen paths already file:// URLs).
+  window.render = ({ version, headline, accent = 0, tagline, flagship: f, cards, screens, float: fl, chip }) => {
+    document.querySelectorAll('[data-icon]').forEach(e => e.innerHTML = icon(e.dataset.icon, 1.2))
+    $('version').textContent = `v${version}`
+    $('headline').innerHTML = headline.map((w, i) => i === accent ? `<em>${w}</em>` : w).join('<br>')
+    $('tagline').textContent = tagline
+    $('flagship').innerHTML = `<div class="kicker">${f.label.toUpperCase()}</div>
+      <div class="tile">${icon(f.icon)}</div>
+      <div><h2>${f.title}</h2><p>${f.text}</p>
+        <div class="meta">${f.code ? `<span class="code">${f.code}</span>` : ''}${(f.tags || []).map(t => `<span class="tag">${t}</span>`).join('')}</div></div>`
+    $('cards').innerHTML = cards.map(c => `<div class="item" style="--dot:${DOT[c.dot]}">
+      <h3><span>${icon(c.icon)}</span>${c.title}</h3><p>${c.text}</p></div>`).join('')
+    $('front').src = screens.front
+    $('back').src = screens.back
+    $('float').innerHTML = `<div class="tile">${icon(fl.icon)}</div><div><b>${fl.title}</b><small>${fl.subtitle}</small></div>
+      <div class="amt">${fl.amount}<span>sats</span></div>`
+    $('chip').innerHTML = `<i>${icon(chip.icon, 2.4)}</i><span>${chip.text}</span>${chip.badge ? `<em>${chip.badge}</em>` : ''}`
+  }
+</script>
+</body>
+</html>
