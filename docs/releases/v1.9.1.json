@@ -1,0 +1,56 @@
+{
+  "headline": [
+    "Silent.",
+    "Joined.",
+    "Named."
+  ],
+  "accent": 0,
+  "tagline": "Private onchain bitcoin, in the same wallet you zap with.",
+  "flagship": {
+    "label": "Flagship",
+    "icon": "mask",
+    "title": "Silent Payments",
+    "text": "Share one address forever. Every payment lands at a new one only you can find.",
+    "code": "sp1q qgst e7k9 hx0q …",
+    "tags": [
+      "BIP-352",
+      "Send + receive",
+      "Frigate"
+    ]
+  },
+  "cards": [
+    {
+      "icon": "merge",
+      "dot": "green",
+      "title": "Payjoin",
+      "text": "Pay BIP-77/78 requests, hiding who paid whom"
+    },
+    {
+      "icon": "at",
+      "dot": "yellow",
+      "title": "₿names",
+      "text": "Pay a ₿name onchain, checked with DNSSEC"
+    },
+    {
+      "icon": "route",
+      "dot": "red",
+      "title": "Right rail",
+      "text": "Any paste gets the right network and wallet"
+    }
+  ],
+  "screens": {
+    "front": "app/src/test/screenshots/onchain_receive_silent_en.png",
+    "back": "app/src/test/screenshots/payjoin_joined.png"
+  },
+  "float": {
+    "icon": "mask",
+    "title": "Donations",
+    "subtitle": "Watch-only · Silent Payments",
+    "amount": "21,000"
+  },
+  "chip": {
+    "icon": "bitcoin",
+    "text": "₿satoshi@lawallet.ar",
+    "badge": "DNSSEC"
+  }
+}

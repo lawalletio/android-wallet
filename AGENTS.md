@@ -27,6 +27,7 @@ scripts/test-device.sh                     # instrumented + e2e on an emulator, 
 scripts/perf-report.py pull -s <serial>; scripts/perf-report.py report   # performance data from a device
 scripts/plugins-dev.py                     # serve plugins-dev/ (gitignored) to debug builds: docs/plugins.md
 scripts/build-payjoin-ffi.sh               # rebuild the Payjoin Dev Kit .so files (jniLibs) and org/payjoindevkit bindings (generated)
+scripts/release-image.py 1.9.1                # release social card: docs/releases/v<version>.json → .png (2400×1350)
 ```
 
 - Tests: [docs/testing.md](docs/testing.md). A `fix(...)` commit ships with a regression test named
@@ -158,3 +159,6 @@ The app is under active development and we track as much as we can to keep impro
    always release through a tag above the highest one. Fallback: `./scripts/publish-zapstore.sh` signs with the NIP-07
    browser extension in an interactive terminal.
 3. Play listing, store metadata and console declarations: [PLAY_STORE.md](PLAY_STORE.md).
+4. Social card: write `docs/releases/vX.Y.Z.json` (copy the last one: headline, one flagship feature, three
+   cards, two app screenshots from `app/src/test/screenshots`), run `scripts/release-image.py X.Y.Z`, look at the PNG
+   and commit both. The look lives in `scripts/release-image/template.html`.
