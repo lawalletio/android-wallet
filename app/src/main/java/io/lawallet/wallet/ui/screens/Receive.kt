@@ -165,7 +165,7 @@ internal fun ReceiveActions(actions: List<ReceiveAction>) = Row(Modifier.fillMax
  * in the middle (error correction Q leaves room for it). Tap copies. A payment arriving flashes its amount over it.
  */
 @Composable
-internal fun BigQr(data: String?, tone: Color, mark: Int, credit: Long?, onTap: () -> Unit) {
+internal fun BigQr(data: String?, tone: Color, mark: Int, credit: String?, onTap: () -> Unit) {
     val bmp by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, data) {
         value = data?.let { d -> kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { qrBitmap(d, com.google.zxing.qrcode.decoder.ErrorCorrectionLevel.Q).asImageBitmap() } }
     }
@@ -190,7 +190,7 @@ internal fun BigQr(data: String?, tone: Color, mark: Int, credit: Long?, onTap: 
             }
         }
         androidx.compose.animation.AnimatedVisibility(credit != null, Modifier.padding(top = 20.dp), enter = fadeIn() + slideInVertically { it / 2 }, exit = fadeOut()) {
-            Txt("+" + Currencies.formatSats(credit ?: 0) + " sats", Modifier.clip(RoundedCornerShape(50)).background(Lw.Green).padding(horizontal = 16.dp, vertical = 8.dp), size = 18.sp, weight = FontWeight.SemiBold, color = Color.White)
+            Txt(credit.orEmpty(), Modifier.clip(RoundedCornerShape(50)).background(Lw.Green).padding(horizontal = 16.dp, vertical = 8.dp), size = 18.sp, weight = FontWeight.SemiBold, color = Color.White)
         }
     }
 }
@@ -213,7 +213,7 @@ private fun ColumnScope.LightningReceivePage() {
         Spacer(Modifier.height(4.dp))
         if (address != null) {
             // Lowercase: an address gains nothing from QR alphanumeric mode ("@" is outside it), and some wallets reject an uppercased one.
-            BigQr("lightning:$address", PAGE_TONES[LIGHTNING], L.drawable.lucide_ic_zap, credit) { context.copyToClipboard(address, copied) }
+            BigQr("lightning:$address", PAGE_TONES[LIGHTNING], L.drawable.lucide_ic_zap, credit?.let { "+" + Currencies.formatSats(it) + " sats" }) { context.copyToClipboard(address, copied) }
             AddressHero(address)
             ReceiveActions(listOf(
                 ReceiveAction(R.drawable.ic_copy, stringResource(R.string.common_copy), "receive-copy") { context.copyToClipboard(address, copied) },

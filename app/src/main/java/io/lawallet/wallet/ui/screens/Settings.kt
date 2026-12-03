@@ -109,6 +109,8 @@ fun SettingsScreen() {
                 GroupDivider()
                 SettingsRow(stringResource(R.string.onchain_settings_title), { nav.navigate(R0.ONCHAIN_SETTINGS) }, Modifier.testTag("settings-onchain"), icon = L.drawable.lucide_ic_bitcoin)
                 GroupDivider()
+                SettingsRow(stringResource(R.string.usdt_settings_title), { nav.navigate(R0.USDT_SETTINGS) }, Modifier.testTag("settings-usdt"), icon = L.drawable.lucide_ic_coins)
+                GroupDivider()
                 SettingsSwitchRow(stringResource(R.string.bg_listener_title), bg, { c.prefs.setBackgroundListener(it) }, icon = L.drawable.lucide_ic_bell)
                 GroupDivider()
                 SettingsRow(stringResource(R.string.instance_title), { nav.navigate(R0.INSTANCE) }, Modifier.testTag("settings-instance"), icon = L.drawable.lucide_ic_server, value = c.session.instanceHost)

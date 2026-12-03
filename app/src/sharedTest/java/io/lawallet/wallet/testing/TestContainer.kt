@@ -43,7 +43,9 @@ object TestContainer {
     ): AppContainer {
         FakeAndroidKeyStore.install()
         Prefs(context).instanceUrl = Session.normalizeUrl(instance.url)!!
-        return AppContainer(context, scope, http)
+        // USDT networks are in memory: no node is ever asked.
+        FakeTokenChain.chains.clear()
+        return AppContainer(context, scope, http).also { c -> c.tokenWallets.chainFactory = { n, _, _ -> FakeTokenChain.of(n) } }
     }
 
     /** Plain OkHttp, short timeouts, and any host but localhost refused. */

@@ -245,6 +245,19 @@ object R0 {
     const val ONCHAIN_MULTISIG = "onchain/multisig"
     const val ONCHAIN_SETTINGS = "settings/onchain"
     fun poll(slug: String) = "poll/$slug"
+    const val USDT_ADD = "usdt/add"
+    const val USDT_CREATE = "usdt/create"
+    const val USDT_IMPORT = "usdt/import"
+    fun usdtWallet(id: String) = "usdt/wallet/$id"
+    fun usdtBackup(id: String) = "usdt/backup/$id"
+    fun usdtReceive(id: String) = "usdt/receive/$id"
+    const val USDT_SEND = "usdt/send"
+    fun usdtSend(from: String) = "usdt/send?from=$from"
+    const val USDT_SEND_AMOUNT = "usdt/send/amount"
+    const val USDT_SEND_REVIEW = "usdt/send/review"
+    const val USDT_SENT = "usdt/sent"
+    fun usdtTx(walletId: String, txid: String) = "usdt/tx/$walletId/$txid"
+    const val USDT_SETTINGS = "settings/usdt"
 }
 
 /** Deep links / notifications / NFC push routes or raw payloads here; the UI consumes them. */
@@ -339,11 +352,12 @@ private fun TabBar(route: String?, shown: Map<String, State<Float>>, nav: NavHos
     val tabs by remember(route) { derivedStateOf { sheet() < 1f } }
     val search by remember(route) { derivedStateOf { sheet() > 0f } }
     val context = LocalContext.current
-    val usdtSoon = stringResource(R.string.usdt_soon)
-    // On USDT, Home's Receive / Send aren't wired yet. On Onchain they act for the primary onchain wallet.
+    // On Onchain and USDT, Home's Receive / Send act for that page's primary wallet (or add one).
     // derivedStateOf: HomePager.page reads the live swipe offset, which would recompose the bar every swipe frame.
     val homePage by remember { derivedStateOf { HomePager.page } }
-    val soon = if (route == R0.HOME && homePage == USDT) usdtSoon else null
+    val usdtPage = route == R0.HOME && homePage == USDT
+    val tokenWallets by c.tokens.wallets.collectAsState()
+    val usdtPrimary = tokenWallets.firstOrNull { it.isPrimary }
     val onchainPage = route == R0.HOME && homePage == ONCHAIN
     val onchainWallets by c.onchain.wallets.collectAsState()
     val onchainPrimary = onchainWallets.firstOrNull { it.isPrimary }
@@ -358,14 +372,14 @@ private fun TabBar(route: String?, shown: Map<String, State<Float>>, nav: NavHos
         if (tabs && overlay < 1f && !deckOut) NavTabBar(
             onReceive = {
                 when {
-                    soon != null -> context.toast(soon)
+                    usdtPage -> nav.navigate(usdtPrimary?.let { R0.usdtReceive(it.id) } ?: R0.USDT_ADD) { launchSingleTop = true }
                     onchainPage -> nav.navigate(R0.RECEIVE_ONCHAIN) { launchSingleTop = true }
                     else -> nav.navigate(R0.RECEIVE) { launchSingleTop = true }
                 }
             },
             onSend = {
                 when {
-                    soon != null -> context.toast(soon)
+                    usdtPage -> { c.flow.usdtSend = null; nav.navigate(usdtPrimary?.let { R0.usdtSend(it.id) } ?: R0.USDT_ADD) { launchSingleTop = true } }
                     onchainPage -> nav.navigate(if (onchainPrimary == null) R0.ONCHAIN_ADD else R0.ONCHAIN_SEND) { launchSingleTop = true }
                     else -> nav.navigate(R0.SEND) { launchSingleTop = true }
                 }
@@ -373,8 +387,8 @@ private fun TabBar(route: String?, shown: Map<String, State<Float>>, nav: NavHos
             onScan = { nav.navigate(R0.SCAN) { launchSingleTop = true } },
             haze = haze,
             // On Lightning, a free address has nothing to receive into or send from; an alias only forwards.
-            canReceive = soon != null || onchainPage || (!(route == R0.HOME && HomeLightningAddress.free) && (client != null || settings?.lncurlAutoCreate == true)),
-            canSend = soon != null || onchainPage || (!(route == R0.HOME && (HomeLightningAddress.free || HomeLightningAddress.alias)) && client != null),
+            canReceive = usdtPage || onchainPage || (!(route == R0.HOME && HomeLightningAddress.free) && (client != null || settings?.lncurlAutoCreate == true)),
+            canSend = usdtPage || onchainPage || (!(route == R0.HOME && (HomeLightningAddress.free || HomeLightningAddress.alias)) && client != null),
             // Home tints it with the page tone, blending 1:1 with the swipe (Bitcoin orange ⇄ Lightning blue).
             accent = if (route == R0.HOME) ({ pageTone() }) else null,
             modifier = Modifier.graphicsLayer {
@@ -543,6 +557,18 @@ private fun AppNavHost(container: AppContainer, loggedIn: Boolean) {
                 composable("onchain/psbt/{id}") { OnchainPsbtScreen(it.arguments?.getString("id").orEmpty()) }
                 composable(R0.ONCHAIN_MULTISIG) { CreateMultisigScreen() }
                 composable(R0.ONCHAIN_SETTINGS) { OnchainSettingsScreen() }
+                composable(R0.USDT_ADD) { AddUsdtWalletScreen() }
+                composable(R0.USDT_CREATE) { CreateUsdtWalletScreen() }
+                composable(R0.USDT_IMPORT) { ImportUsdtWalletScreen() }
+                composable("usdt/wallet/{id}") { UsdtWalletScreen(it.arguments?.getString("id").orEmpty()) }
+                composable("usdt/backup/{id}") { UsdtBackupScreen(it.arguments?.getString("id").orEmpty()) }
+                composable("usdt/receive/{id}") { UsdtReceiveScreen(it.arguments?.getString("id").orEmpty()) }
+                composable("${R0.USDT_SEND}?from={from}", arguments = listOf(navArgument("from") { nullable = true; defaultValue = null })) { UsdtSendScreen(it.arguments?.getString("from")) }
+                composable(R0.USDT_SEND_AMOUNT) { UsdtSendAmountScreen() }
+                composable(R0.USDT_SEND_REVIEW) { UsdtSendReviewScreen() }
+                composable(R0.USDT_SENT) { UsdtSentScreen() }
+                composable("usdt/tx/{wallet}/{txid}") { UsdtTxScreen(it.arguments?.getString("wallet").orEmpty(), it.arguments?.getString("txid").orEmpty()) }
+                composable(R0.USDT_SETTINGS) { UsdtSettingsScreen() }
                 composable(R0.CURRENCIES) { CurrenciesScreen() }
                 composable(R0.PAYMENTS) { PaymentsScreen() }
                 composable(R0.INSTANCE) { InstanceScreen() }

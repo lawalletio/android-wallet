@@ -45,7 +45,7 @@ class LaWalletApp : Application(), SingletonImageLoader.Factory {
 
     /** Logged in, listener enabled and a wallet to listen to: a Lightning connection, or onchain wallets on this phone. */
     private fun shouldListen() = container.let {
-        it.session.auth.value == AuthState.LoggedIn && it.prefs.backgroundListener.value && (it.wallet.client.value != null || it.onchain.wallets.value.isNotEmpty())
+        it.session.auth.value == AuthState.LoggedIn && it.prefs.backgroundListener.value && (it.wallet.client.value != null || it.onchain.wallets.value.isNotEmpty() || it.tokens.wallets.value.isNotEmpty())
     }
 
     override fun onCreate() {
@@ -66,6 +66,7 @@ class LaWalletApp : Application(), SingletonImageLoader.Factory {
                 c.rates.active.value = true
                 io.lawallet.wallet.core.nwc.RelayPool.foreground()
                 c.onchainWallets.start()
+                c.tokenWallets.start()
                 runCatching { Notifications.clearPayments(this@LaWalletApp) }
                 c.scope.launch { c.updater.checkIfDue() }
                 c.session.retryIfOffline()
@@ -81,7 +82,7 @@ class LaWalletApp : Application(), SingletonImageLoader.Factory {
                 c.wallet.active.value = false
                 io.lawallet.wallet.core.nwc.RelayPool.background()
                 // Electrum subscriptions stay open only for the listener (the service keeps the process alive).
-                if (!shouldListen()) c.onchainWallets.stop()
+                if (!shouldListen()) { c.onchainWallets.stop(); c.tokenWallets.stop() } else c.tokenWallets.background = true
             }
         })
 
@@ -95,6 +96,19 @@ class LaWalletApp : Application(), SingletonImageLoader.Factory {
                 val notice = PaymentNotice("onchain:${tx.txid}", "payment_received", tx.toTx().copy(description = w.name))
                 runCatching { PaymentSound.play(this@LaWalletApp, c.prefs.paymentSound.value, notice.id) }.onFailure { Diagnostics.nonFatal(it) }
                 if (!inForeground) runCatching { Notifications.showPayment(this@LaWalletApp, notice, "onchain/tx/${w.id}/${tx.txid}", R.drawable.ic_notification_bitcoin) }.onFailure { Diagnostics.nonFatal(it) }
+            }
+        }
+
+        c.scope.launch {
+            c.tokenWallets.received.collect { (w, tx) ->
+                runCatching { PaymentSound.play(this@LaWalletApp, c.prefs.paymentSound.value, "usdt:${tx.txid}") }.onFailure { Diagnostics.nonFatal(it) }
+                if (!inForeground) runCatching { Notifications.showToken(this@LaWalletApp, w, tx) }.onFailure { Diagnostics.nonFatal(it) }
+            }
+        }
+
+        c.scope.launch {
+            c.tokenWallets.toppedUp.collect { (w, amount) ->
+                if (!inForeground) runCatching { Notifications.showTopUp(this@LaWalletApp, w, amount) }.onFailure { Diagnostics.nonFatal(it) }
             }
         }
 
@@ -117,7 +131,7 @@ class LaWalletApp : Application(), SingletonImageLoader.Factory {
         }
 
         c.scope.launch {
-            combine(c.session.auth, c.prefs.backgroundListener, c.wallet.client, c.onchain.wallets) { _, _, _, _ -> shouldListen() }.collect { listen ->
+            combine(c.session.auth, c.prefs.backgroundListener, c.wallet.client, c.onchain.wallets, c.tokens.wallets) { _, _, _, _, _ -> shouldListen() }.collect { listen ->
                 if (listen) { if (inForeground) PaymentListenerService.start(this@LaWalletApp) } else PaymentListenerService.stop(this@LaWalletApp)
             }
         }

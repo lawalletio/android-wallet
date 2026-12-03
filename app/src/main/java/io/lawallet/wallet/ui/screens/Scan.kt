@@ -160,6 +160,15 @@ suspend fun routeScan(c: AppContainer, nav: NavHostController, raw: String, viaN
     if (on == PayNetwork.ONCHAIN) io.lawallet.wallet.core.btc.Bip21.parse(raw.trim())?.takeIf { it.lightning != null && io.lawallet.wallet.core.btc.Descriptors.chainOf(it.address) != null }?.let { b ->
         if (c.onchain.wallets.value.any { it.chain == io.lawallet.wallet.core.btc.Descriptors.chainOf(b.address) }) return onchain(b)
     }
+    // A USDT address or payment link: pay it from a wallet on its network (the primary first).
+    io.lawallet.wallet.core.token.parseTokenTarget(raw)?.let { t ->
+        val wallets = c.tokens.wallets.value.filter { it.network == t.network }
+        val payer = wallets.firstOrNull { it.isPrimary } ?: wallets.firstOrNull()
+            ?: return ScanOutcome.Failed(c.activityBridge.activity?.getString(R.string.usdt_send_noWallet, t.network.label) ?: "No USDT wallet on ${t.network.label}")
+        c.flow.usdtSend = io.lawallet.wallet.app.FlowStore.UsdtSend(payer.id, t.address, t.amount)
+        nav.navigate(if (t.amount != null) R0.USDT_SEND_REVIEW else R0.USDT_SEND_AMOUNT) { launchSingleTop = true }
+        return ScanOutcome.Handled
+    }
     return when (val r = c.scanRouter.route(raw, c.session.instanceHosts)) {
         is ScanResult.Activate -> if (r.sameInstance) { nav.navigate(R0.activate(r.tokenId)); ScanOutcome.Handled } else ScanOutcome.Foreign(r.url, java.net.URI(r.url).host)
         is ScanResult.Withdraw -> { c.flow.withdraw = r.params; nav.navigate(R0.WITHDRAW); ScanOutcome.Handled }

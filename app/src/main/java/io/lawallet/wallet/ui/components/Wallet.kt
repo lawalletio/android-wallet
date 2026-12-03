@@ -641,7 +641,7 @@ fun PaymentReceiptCard(
 }
 
 @Composable
-private fun StatusMark(status: String, size: Dp = 40.dp) {
+internal fun StatusMark(status: String, size: Dp = 40.dp) {
     val brand = LocalBrand.current
     val (bg, icon, tint) = when (status) {
         "pending" -> Triple(Lw.Secondary, L.drawable.lucide_ic_clock, Lw.MutedFg)

@@ -14,6 +14,7 @@ import io.lawallet.wallet.MainActivity
 import io.lawallet.wallet.R
 import io.lawallet.wallet.app.PaymentNotice
 import io.lawallet.wallet.core.fx.Currencies
+import io.lawallet.wallet.core.token.formatNative
 
 object Notifications {
     const val CHANNEL_PAYMENTS = "payments"
@@ -68,6 +69,35 @@ object Notifications {
             .setColor(0xFFF7931A.toInt())
             .build()
         NotificationManagerCompat.from(context).notify("onchain-confirmed", tx.txid.hashCode(), n)
+    }
+
+    /** USDT arrived in a USDT wallet. Opens the transfer. */
+    fun showToken(context: Context, wallet: io.lawallet.wallet.app.TokenWallet, tx: io.lawallet.wallet.core.token.TokenTx) {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+        val n = NotificationCompat.Builder(context, CHANNEL_PAYMENTS)
+            .setSmallIcon(R.drawable.ic_notification_usdt)
+            .setContentTitle(context.getString(R.string.usdt_notif_received, io.lawallet.wallet.core.token.Usdt.format(tx.amount)))
+            .setContentText(context.getString(R.string.usdt_notif_body, wallet.name, wallet.network.label))
+            .setAutoCancel(true)
+            .setOnlyAlertOnce(true)
+            .setContentIntent(openAppIntent(context, "usdt/tx/${wallet.id}/${tx.txid}"))
+            .setColor(0xFF009393.toInt())
+            .build()
+        NotificationManagerCompat.from(context).notify("usdt", tx.txid.hashCode(), n)
+    }
+
+    /** The fee balance (TRX, POL) of a USDT wallet went up: the top-up landed. Opens the wallet. */
+    fun showTopUp(context: Context, wallet: io.lawallet.wallet.app.TokenWallet, amount: java.math.BigInteger) {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+        val n = NotificationCompat.Builder(context, CHANNEL_PAYMENTS)
+            .setSmallIcon(R.drawable.ic_notification_usdt)
+            .setContentTitle(context.getString(R.string.usdt_notif_topUp, "+" + wallet.network.formatNative(amount) + " " + wallet.network.native))
+            .setContentText(wallet.name)
+            .setAutoCancel(true)
+            .setContentIntent(openAppIntent(context, "usdt/wallet/${wallet.id}"))
+            .setColor(0xFF009393.toInt())
+            .build()
+        NotificationManagerCompat.from(context).notify("usdt-topup", wallet.id.hashCode(), n)
     }
 
     /** A cash-out order left PENDING: the pesos landed, or the transfer failed. Opens its status screen. */
