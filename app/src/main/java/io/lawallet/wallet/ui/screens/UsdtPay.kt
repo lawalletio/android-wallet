@@ -61,6 +61,7 @@ import io.lawallet.wallet.core.token.Quote
 import io.lawallet.wallet.core.token.TxState
 import io.lawallet.wallet.core.token.Usdt
 import io.lawallet.wallet.core.token.formatNative
+import io.lawallet.wallet.core.token.parseNative
 import io.lawallet.wallet.core.token.parseTokenTarget
 import io.lawallet.wallet.ui.LeaveWhenGone
 import io.lawallet.wallet.ui.LocalContainer
@@ -72,6 +73,7 @@ import io.lawallet.wallet.ui.components.BtnVariant
 import io.lawallet.wallet.ui.components.CopyValue
 import io.lawallet.wallet.ui.components.DialogTitle
 import io.lawallet.wallet.ui.components.ErrorText
+import io.lawallet.wallet.ui.components.toast
 import io.lawallet.wallet.ui.components.KeyValueRow
 import io.lawallet.wallet.ui.components.LwBottomSheet
 import io.lawallet.wallet.ui.components.LwButton
@@ -408,6 +410,95 @@ fun UsdtSendReviewScreen() {
         }
     }
     if (topUp) TopUpSheet(w, st) { topUp = false }
+}
+
+/**
+ * Withdrawing the fee coin (TRX, POL) to another address: an amount or Max (all of it less the fee), quoted live,
+ * sent by swipe. The USDT stays; with no fee coin left, USDT can't move until a top-up.
+ */
+@Composable
+fun UsdtWithdrawScreen(id: String) {
+    val c = LocalContainer.current
+    val nav = LocalNav.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val wallets by c.tokens.wallets.collectAsState()
+    val states by c.tokenWallets.states.collectAsState()
+    val w = wallets.find { it.id == id }
+    if (w == null) { LeaveWhenGone(); return }
+    val n = w.network
+    val st = states[id]
+    var to by rememberSaveable { mutableStateOf("") }
+    var raw by rememberSaveable { mutableStateOf("") }
+    var max by rememberSaveable { mutableStateOf(false) }
+    var sending by remember { mutableStateOf(false) }
+    var sent by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<Throwable?>(null) }
+    val target = remember(to) { parseTokenTarget(to)?.takeIf { it.network == n } }
+    val amount = if (max) null else n.parseNative(raw)?.takeIf { it.signum() > 0 }
+    val quote by produceState<Result<Quote>?>(null, target?.address, amount, max, st?.native) {
+        value = null
+        val t = target ?: return@produceState
+        if (amount == null && !max) return@produceState
+        value = runCatching { c.tokenWallets.quoteNative(id, t.address, amount) }
+    }
+    val q = quote?.getOrNull()
+    val ready = q != null && q.enough && (q.value?.signum() ?: 0) > 0
+    val doneText = stringResource(R.string.usdt_withdraw_sent, n.native)
+    Column(Modifier.fillMaxSize().imePadding()) {
+        ScreenHeader(stringResource(R.string.usdt_withdraw, n.native), { nav.popBackStack() })
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            WalletChip(w, false) {}
+            OutlinedTextField(
+                to, { to = it.trim(); error = null }, Modifier.fillMaxWidth().testTag("usdt-withdraw-to"),
+                placeholder = { Txt(stringResource(R.string.usdt_withdraw_to, n.native, n.label), color = Lw.MutedFg) },
+                minLines = 2, maxLines = 4, colors = lwFieldColors(), shape = RoundedCornerShape(20.dp),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
+                textStyle = androidx.compose.material3.LocalTextStyle.current.copy(fontSize = 15.sp, fontFamily = FontFamily.Monospace),
+            )
+            LwButton(stringResource(R.string.onchain_import_paste), {
+                context.getSystemService(ClipboardManager::class.java).primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()?.trim()?.let { to = it }
+            }, Modifier.fillMaxWidth(), BtnVariant.Secondary, height = 42.dp, icon = L.drawable.lucide_ic_clipboard_paste)
+            if (to.length > 20 && target == null) ErrorText(stringResource(R.string.usdt_send_invalid, n.label))
+            OutlinedTextField(
+                if (max) q?.value?.let { n.formatNative(it, 8) } ?: "" else raw, { raw = it; max = false; error = null }, Modifier.fillMaxWidth().testTag("usdt-withdraw-amount"),
+                placeholder = { Txt("0", color = Lw.MutedFg) }, singleLine = true, colors = lwFieldColors(), shape = RoundedCornerShape(20.dp),
+                suffix = { Txt(n.native, color = Lw.MutedFg) },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            )
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                MutedText("${stringResource(R.string.claim_available)}: ${st?.let { nativeText(w, it.native) } ?: "—"}", size = 13.sp)
+                Txt(
+                    stringResource(R.string.send_amount_max),
+                    Modifier.clip(CircleShape).glass(CircleShape, GlassLevel.Thin, tint = Lw.Green.copy(alpha = 0.15f)).clickable { max = true; raw = "" }.padding(horizontal = 12.dp, vertical = 4.dp).testTag("usdt-withdraw-max"),
+                    size = 13.sp, weight = FontWeight.SemiBold, color = Lw.Green,
+                )
+            }
+            if (q != null) Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(20.dp), GlassLevel.Thin).padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                KeyValueRow(stringResource(R.string.send_networkFee), if (n.family == Family.EVM) stringResource(R.string.usdt_send_feeMax, n.formatNative(q.fee), n.native) else nativeText(w, q.fee))
+                KeyValueRow(stringResource(R.string.usdt_withdraw_left, n.native), if (q.enough) nativeText(w, q.native - q.fee - (q.value ?: java.math.BigInteger.ZERO)) else "—")
+            }
+            if (q != null && !q.enough) ErrorText(stringResource(R.string.usdt_withdraw_tooMuch, n.native))
+            if ((st?.usdt ?: 0) > 0) Row(Modifier.padding(horizontal = 6.dp)) {
+                LwIcon(L.drawable.lucide_ic_fuel, Modifier.padding(top = 2.dp), size = 15.dp, tint = Lw.Orange)
+                Spacer(Modifier.width(8.dp))
+                Txt(stringResource(R.string.usdt_withdraw_note, n.native), size = 12.sp, color = Lw.Orange, lineHeight = 17.sp)
+            }
+            ErrorText(usdtError(error ?: quote?.exceptionOrNull(), n))
+        }
+        Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp)) {
+            SwipeButton(stringResource(R.string.usdt_withdraw, n.native), {
+                val qq = q ?: return@SwipeButton
+                sending = true; error = null
+                scope.launch {
+                    runCatching { c.tokenWallets.send(id, qq) }
+                        .onSuccess { sent = true; context.toast(doneText); nav.popBackStack() }
+                        .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it; error = it }
+                    sending = false
+                }
+            }, loading = sending, done = sent, enabled = ready, modifier = Modifier.testTag("usdt-withdraw-swipe"))
+        }
+    }
 }
 
 /** The receipt's layout for a USDT transfer: status, amount, rows. */

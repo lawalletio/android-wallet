@@ -58,8 +58,8 @@ object Rlp {
 }
 
 /** An EIP-1559 (type 2) contract call with no value: what an ERC-20 transfer is. */
-data class Eip1559(val chainId: Long, val nonce: Long, val tip: BigInteger, val maxFee: BigInteger, val gas: Long, val to: ByteArray, val data: ByteArray) {
-    private fun fields() = arrayOf(Rlp.int(chainId), Rlp.int(nonce), Rlp.int(tip), Rlp.int(maxFee), Rlp.int(gas), Rlp.bytes(to), Rlp.int(0), Rlp.bytes(data), Rlp.list())
+data class Eip1559(val chainId: Long, val nonce: Long, val tip: BigInteger, val maxFee: BigInteger, val gas: Long, val to: ByteArray, val data: ByteArray, val value: BigInteger = BigInteger.ZERO) {
+    private fun fields() = arrayOf(Rlp.int(chainId), Rlp.int(nonce), Rlp.int(tip), Rlp.int(maxFee), Rlp.int(gas), Rlp.bytes(to), Rlp.int(value), Rlp.bytes(data), Rlp.list())
 
     fun signingHash(): ByteArray = keccak256(byteArrayOf(2) + Rlp.list(*fields()))
 
@@ -124,9 +124,25 @@ class EvmChain(override val network: TokenNetwork, private val rpc: String, priv
         return Quote(from, to, amount, BigInteger.valueOf(gas) * maxFee, bal.native, gas = gas, maxFee = maxFee, tip = tip)
     }
 
+    override suspend fun quoteNative(from: String, to: String, amount: BigInteger?): Quote {
+        val dest = EvmAddress.decode(to) ?: throw TokenException(TokenException.Reason.BAD_ADDRESS)
+        if (to.equals(from, ignoreCase = true)) throw TokenException(TokenException.Reason.SELF)
+        val native = balances(from).native
+        // A plain value transfer; a contract recipient may need more than 21k, which the estimate tells.
+        val estimate = runCatching {
+            call("eth_estimateGas", buildJsonObject { put("from", from); put("to", "0x" + dest.toHex()); put("value", "0x" + (amount ?: BigInteger.ONE).toString(16)) }).big().toLong()
+        }.getOrDefault(NATIVE_GAS)
+        val gas = if (estimate <= NATIVE_GAS) NATIVE_GAS else estimate + estimate / 5
+        val (tip, maxFee) = prices()
+        val fee = BigInteger.valueOf(gas) * maxFee
+        val value = amount ?: (native - fee).max(BigInteger.ZERO)
+        return Quote(from, to, 0, fee, native, gas = gas, maxFee = maxFee, tip = tip, value = value)
+    }
+
     override suspend fun send(priv: ByteArray, quote: Quote): String {
         val nonce = call("eth_getTransactionCount", JsonPrimitive(quote.from), JsonPrimitive("pending")).big().toLong()
-        val tx = Eip1559(network.chainId, nonce, quote.tip, quote.maxFee, quote.gas, token, transferData(EvmAddress.decode(quote.to)!!, quote.amount))
+        val tx = if (quote.value != null) Eip1559(network.chainId, nonce, quote.tip, quote.maxFee, quote.gas, EvmAddress.decode(quote.to)!!, ByteArray(0), quote.value)
+            else Eip1559(network.chainId, nonce, quote.tip, quote.maxFee, quote.gas, token, transferData(EvmAddress.decode(quote.to)!!, quote.amount))
         val raw = tx.sign(priv)
         call("eth_sendRawTransaction", hex(raw))
         return "0x" + keccak256(raw).toHex()
@@ -186,6 +202,8 @@ class EvmChain(override val network: TokenNetwork, private val rpc: String, priv
         private val TRANSFER = JsonPrimitive("0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef")
         /** A USDT transfer on Polygon uses 35–60k gas; "transfers left" counts this many. */
         const val TYPICAL_GAS = 65_000L
+        /** A plain POL transfer to an ordinary account. */
+        const val NATIVE_GAS = 21_000L
         /** Polygon's validators skip tips under 25 gwei; 30 lands promptly. */
         private val MIN_TIP = BigInteger.valueOf(30_000_000_000L)
         const val CHUNK = 2_000L

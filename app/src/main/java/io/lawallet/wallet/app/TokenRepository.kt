@@ -180,12 +180,20 @@ class TokenRepository(context: Context, private val store: TokenStore, private v
         return chain(w.network).quote(w.address, to.trim(), amount)
     }
 
-    /** Signs and broadcasts [quote]; the transfer shows pending at once and settles on a later poll. */
+    /** Withdrawing the fee coin: [amount] in native units, null for all of it less the fee. */
+    suspend fun quoteNative(id: String, to: String, amount: java.math.BigInteger?): Quote {
+        val w = store.wallet(id) ?: throw TokenException(TokenException.Reason.RPC, "no wallet")
+        return chain(w.network).quoteNative(w.address, to.trim(), amount)
+    }
+
+    /** Signs and broadcasts [quote]; a USDT transfer shows pending at once and settles on a later poll. */
     suspend fun send(id: String, quote: Quote): String {
         val w = store.wallet(id) ?: throw TokenException(TokenException.Reason.RPC, "no wallet")
         val key = withContext(Dispatchers.Default) { signingKey(w) } ?: throw TokenException(TokenException.Reason.REJECTED, "no key")
         val txid = try { chain(w.network).send(key, quote) } finally { key.fill(0) }
         Trail.add("usdt", "sent on ${w.network.name}")
+        // ponytail: a fee-coin withdrawal isn't listed as activity (only its balance drop shows); list it if people ask.
+        if (quote.value != null) { scope.launch { delay(STATUS_MS); refresh(id) }; return txid }
         val tx = TokenTx(txid, -quote.amount, quote.to, System.currentTimeMillis(), TxState.PENDING, quote.fee.toString())
         set(id) { it.copy(txs = listOf(tx) + it.txs) }
         save(id, state(id))
