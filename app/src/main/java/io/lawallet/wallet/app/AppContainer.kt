@@ -1,5 +1,8 @@
 package io.lawallet.wallet.app
 
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import android.content.Context
 import io.lawallet.wallet.core.auth.AmberSigner
 import io.lawallet.wallet.core.auth.Passkeys
@@ -50,6 +53,13 @@ class AppContainer(
     val onchainWallets = OnchainRepository(context.applicationContext, onchain, scope, http)
     val tokens = TokenStore(context.applicationContext)
     val tokenWallets = TokenRepository(context.applicationContext, tokens, scope, http)
+    init {
+        // USD rides along with the USDT wallets: added with the first, gone with the last (if it came with them).
+        scope.launch { tokens.wallets.map { it.isNotEmpty() }.distinctUntilChanged().collect { need ->
+            val next = prefs.currencies.value.requireUsd(need)
+            if (next != prefs.currencies.value) prefs.setCurrencies(next)
+        } }
+    }
     val bip353 by lazy { io.lawallet.wallet.core.btc.Bip353(http) }
     val bip39 by lazy { io.lawallet.wallet.core.btc.Bip39(context.resources.openRawResource(io.lawallet.wallet.R.raw.bip39_english).bufferedReader().readLines()) }
     val updater = Updater(context.applicationContext, http)

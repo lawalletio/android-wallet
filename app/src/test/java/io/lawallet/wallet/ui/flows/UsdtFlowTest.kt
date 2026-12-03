@@ -31,6 +31,14 @@ class UsdtFlowTest : FlowTest() {
     private fun wallet(name: String = "Savings", network: TokenNetwork = TokenNetwork.TRON, address: String = "TPL66VK2gCXNCD7EJg9pgJRfqcRazjhUZY") =
         c.tokens.add(TokenWallet(name = name, network = network, address = address, createdAt = 0), TokenStore.KEY + "00".repeat(31) + "01")
 
+    @Test fun aUsdtWalletLocksUsdInTheCurrencies() {
+        c.prefs.setCurrencies(c.prefs.currencies.value.copy(active = listOf("SAT", "ARS"), selected = "SAT"))
+        val w = wallet()
+        waitUntil { "USD" in c.prefs.currencies.value.active }
+        c.tokens.remove(w.id)
+        waitUntil { "USD" !in c.prefs.currencies.value.active }
+    }
+
     @Test fun createsAWalletFromHomeAndAsksForItsBackup() {
         HomePager.show(USDT)
         launch()

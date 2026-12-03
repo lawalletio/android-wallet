@@ -72,4 +72,17 @@ class CurrencyKeypadTest {
         assertNull(LaWalletApi.accountPubkey(jwt("""{"pubkey":"primary"}"""), "passkey"))
         assertNull(LaWalletApi.accountPubkey("garbage", "passkey"))
     }
+
+    @Test fun usdComesAndGoesWithTheUsdtWallets() {
+        val mine = io.lawallet.wallet.core.store.CurrencyState(active = listOf("SAT", "ARS"), selected = "ARS")
+        val added = mine.requireUsd(true)
+        assertEquals(listOf("SAT", "USD", "ARS"), added.active)
+        assertEquals(added, added.requireUsd(true))
+        val gone = added.copy(selected = "USD").requireUsd(false)
+        assertEquals(listOf("SAT", "ARS"), gone.active)
+        assertEquals("SAT", gone.selected)
+        // USD the user picked themselves stays after the last wallet goes.
+        val own = io.lawallet.wallet.core.store.CurrencyState(active = listOf("SAT", "USD"))
+        assertEquals(own, own.requireUsd(true).requireUsd(false))
+    }
 }
