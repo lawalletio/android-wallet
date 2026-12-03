@@ -50,7 +50,7 @@ data class TokenState(
 }
 
 @Serializable
-private data class Cached(val usdt: Long, val native: String, val per: String? = null, val free: Int = 0, val txs: List<TokenTx> = emptyList(), val cursor: Long? = null)
+private data class Cached(val usdt: Long, val native: String, val per: String? = null, val free: Int = 0, val price: String? = null, val txs: List<TokenTx> = emptyList(), val cursor: Long? = null)
 
 /**
  * Keeps every [TokenWallet] synced by polling its network (no node pushes to us): every [FOREGROUND_MS] while the app is
@@ -74,6 +74,19 @@ class TokenRepository(context: Context, private val store: TokenStore, private v
     private val _toppedUp = MutableSharedFlow<Pair<TokenWallet, BigInteger>>(extraBufferCapacity = 16)
     /** A wallet's fee balance went up by this much (a top-up arrived). */
     val toppedUp: SharedFlow<Pair<TokenWallet, BigInteger>> = _toppedUp
+
+    /** The fee coins' USD prices (for fees in the user's currency); tests swap the source. */
+    var priceSource: suspend () -> Map<TokenNetwork, Double> = { io.lawallet.wallet.core.token.nativeUsd(http) }
+    private val _nativeUsd = MutableStateFlow<Map<TokenNetwork, Double>>(emptyMap())
+    val nativeUsd: StateFlow<Map<TokenNetwork, Double>> = _nativeUsd
+    @Volatile private var pricedAt = 0L
+
+    /** Fetches the fee coins' prices, at most every [PRICE_MS]. */
+    suspend fun refreshPrices() {
+        if (System.currentTimeMillis() - pricedAt < PRICE_MS && _nativeUsd.value.isNotEmpty()) return
+        _nativeUsd.value = priceSource()
+        pricedAt = System.currentTimeMillis()
+    }
 
     private val lock = Mutex()
     private var loop: Job? = null
@@ -131,14 +144,21 @@ class TokenRepository(context: Context, private val store: TokenStore, private v
                     pending[tx.txid]?.let { s -> tx.copy(state = s.state, fee = s.fee?.toString() ?: tx.fee) } ?: tx
                 }
                 // History doesn't know our fee; keep the one the receipt told.
-                val merged = (kept + hist.txs.map { t -> before.txs.firstOrNull { it.txid == t.txid }?.let { t.copy(fee = it.fee) } ?: t })
+                // Networks without indexed top-ups (plain EVM RPC): a fee balance rise since the last look is one.
+                // ponytail: the amount is net of any fee paid in between, timed when seen; an explorer API would give the real txs.
+                val baseline = before.synced || cache.contains("state:$id")
+                val inferred = if (!chain.indexesNative && baseline && bal.native > before.native) {
+                    val now = System.currentTimeMillis()
+                    listOf(TokenTx(TokenTx.INFERRED + now, 0, "", now, native = (bal.native - before.native).toString()))
+                } else emptyList()
+                val merged = (kept + inferred + hist.txs.map { t -> before.txs.firstOrNull { it.txid == t.txid }?.let { t.copy(fee = it.fee) } ?: t })
                     .sortedByDescending { it.time }.take(MAX_TXS)
                 val next = TokenState(bal.usdt, bal.native, fees, merged, hist.next ?: before.cursor, synced = true)
                 set(id) { next }
                 save(id, next)
                 if (before.synced) {
                     val known = before.txs.map { it.txid }.toSet()
-                    merged.filter { it.incoming && it.txid !in known }.forEach { _received.tryEmit(w to it) }
+                    merged.filter { it.incoming && !it.topUp && it.txid !in known }.forEach { _received.tryEmit(w to it) }
                     if (bal.native > before.native) _toppedUp.tryEmit(w to (bal.native - before.native))
                 }
                 Perf.record("token_sync", mapOf("net" to w.network.name, "ms" to System.currentTimeMillis() - started, "ok" to true))
@@ -181,13 +201,13 @@ class TokenRepository(context: Context, private val store: TokenStore, private v
     private fun set(id: String, f: (TokenState) -> TokenState) = _states.update { it + (id to f(it[id] ?: TokenState())) }
 
     private fun save(id: String, s: TokenState) = cache.edit {
-        putString("state:$id", json.encodeToString(Cached.serializer(), Cached(s.usdt, s.native.toString(), s.fees?.perTransfer?.toString(), s.fees?.free ?: 0, s.txs, s.cursor)))
+        putString("state:$id", json.encodeToString(Cached.serializer(), Cached(s.usdt, s.native.toString(), s.fees?.perTransfer?.toString(), s.fees?.free ?: 0, s.fees?.price?.toString(), s.txs, s.cursor)))
     }
 
     private fun load(id: String): TokenState = cache.getString("state:$id", null)?.let { raw ->
         runCatching { json.decodeFromString(Cached.serializer(), raw) }.getOrNull()?.let { c ->
             // Shown at once; synced stays false so the first poll this run doesn't notify what came in meanwhile.
-            TokenState(c.usdt, BigInteger(c.native), c.per?.let { FeeModel(BigInteger(it), c.free) }, c.txs, c.cursor)
+            TokenState(c.usdt, BigInteger(c.native), c.per?.let { FeeModel(BigInteger(it), c.free, c.price?.toBigIntegerOrNull() ?: BigInteger.ZERO) }, c.txs, c.cursor)
         }
     } ?: TokenState()
 
@@ -196,5 +216,6 @@ class TokenRepository(context: Context, private val store: TokenStore, private v
         const val BACKGROUND_MS = 60_000L
         const val STATUS_MS = 4_000L
         const val MAX_TXS = 200
+        const val PRICE_MS = 5 * 60_000L
     }
 }

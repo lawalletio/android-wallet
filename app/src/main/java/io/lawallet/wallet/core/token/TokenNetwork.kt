@@ -32,6 +32,8 @@ enum class TokenNetwork(
         "https://polygon-bor-rpc.publicnode.com", "https://polygonscan.com/tx/", chainId = 137);
 
     val path get() = "m/44'/$coin'/0'/0/0"
+    /** The fee coin's id on CoinGecko, for its USD price (fees in the user's currency). */
+    val priceId get() = when (this) { TRON -> "tron"; POLYGON -> "polygon-ecosystem-token" }
     fun txUrl(txid: String) = explorerTx + txid
 }
 
@@ -58,6 +60,12 @@ fun TokenNetwork.formatNative(units: BigInteger, max: Int = 4): String =
     BigDecimal(units, nativeDecimals).setScale(max, RoundingMode.DOWN).stripTrailingZeros().let {
         if (it.signum() == 0) "0" else it.toPlainString()
     }
+
+/** The going rate in the unit people quote it in: "210 sun/energy" on Tron, "62.4 gwei" on EVM chains. */
+fun TokenNetwork.formatGasPrice(price: BigInteger): String = when (family) {
+    Family.TRON -> "$price sun/energy"
+    Family.EVM -> BigDecimal(price, 9).setScale(if (price < BigInteger.TEN.pow(10)) 2 else 1, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString() + " gwei"
+}
 
 /** The native amount as a double (only for display math such as converting a fee to fiat). */
 fun TokenNetwork.nativeDouble(units: BigInteger): Double = BigDecimal(units, nativeDecimals).toDouble()

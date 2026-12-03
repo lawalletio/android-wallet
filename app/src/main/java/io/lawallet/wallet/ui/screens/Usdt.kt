@@ -2,6 +2,22 @@
 
 package io.lawallet.wallet.ui.screens
 
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.style.TextAlign
+import io.lawallet.wallet.ui.components.KeyValueRow
+import io.lawallet.wallet.core.token.GasLevel
+import io.lawallet.wallet.core.fx.Rates
+import io.lawallet.wallet.core.fx.Currencies
+import io.lawallet.wallet.core.token.nativeToSats
+import io.lawallet.wallet.core.token.nativeDouble
+import io.lawallet.wallet.core.token.feesPaid
+import io.lawallet.wallet.core.token.formatGasPrice
 import android.text.format.DateUtils
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
@@ -203,6 +219,81 @@ internal fun FeeTankCard(w: TokenWallet, s: TokenState?, onTopUp: () -> Unit) {
 }
 
 private const val GAUGE = 10
+
+/** A battery with [level]'s bars lit in [tint]: the fee meter. Drawn to whatever size [modifier] gives it (about 2:1). */
+@Composable
+internal fun GasBattery(level: GasLevel, tint: Color, modifier: Modifier = Modifier) = Canvas(modifier) {
+    val stroke = size.height * 0.12f
+    val nub = size.width * 0.08f
+    val body = Size(size.width - nub - stroke / 2, size.height - stroke)
+    val r = CornerRadius(size.height * 0.22f)
+    drawRoundRect(tint, Offset(stroke / 2, stroke / 2), body, r, style = Stroke(stroke))
+    drawRoundRect(tint, Offset(size.width - nub, size.height * 0.32f), Size(nub, size.height * 0.36f), CornerRadius(nub / 2))
+    val pad = stroke * 2
+    val gap = stroke * 0.8f
+    val w = (body.width - pad * 2 - gap * 2) / 3
+    repeat(3) { i ->
+        drawRoundRect(
+            if (i < level.bars) tint else Color.White.copy(alpha = 0.08f),
+            Offset(stroke / 2 + pad + i * (w + gap), stroke / 2 + pad), Size(w, body.height - pad * 2), CornerRadius(r.x / 2),
+        )
+    }
+}
+
+/** USDT's network status: a battery for the fee coin and its ticker. Hidden until the fee model is known. */
+@Composable
+internal fun GasBadge(w: TokenWallet, s: TokenState?, onClick: () -> Unit, enabled: Boolean = true) {
+    val left = s?.transfersLeft ?: return
+    val tint = fuelColor(left)
+    StatusBadge(w.network.native, tint, transfersText(w.network, left).orEmpty(), "usdt-gas-badge", enabled, onClick) {
+        GasBattery(GasLevel.of(left), tint, Modifier.size(28.dp, 14.dp))
+    }
+}
+
+/** What the meter stands for: the fee coin's balance, a transfer's cost, the going rate, what fees took so far, Top up. */
+@Composable
+internal fun GasSheet(w: TokenWallet, s: TokenState?, code: String, rates: Rates?, onTopUp: () -> Unit, onDismiss: () -> Unit) {
+    val n = w.network
+    val c = LocalContainer.current
+    val prices by c.tokenWallets.nativeUsd.collectAsState()
+    LaunchedEffect(Unit) { try { c.tokenWallets.refreshPrices() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) {} }
+    // A transfer's cost in the page's currency: the fee coin's USD price (then BTC's rates for anything but USD).
+    val perTransfer = s?.fees?.perTransfer?.let { units ->
+        if (code == "USD") prices[n]?.let { Currencies.formatFineValue(n.nativeDouble(units) * it, "USD") }
+        else n.nativeToSats(units, prices[n], rates)?.let { Currencies.formatFine(it, code, rates) }
+    }?.let { it + " " + Currencies.unitLabel(code) }
+    val left = s?.transfersLeft
+    val tint = fuelColor(left)
+    LwBottomSheet(onDismiss, "usdt-gas-sheet") {
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp).navigationBarsPadding().padding(bottom = 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            DialogTitle(stringResource(R.string.usdt_gas_title))
+            GasBattery(GasLevel.of(left ?: 0), tint, Modifier.size(64.dp, 32.dp))
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Txt(s?.let { n.formatNative(it.native) + " " + n.native } ?: "—", Modifier.testTag("usdt-gas-balance"), size = 26.sp, weight = FontWeight.SemiBold)
+                transfersText(n, left)?.let { Txt(it, size = 14.sp, weight = FontWeight.Medium, color = tint) }
+                perTransfer?.let { Txt(stringResource(R.string.usdt_gas_perTransferLong, it), Modifier.testTag("usdt-gas-cost"), size = 13.sp, color = Lw.MutedFg) }
+            }
+            Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(20.dp), GlassLevel.Thin).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                val fees = s?.fees
+                KeyValueRow(stringResource(R.string.usdt_gas_perTransfer), fees?.let { listOfNotNull("≈ " + n.formatNative(it.perTransfer, 2) + " " + n.native, perTransfer).joinToString(" · ") } ?: "—")
+                KeyValueRow(stringResource(R.string.usdt_gas_price), fees?.price?.takeIf { it.signum() > 0 }?.let { n.formatGasPrice(it) } ?: "—")
+                val (paid, count) = feesPaid(s?.txs.orEmpty())
+                KeyValueRow(
+                    stringResource(R.string.usdt_gas_paid),
+                    if (count == 0) stringResource(R.string.usdt_gas_paidNone)
+                    else pluralStringResource(R.plurals.usdt_gas_paidCount, count, n.formatNative(paid) + " " + n.native, count),
+                )
+                fees?.free?.takeIf { it > 0 }?.let { MutedText(stringResource(R.string.usdt_transfers_free, it), size = 12.sp) }
+            }
+            MutedText(stringResource(R.string.usdt_fees_body, n.native, n.label), align = TextAlign.Center, size = 12.sp)
+            LwButton(stringResource(R.string.usdt_topUp, n.native), onTopUp, Modifier.fillMaxWidth().testTag("usdt-gas-topup"),
+                if (left == 0) BtnVariant.Theme else BtnVariant.Secondary, height = 44.dp, icon = L.drawable.lucide_ic_plus)
+        }
+    }
+}
 
 /** A failure in the user's words. */
 @Composable
@@ -478,7 +569,7 @@ fun UsdtWalletScreen(id: String) {
             if (txs.isNotEmpty()) SettingsGroup(stringResource(R.string.usdt_tx_title)) {
                 txs.take(20).forEachIndexed { i, tx ->
                     if (i > 0) GroupDivider(inset = 14.dp)
-                    TokenTxRow(tx) { nav.navigate(R0.usdtTx(id, tx.txid)) }
+                    TokenTxRow(tx, n) { nav.navigate(R0.usdtTx(id, tx.txid)) }
                 }
             }
             SettingsGroup(stringResource(R.string.onchain_details)) {
@@ -544,30 +635,42 @@ internal fun RemoveUsdtDialog(w: TokenWallet, onDismiss: () -> Unit, onConfirm: 
     confirmButton = { ModalAction(stringResource(R.string.onchain_remove), onConfirm, Modifier.testTag("usdt-remove-confirm"), destructive = true) },
 )
 
-/** A transfer in a list: direction, who, when (or that it's pending / failed), ±amount. */
+/** A transfer in a list: direction, who, when (or that it's pending / failed), ±amount. A fee top-up gets a battery-plus. */
 @Composable
-internal fun TokenTxRow(tx: TokenTx, onClick: () -> Unit) {
+internal fun TokenTxRow(tx: TokenTx, n: TokenNetwork, onClick: () -> Unit) {
     val color = when { tx.state == TxState.FAILED -> Lw.Red; tx.incoming -> Lw.Green; else -> Lw.Orange }
-    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 12.dp).testTag("usdt-tx-row"), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 12.dp).testTag(if (tx.topUp) "usdt-topup-row" else "usdt-tx-row"), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(36.dp).glass(CircleShape, GlassLevel.Thin, tint = color.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
             LwIcon(
-                when { tx.state == TxState.PENDING -> L.drawable.lucide_ic_clock; tx.state == TxState.FAILED -> L.drawable.lucide_ic_x; tx.incoming -> L.drawable.lucide_ic_arrow_down_left; else -> L.drawable.lucide_ic_arrow_up_right },
+                when {
+                    tx.state == TxState.PENDING -> L.drawable.lucide_ic_clock; tx.state == TxState.FAILED -> L.drawable.lucide_ic_x
+                    tx.topUp -> L.drawable.lucide_ic_battery_plus; tx.incoming -> L.drawable.lucide_ic_arrow_down_left; else -> L.drawable.lucide_ic_arrow_up_right
+                },
                 size = 18.dp, tint = color,
             )
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Txt(stringResource(if (tx.incoming) R.string.shared_tx_received else R.string.shared_tx_sent), size = 15.sp, weight = FontWeight.Medium, maxLines = 1)
+            Txt(txTitle(tx, n), size = 15.sp, weight = FontWeight.Medium, maxLines = 1)
             val `when` = when (tx.state) {
                 TxState.PENDING -> stringResource(R.string.usdt_tx_pending)
                 TxState.FAILED -> stringResource(R.string.usdt_tx_failed)
                 TxState.CONFIRMED -> DateUtils.getRelativeTimeSpanString(tx.time, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS).toString()
             }
-            Txt("${short(tx.counterpart)} · $`when`", size = 12.sp, color = Lw.MutedFg, maxLines = 1)
+            Txt(listOfNotNull(tx.counterpart.takeIf { it.isNotEmpty() }?.let(::short), `when`).joinToString(" · "), size = 12.sp, color = Lw.MutedFg, maxLines = 1)
         }
         Spacer(Modifier.width(8.dp))
-        Txt((if (tx.incoming) "+" else "−") + Usdt.format(kotlin.math.abs(tx.amount)), size = 15.sp, weight = FontWeight.SemiBold, color = if (tx.state == TxState.FAILED) Lw.MutedFg else color)
+        val figure = tx.native?.toBigIntegerOrNull()?.let { "+" + n.formatNative(it) + " " + n.native } ?: ((if (tx.incoming) "+" else "−") + Usdt.format(kotlin.math.abs(tx.amount)))
+        Txt(figure, size = 15.sp, weight = FontWeight.SemiBold, color = if (tx.state == TxState.FAILED) Lw.MutedFg else color, maxLines = 1)
     }
+}
+
+/** "Received", "Sent", or "TRX top-up". */
+@Composable
+internal fun txTitle(tx: TokenTx, n: TokenNetwork) = when {
+    tx.topUp -> stringResource(R.string.usdt_tx_topUp, n.native)
+    tx.incoming -> stringResource(R.string.shared_tx_received)
+    else -> stringResource(R.string.shared_tx_sent)
 }
 
 // ---- network settings -------------------------------------------------------------------------------------------

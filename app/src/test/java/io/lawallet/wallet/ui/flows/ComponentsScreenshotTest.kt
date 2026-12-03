@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -72,5 +73,28 @@ class ComponentsScreenshotTest {
         GlassIconButton(com.composables.icons.lucide.R.drawable.lucide_ic_x, {}, size = 40.dp)
         PaymentNoticePill("payment_sent", 2_100, null)
         PaymentNoticePill("payment_received", 21_000, null)
+    }
+
+    /** Home's network status, every reading: fee market (low/mid/high/ultra), LNCurl upkeep (per provider, sats and fiat), the USDT fee coin. */
+    @Test fun networkStatus() = shot("network_status") {
+        val rates = mapOf("USD" to 100_000.0)
+        listOf(0.122, 2.35, 9.5, 25.0, 60.25).forEach { fast ->
+            io.lawallet.wallet.ui.screens.FeeMarketBadge(io.lawallet.wallet.core.btc.FeeMarket(io.lawallet.wallet.core.btc.PreciseFees(fast, 0.5, 0.122, 0.122, 0.1), 51_114, 27_428_495, 978_575), "SAT", rates, true) {}
+        }
+        // In fiat: what a typical payment costs at the next-block rate.
+        io.lawallet.wallet.ui.screens.FeeMarketBadge(io.lawallet.wallet.core.btc.FeeMarket(io.lawallet.wallet.core.btc.PreciseFees(2.35, 0.5, 0.122, 0.122, 0.1), null, null, null), "USD", rates, true) {}
+        val lol = io.lawallet.wallet.core.api.RemoteWallet("a", "Disposable", provider = "lncurl", lncurlServerUrl = "https://lncurl.lol")
+        val masize = lol.copy(lncurlServerUrl = "https://lncurl.masize.com")
+        io.lawallet.wallet.ui.screens.LncurlBadge(lol, "SAT", rates, true) {}
+        io.lawallet.wallet.ui.screens.LncurlBadge(masize, "SAT", rates, true) {}
+        io.lawallet.wallet.ui.screens.LncurlBadge(masize, "USD", rates, true) {}
+        listOf(0, 3, 12, 40).forEach { left ->
+            val n = io.lawallet.wallet.core.token.TokenNetwork.TRON
+            androidx.compose.foundation.layout.Row {
+                io.lawallet.wallet.ui.screens.StatusBadge(n.native, io.lawallet.wallet.ui.screens.fuelColor(left), "", "gas-$left", true, {}) {
+                    io.lawallet.wallet.ui.screens.GasBattery(io.lawallet.wallet.core.token.GasLevel.of(left), io.lawallet.wallet.ui.screens.fuelColor(left), androidx.compose.ui.Modifier.size(28.dp, 14.dp))
+                }
+            }
+        }
     }
 }

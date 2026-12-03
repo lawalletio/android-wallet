@@ -6,7 +6,13 @@ import io.lawallet.wallet.core.nostr.sha256
 import io.lawallet.wallet.core.nostr.toHex
 import io.lawallet.wallet.core.token.Eip1559
 import io.lawallet.wallet.core.token.EvmAddress
+import io.lawallet.wallet.core.btc.FeeLevel
 import io.lawallet.wallet.core.token.FeeModel
+import io.lawallet.wallet.core.token.TxState
+import io.lawallet.wallet.core.token.TokenTx
+import io.lawallet.wallet.core.token.formatGasPrice
+import io.lawallet.wallet.core.token.feesPaid
+import io.lawallet.wallet.core.token.GasLevel
 import io.lawallet.wallet.core.token.Rlp
 import io.lawallet.wallet.core.token.TokenKeys
 import io.lawallet.wallet.core.token.TokenNetwork
@@ -125,6 +131,31 @@ class TokenCryptoTest {
         assertEquals(3, tron.transfersLeft(BigInteger.valueOf(23_500_000)))
         assertEquals(5, tron.copy(free = 2).transfersLeft(BigInteger.valueOf(23_500_000)))
         assertEquals(FeeModel.MANY, FeeModel(BigInteger.ONE).transfersLeft(BigInteger.TEN.pow(30)))
+    }
+
+    @Test fun gasMeterLevels() {
+        assertEquals(listOf(GasLevel.EMPTY, GasLevel.LOW, GasLevel.LOW, GasLevel.MEDIUM, GasLevel.MEDIUM, GasLevel.HIGH, GasLevel.HIGH),
+            listOf(0, 1, 4, 5, 16, 17, FeeModel.MANY).map { GasLevel.of(it) })
+        assertEquals("62.4 gwei", TokenNetwork.POLYGON.formatGasPrice(BigInteger.valueOf(62_400_000_000)))
+        assertEquals("1.25 gwei", TokenNetwork.POLYGON.formatGasPrice(BigInteger.valueOf(1_250_000_000)))
+    }
+
+    @Test fun feeMarketLevels() {
+        assertEquals(
+            listOf(FeeLevel.LOW, FeeLevel.LOW, FeeLevel.MEDIUM, FeeLevel.MEDIUM, FeeLevel.HIGH, FeeLevel.HIGH, FeeLevel.ULTRA),
+            listOf(1.0, 5.9, 6.0, 14.9, 15.0, 40.0, 40.1).map { FeeLevel.of(it) },
+        )
+    }
+
+    @Test fun feesPaidCountsSettledSendsWithAKnownFee() {
+        val txs = listOf(
+            TokenTx("in", 5, "x", 0, fee = "999"),
+            TokenTx("sent", -5, "x", 0, fee = "6850000"),
+            TokenTx("failed", -5, "x", 0, TxState.FAILED, fee = "3000000"),
+            TokenTx("pending", -5, "x", 0, TxState.PENDING, fee = "7000000"),
+            TokenTx("imported", -5, "x", 0),
+        )
+        assertEquals(BigInteger.valueOf(9_850_000) to 2, feesPaid(txs))
     }
 
     @Test fun amounts() {

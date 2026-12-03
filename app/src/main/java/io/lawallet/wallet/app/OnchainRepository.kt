@@ -4,6 +4,8 @@ import android.content.Context
 import io.lawallet.wallet.BuildConfig
 import io.lawallet.wallet.core.btc.BtcImport
 import io.lawallet.wallet.core.btc.Chain
+import io.lawallet.wallet.core.btc.FeeMarket
+import io.lawallet.wallet.core.btc.MempoolSpace
 import io.lawallet.wallet.core.btc.DescriptorPair
 import io.lawallet.wallet.core.btc.Descriptors
 import io.lawallet.wallet.core.btc.Electrum
@@ -473,6 +475,16 @@ class OnchainRepository(context: Context, private val store: OnchainStore, priva
         val medium = (est(6) ?: fast).coerceIn(MIN_RATE, fast)
         val slow = (est(144) ?: medium).coerceIn(MIN_RATE, medium)
         Fees(fast, medium, slow)
+    }
+
+    private val _markets = MutableStateFlow<Map<Chain, FeeMarket>>(emptyMap())
+    /** The last [refreshMarket] per chain, so Home shows it at once. */
+    val markets: StateFlow<Map<Chain, FeeMarket>> = _markets
+
+    /** The fee market from mempool.space (precise, decimal rates), for Home's network status. */
+    suspend fun refreshMarket(chain: Chain) {
+        val m = MempoolSpace.market(http, chain.explorer)
+        _markets.update { it + (chain to m) }
     }
 
     private fun handle(id: String) = handles[id] ?: throw OnchainException(OnchainException.Reason.NOT_READY)

@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -36,6 +37,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.lawallet.wallet.R
+import io.lawallet.wallet.app.FlowStore
 import io.lawallet.wallet.ui.LocalContainer
 import io.lawallet.wallet.ui.LocalNav
 import io.lawallet.wallet.ui.R0
@@ -106,9 +108,8 @@ internal fun UsdtPage(current: Boolean, anchors: HomePages) {
     val states by c.tokenWallets.states.collectAsState()
     val primary = wallets.firstOrNull { it.isPrimary }
     val ps = primary?.let { states[it.id] }
-    // USDT is dollars: USD first, then the user's own currencies. Kept on this page, not the app-wide pick.
-    val codes = remember(currencies.active) { (listOf("USD") + currencies.active).distinct() }
-    var code by rememberSaveable { mutableStateOf("USD") }
+    // The app-wide currency, as on the other pages (USDT is dollars, shown converted like any balance).
+    val code = currencies.selected.takeIf { it in currencies.active } ?: "SAT"
 
     val reveal = remember { HomeReveal() }
     var heroExtra by remember { mutableFloatStateOf(0f) }
@@ -127,7 +128,13 @@ internal fun UsdtPage(current: Boolean, anchors: HomePages) {
         snapshotFlow { reveal.progress >= 1f }.collect { revealSaved = it }
     }
     var deleting by remember { mutableStateOf<TokenWallet?>(null) }
+    /** The send flow from [from] to [to], at the amount step. */
+    fun sendBetween(from: TokenWallet, to: TokenWallet) {
+        c.flow.usdtSend = FlowStore.UsdtSend(from.id, to.address)
+        nav.navigate(R0.USDT_SEND_AMOUNT)
+    }
     var topUp by remember { mutableStateOf<TokenWallet?>(null) }
+    var gas by remember { mutableStateOf<TokenWallet?>(null) }
     val sheet = rememberActivitySheet(enabled = true)
     SideEffect { anchors.reveal[USDT] = reveal; anchors.sheet[USDT] = sheet }
     BackHandler(current && sheet.progress > 0f) { scope.launch { sheet.collapse() } }
@@ -138,7 +145,7 @@ internal fun UsdtPage(current: Boolean, anchors: HomePages) {
     ) {
         ActivitySheetLayout(
             sheet,
-            header = { Spacer(Modifier.fillMaxWidth().height(HEADER_H).measureRoot { reveal.headerBottom = it.bottom }) },
+            header = { StatusHeader(reveal, primary?.let { p -> { GasBadge(p, ps, { gas = p }, enabled = current && !open) } }) },
             // The poll card is taller than the other pages' rows: only this page docks below it, the others keep their line.
             floor = anchors.floorFor(USDT), onNeed = { anchors.need[USDT] = it - heroExtra },
             top = {
@@ -150,7 +157,16 @@ internal fun UsdtPage(current: Boolean, anchors: HomePages) {
                 ) {
                     Column(Modifier.fillMaxWidth().padding(start = 2.dp, end = 2.dp, top = 22.dp, bottom = 18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         val primaryLabel by remember { derivedStateOf { reveal.progress > 0.5f } }
-                        BalanceLabel(primaryLabel, Modifier.pinned(anchors, USDT))
+                        BalanceLabel(
+                            primaryLabel, Modifier.pinned(anchors, USDT),
+                            replace = primary?.takeIf { !primaryLabel }?.let { p -> {
+                                UsdtWalletPill(
+                                    p, onOpen = { scope.launch { reveal.settleTo(1f) } }, onHold = { nav.navigate(R0.usdtWallet(p.id)) { launchSingleTop = true } },
+                                    Modifier.graphicsLayer { alpha = 1f - (reveal.progress * 2f).coerceIn(0f, 1f) },
+                                    enabled = current,
+                                )
+                            } },
+                        )
                         Box(
                             Modifier.fillMaxWidth().pinnedSlot(anchors, USDT)
                                 // Tap hides/shows (shared with the other pages); hold opens the primary wallet, or Add without one.
@@ -169,7 +185,11 @@ internal fun UsdtPage(current: Boolean, anchors: HomePages) {
                             val text = if (hidden) "•••••" else usdtFigure(ps?.usdt ?: 0, code, rates)
                             Odometer(text, Modifier, 56.sp, (-1.5).sp, Lw.Foreground, fromZero = false)
                         }
-                        CurrencyToggle(codes, code, { code = it }, Modifier.padding(top = 12.dp), enabled = current)
+                        if (currencies.active.size >= 2) CurrencyToggle(
+                            currencies.active, code, { cc -> c.prefs.setCurrencies(currencies.copy(selected = cc, localEdit = true)) }, Modifier.padding(top = 12.dp).pinnedGlide(anchors, USDT, anchors.toggleY),
+                            onLongPress = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); nav.navigate(R0.CURRENCIES) { launchSingleTop = true } },
+                            enabled = current,
+                        )
                         DotsSlot(anchors, USDT)
                     }
                 }
@@ -203,6 +223,7 @@ internal fun UsdtPage(current: Boolean, anchors: HomePages) {
             reveal, wallets.sortedBy { it.isPrimary }, { it.id }, Modifier.testTag("usdt-wallets"),
             header = { DeckTitle(reveal, stringResource(R.string.usdt_wallets), null, { nav.navigate(R0.USDT_ADD) }, "usdt-wallets-add") },
             empty = { DeckEmpty(R.drawable.ic_usdt_mark, stringResource(R.string.usdt_empty)) },
+            footer = { if (wallets.size > 1) WalletsTotal(usdtFigure(wallets.sumOf { states[it.id]?.usdt ?: 0L }, code, rates), Currencies.unitLabel(code), hidden, reveal) },
         ) { w ->
             UsdtRevealCard(
                 w, states[w.id], code, rates, hidden,
@@ -211,11 +232,16 @@ internal fun UsdtPage(current: Boolean, anchors: HomePages) {
                 onTopUp = { topUp = w },
                 onBackup = { nav.navigate(R0.usdtBackup(w.id)) },
                 onDelete = { deleting = w },
+                // Another wallet on the primary's network: move USDT between the two through the send flow, set up.
+                current = primary?.takeIf { it.id != w.id && it.network == w.network },
+                onReceiveFrom = { primary?.let { p -> sendBetween(p, w) } },
+                onWithdrawTo = { primary?.let { p -> sendBetween(w, p) } },
             )
         }
     }
     deleting?.let { w -> RemoveUsdtDialog(w, { deleting = null }) { deleting = null; c.tokens.remove(w.id) } }
     topUp?.let { w -> TopUpSheet(w, states[w.id]) { topUp = null } }
+    gas?.let { w -> GasSheet(w, states[w.id], code, rates, onTopUp = { gas = null; topUp = w }) { gas = null } }
 }
 
 /** [micro] USDT in [code]: exact in USD, through the BTC rate in any other currency. */
@@ -230,6 +256,7 @@ internal fun usdtFigure(micro: Long, code: String, rates: Rates?): String =
 private fun UsdtRevealCard(
     w: TokenWallet, s: TokenState?, code: String, rates: Rates?, hidden: Boolean,
     onOpen: () -> Unit, onSetPrimary: () -> Unit, onTopUp: () -> Unit, onBackup: () -> Unit, onDelete: () -> Unit,
+    current: TokenWallet? = null, onReceiveFrom: () -> Unit = {}, onWithdrawTo: () -> Unit = {},
 ) {
     var menu by remember { mutableStateOf(false) }
     val haptics = LocalHapticFeedback.current
@@ -265,14 +292,18 @@ private fun UsdtRevealCard(
                 else -> Odometer(usdtFigure(s.usdt, code, rates), Modifier, CARD_FIGURE, 0.sp, figure, fromZero = false, lineHeight = 24.sp)
             }
         }
-        if (menu) UsdtActionsSheet(w, { menu = false }, onOpen, onTopUp, onBackup, onDelete)
+        if (menu) UsdtActionsSheet(w, { menu = false }, onOpen, onTopUp, onBackup, onDelete, current, onReceiveFrom, onWithdrawTo)
     }
 }
 
 /** Hold menu, the same sheet as the other decks'. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun UsdtActionsSheet(w: TokenWallet, onDismiss: () -> Unit, onDetails: () -> Unit, onTopUp: () -> Unit, onBackup: () -> Unit, onDelete: () -> Unit) {
+private fun UsdtActionsSheet(
+    w: TokenWallet, onDismiss: () -> Unit, onDetails: () -> Unit, onTopUp: () -> Unit, onBackup: () -> Unit, onDelete: () -> Unit,
+    /** The wallet in use, when it's another on the same network: USDT can move between the two. */
+    current: TokenWallet? = null, onReceiveFrom: () -> Unit = {}, onWithdrawTo: () -> Unit = {},
+) {
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
     fun then(action: () -> Unit) { scope.launch { state.hide() }.invokeOnCompletion { onDismiss(); action() } }
@@ -287,6 +318,10 @@ private fun UsdtActionsSheet(w: TokenWallet, onDismiss: () -> Unit, onDetails: (
         }
         Box(Modifier.fillMaxWidth().padding(vertical = 8.dp).height(1.dp).background(Color.White.copy(alpha = 0.08f)))
         SheetAction(L.drawable.lucide_ic_info, stringResource(R.string.sweep_menu_details), Lw.Foreground, "usdt-menu-details") { then(onDetails) }
+        if (current != null) {
+            SheetAction(L.drawable.lucide_ic_arrow_up, stringResource(R.string.usdt_menu_receiveFrom, current.name), Lw.Foreground, "usdt-menu-receive-from") { then(onReceiveFrom) }
+            SheetAction(L.drawable.lucide_ic_arrow_down, stringResource(R.string.usdt_menu_withdrawTo, current.name), Lw.Foreground, "usdt-menu-withdraw-to") { then(onWithdrawTo) }
+        }
         SheetAction(L.drawable.lucide_ic_fuel, stringResource(R.string.usdt_topUp, w.network.native), Lw.Foreground, "usdt-menu-topup") { then(onTopUp) }
         if (!w.keyOnly) SheetAction(L.drawable.lucide_ic_key_round, stringResource(if (w.backedUp) R.string.onchain_showPhrase else R.string.onchain_backupNow), Lw.Tether, "usdt-menu-backup") { then(onBackup) }
         SheetAction(L.drawable.lucide_ic_trash_2, stringResource(R.string.onchain_remove), Lw.Red, "usdt-menu-remove", Lw.Red) { then(onDelete) }
@@ -303,7 +338,7 @@ private fun UsdtActivity(sheet: ActivitySheet, w: TokenWallet, txs: List<TokenTx
         SheetTitle(sheet, pin)
         Box(Modifier.weight(1f).sheetTailFade(sheet)) {
             LazyColumn(Modifier.fillMaxSize().padding(horizontal = 8.dp).testTag("usdt-activity"), contentPadding = PaddingValues(bottom = 260.dp)) {
-                items(txs.size, key = { txs[it].txid }) { i -> TokenTxRow(txs[i]) { nav.navigate(R0.usdtTx(w.id, txs[i].txid)) } }
+                items(txs.size, key = { txs[it].txid }) { i -> TokenTxRow(txs[i], w.network) { nav.navigate(R0.usdtTx(w.id, txs[i].txid)) } }
             }
         }
     }

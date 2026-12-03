@@ -111,7 +111,7 @@ class EvmChain(override val network: TokenNetwork, private val rpc: String, priv
         return tip to base * BigInteger.valueOf(2) + tip
     }
 
-    override suspend fun feeModel(address: String): FeeModel = FeeModel(BigInteger.valueOf(TYPICAL_GAS) * prices().second)
+    override suspend fun feeModel(address: String): FeeModel = prices().second.let { FeeModel(BigInteger.valueOf(TYPICAL_GAS) * it, price = it) }
 
     override suspend fun quote(from: String, to: String, amount: Long): Quote {
         val dest = EvmAddress.decode(to) ?: throw TokenException(TokenException.Reason.BAD_ADDRESS)
