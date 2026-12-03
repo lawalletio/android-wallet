@@ -68,6 +68,31 @@ object Currencies {
 
     fun formatSats(sats: Long, locale: Locale = Locale.getDefault()) = fmt(sats.toDouble(), 0, 0, locale)
 
+    /**
+     * A small, possibly fractional amount with the decimals that make it readable: "0.25" sats, "0.00026" USD,
+     * "0.017" USD; `—` without a rate. For prices (upkeep, fees), not balances.
+     */
+    fun formatFine(sats: Double, code: String, rates: Rates?, locale: Locale = Locale.getDefault()): String {
+        val v = when (code) {
+            "SAT" -> sats
+            "BTC" -> sats / 100_000_000.0
+            else -> rates?.get(code)?.takeIf { it.isFinite() }?.let { sats / 100_000_000.0 * it } ?: return "—"
+        }
+        return formatFineValue(v, code, locale)
+    }
+
+    /** [formatFine] for a value already in [code]. */
+    fun formatFineValue(v: Double, code: String, locale: Locale = Locale.getDefault()): String {
+        if (v == 0.0) return fmt(0.0, 0, 0, locale)
+        // Two significant digits past the leading zeros, never fewer decimals than the currency's own.
+        val lead = -kotlin.math.floor(kotlin.math.log10(abs(v))).toInt()
+        val min = when (code) { "SAT" -> 0; "BTC" -> 8; else -> 2 }
+        return fmt(v, min, maxOf(min, lead + 1), locale)
+    }
+
+    /** Whether [code] is a fiat currency (not sats or bitcoin). */
+    fun isFiat(code: String) = code != "SAT" && code != "BTC"
+
     /** amount-currency.ts keypadOptionsForCurrency. */
     fun keypadMode(code: String) = when (code) {
         "SAT" -> KeypadMode(integerOnly = true, fixedDecimals = null, maxDecimals = null)

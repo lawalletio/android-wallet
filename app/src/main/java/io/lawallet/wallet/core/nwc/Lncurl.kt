@@ -14,6 +14,14 @@ object Lncurl {
     const val DEFAULT = "https://lncurl.lol"
     val PRESETS = listOf("lncurl.lol" to DEFAULT, "Masize" to "https://lncurl.masize.com")
 
+    /**
+     * What a wallet's upkeep costs, sats per hour, charged hourly; one that can't pay is deleted.
+     * ponytail: the providers' published prices, by host (they have no endpoint for it); an unknown provider is assumed to charge lncurl.lol's.
+     */
+    private val PRICES = mapOf("lncurl.lol" to 1.0, "lncurl.masize.com" to 0.25)
+
+    fun satsPerHour(origin: String?): Double = PRICES[origin?.let(::host)] ?: PRICES.getValue("lncurl.lol")
+
     private val NWC = Regex("""(nostr\+walletconnect|nostrwalletconnect)://[^\s"'`<>]+""", RegexOption.IGNORE_CASE)
 
     /** The first NWC URI in a reply, whether it's bare text, a JSON field or prose. */

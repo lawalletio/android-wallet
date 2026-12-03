@@ -26,7 +26,7 @@ class FakeTokenChain(override val network: TokenNetwork) : TokenChain {
     val sent = CopyOnWriteArrayList<Quote>()
 
     override suspend fun balances(address: String) = Balances(usdt, native)
-    override suspend fun feeModel(address: String) = FeeModel(perTransfer)
+    override suspend fun feeModel(address: String) = FeeModel(perTransfer, price = when (network) { TokenNetwork.TRON -> BigInteger.valueOf(100); TokenNetwork.POLYGON -> BigInteger.TEN.pow(11) })
     override suspend fun quote(from: String, to: String, amount: Long): Quote {
         if (amount > usdt) throw TokenException(TokenException.Reason.NO_USDT)
         return Quote(from, to, amount, perTransfer, native)

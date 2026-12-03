@@ -117,8 +117,9 @@ class TronChain(override val network: TokenNetwork, rpc: String, private val api
         val (energyLeft, _) = resources(address)
         // ponytail: assumes no free bandwidth (it's ~1–2 transfers a day) and the common 65k-energy transfer;
         // sending to an address that never held USDT costs about twice that, which the send quote tells exactly.
-        val per = TYPICAL_ENERGY * (p["getEnergyFee"] ?: 100) + TX_BYTES * (p["getTransactionFee"] ?: 1000)
-        return FeeModel(BigInteger.valueOf(per), free = (energyLeft / TYPICAL_ENERGY).toInt())
+        val energyFee = p["getEnergyFee"] ?: 100
+        val per = TYPICAL_ENERGY * energyFee + TX_BYTES * (p["getTransactionFee"] ?: 1000)
+        return FeeModel(BigInteger.valueOf(per), free = (energyLeft / TYPICAL_ENERGY).toInt(), price = BigInteger.valueOf(energyFee))
     }
 
     override suspend fun quote(from: String, to: String, amount: Long): Quote {
@@ -175,7 +176,31 @@ class TronChain(override val network: TokenNetwork, rpc: String, private val api
                 time = t["block_timestamp"]?.jsonPrimitive?.longOrNull ?: System.currentTimeMillis(),
             )
         }
-        return History(txs, null)
+        return History(txs + trxIn(address), null)
+    }
+
+    override val indexesNative get() = true
+
+    /** TRX sent to [address] (fee top-ups): plain TransferContracts that succeeded. */
+    private suspend fun trxIn(address: String): List<TokenTx> {
+        val url = "$base/v1/accounts/$address/transactions".toHttpUrl().newBuilder()
+            .addQueryParameter("limit", PAGE.toString()).addQueryParameter("only_to", "true").addQueryParameter("only_confirmed", "true").build()
+        val data = http.json(url.toString(), null, headers).jsonObject["data"]?.jsonArray.orEmpty()
+        return data.mapNotNull { el ->
+            val t = el.jsonObject
+            val c = t["raw_data"]?.jsonObject?.get("contract")?.jsonArray?.firstOrNull()?.jsonObject ?: return@mapNotNull null
+            if (c["type"]?.jsonPrimitive?.contentOrNull != "TransferContract") return@mapNotNull null
+            if (t["ret"]?.jsonArray?.firstOrNull()?.jsonObject?.get("contractRet")?.jsonPrimitive?.contentOrNull.let { it != null && it != "SUCCESS" }) return@mapNotNull null
+            val v = c["parameter"]?.jsonObject?.get("value")?.jsonObject ?: return@mapNotNull null
+            fun addr(k: String) = v[k]?.jsonPrimitive?.contentOrNull?.let { h -> runCatching { Base58.encodeCheck(h.hexToBytes()) }.getOrNull() }
+            if (addr("to_address") != address) return@mapNotNull null
+            TokenTx(
+                txid = t["txID"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null,
+                amount = 0, counterpart = addr("owner_address").orEmpty(),
+                time = t["block_timestamp"]?.jsonPrimitive?.longOrNull ?: System.currentTimeMillis(),
+                native = v["amount"]?.jsonPrimitive?.longOrNull?.toString() ?: return@mapNotNull null,
+            )
+        }
     }
 
     companion object {

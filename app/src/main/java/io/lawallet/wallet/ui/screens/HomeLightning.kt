@@ -303,6 +303,7 @@ internal fun LightningPage(current: Boolean, intro: Boolean, anchors: HomePages)
     // The wallet in use, shown as a pill in the balance label's place (none for a free or alias address): tap opens
     // the list, hold its menu; opening the list morphs it into that wallet's card.
     val pillWallet = if (detached) null else deck?.let { ws -> if (picked == null) ws.find { it.isDefault && it.isActive } else ws.find { it.id == shownWallet } }
+    var lncurlSheet by remember { mutableStateOf(false) }
     // The address in use, locked to its wallet: the list then shows only that wallet (a free or alias one has none to lock).
     val lockedAddresses by c.prefs.lockedAddresses.collectAsState()
     val lockUser = if (detached) null else (picked?.username ?: addressList.find { it.isPrimary }?.username)
@@ -424,8 +425,9 @@ internal fun LightningPage(current: Boolean, intro: Boolean, anchors: HomePages)
       ActivitySheetLayout(
         sheet,
         header = {
-            // Room for the fixed header and its pull-down arrows (HomeScreen draws them over both pages).
-            Spacer(Modifier.fillMaxWidth().height(HEADER_H).measureRoot { reveal.headerBottom = it.bottom })
+            // Room for the fixed header and its pull-down arrows (HomeScreen draws them over both pages); network status
+            // under it: a disposable LNCurl wallet's upkeep.
+            StatusHeader(reveal, pillWallet?.takeIf { it.isLncurl }?.let { w -> { LncurlBadge(w, code, rates, current && !open) { lncurlSheet = true } } })
         },
         floor = anchors.floorFor(LIGHTNING), onNeed = { anchors.need[LIGHTNING] = it },
         top = {
@@ -727,6 +729,7 @@ internal fun LightningPage(current: Boolean, intro: Boolean, anchors: HomePages)
       SideEffect { reveal.hero = pillWallet != null }
       if (pillWallet != null && open) WalletPillMorph(pillWallet, reveal)
     }
+    if (lncurlSheet) pillWallet?.takeIf { it.isLncurl }?.let { LncurlSheet(it, walletBalances[it.id], code, rates) { lncurlSheet = false } }
 }
 
 /** How long a deleted wallet's card takes to fold out of the list before it leaves it. */

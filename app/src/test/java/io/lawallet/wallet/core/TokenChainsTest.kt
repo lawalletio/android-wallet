@@ -7,6 +7,8 @@ import io.lawallet.wallet.core.token.EvmChain
 import io.lawallet.wallet.core.token.TokenException
 import io.lawallet.wallet.core.token.TokenKeys
 import io.lawallet.wallet.core.token.TokenNetwork
+import io.lawallet.wallet.core.token.nativeToSats
+import io.lawallet.wallet.core.token.formatGasPrice
 import io.lawallet.wallet.core.token.TronAddress
 import io.lawallet.wallet.core.token.TronChain
 import io.lawallet.wallet.core.token.TxState
@@ -61,6 +63,11 @@ class TokenChainsTest {
             path.startsWith("/wallet/getnowblock") -> """{"blockID":"0000000003b5bb3e1f5fd1e9a8d3e7c1f6bfb6c49e0e1a40f5d1b7c0d5d0a9b1","block_header":{"raw_data":{"number":62241598,"timestamp":1700000000000}}}"""
             path.startsWith("/wallet/broadcasthex") -> broadcast
             path.startsWith("/wallet/gettransactioninfobyid") -> """{"id":"x","blockNumber":1,"fee":6850000,"receipt":{"result":"OUT_OF_ENERGY"}}"""
+            path.startsWith("/v1/accounts/") && !path.contains("trc20") -> {
+                fun tx(id: String, type: String, to: String, ret: String = "SUCCESS") =
+                    """{"txID":"$id","block_timestamp":1700000300000,"ret":[{"contractRet":"$ret"}],"raw_data":{"contract":[{"type":"$type","parameter":{"value":{"amount":25000000,"owner_address":"${TronAddress.decode(tronOther)!!.toHex()}","to_address":"${TronAddress.decode(to)!!.toHex()}"}}}]}}"""
+                """{"data":[${tx("t1", "TransferContract", tronMe)},${tx("t2", "TransferContract", tronOther)},${tx("t3", "TransferContract", tronMe, "REVERT")},${tx("t4", "TriggerSmartContract", tronMe)}]}"""
+            }
             path.startsWith("/v1/accounts/") -> """{"data":[
                 {"transaction_id":"a1","block_timestamp":1700000000000,"from":"$tronOther","to":"$tronMe","type":"Transfer","value":"12500000"},
                 {"transaction_id":"a2","block_timestamp":1700000100000,"from":"$tronMe","to":"$tronOther","type":"Transfer","value":"2000000"},
@@ -78,6 +85,7 @@ class TokenChainsTest {
         val model = tron().feeModel(tronMe)
         assertEquals(BigInteger.valueOf(6_850_000), model.perTransfer)
         assertEquals(3, model.transfersLeft(b.native))
+        assertEquals("100 sun/energy", TokenNetwork.TRON.formatGasPrice(model.price))
         assertTrue(requests.all { (p, _) -> p.isNotEmpty() })
     }
 
@@ -129,8 +137,13 @@ class TokenChainsTest {
         assertEquals(TxState.FAILED, s.state)
         assertEquals(BigInteger.valueOf(6_850_000), s.fee)
         val h = tron().history(tronMe, null).txs
-        assertEquals(listOf(12_500_000L, -2_000_000L), h.map { it.amount })
+        assertEquals(listOf(12_500_000L, -2_000_000L, 0L), h.map { it.amount })
         assertEquals(tronOther, h[0].counterpart)
+        // Only the TRX that reached us and went through: a fee top-up.
+        val topUp = h.single { it.topUp }
+        assertEquals("t1" to "25000000", topUp.txid to topUp.native)
+        assertEquals(tronOther, topUp.counterpart)
+        assertTrue(topUp.incoming)
         assertTrue(requests.any { it.first.contains("contract_address=${TokenNetwork.POLYGON.contract}") || it.first.contains("contract_address=${TokenNetwork.TRON.contract}") })
     }
 
@@ -179,6 +192,7 @@ class TokenChainsTest {
         val model = evm().feeModel(evmMe)
         assertEquals(BigInteger.valueOf(65_000L * 100_000_000_000L), model.perTransfer)
         assertEquals(15, model.transfersLeft(b.native))
+        assertEquals("100 gwei", TokenNetwork.POLYGON.formatGasPrice(model.price))
     }
 
     @Test fun polygonQuoteAndSend() = runBlocking {
@@ -212,5 +226,16 @@ class TokenChainsTest {
         assertEquals(evmOther, h.txs.first { it.incoming }.counterpart)
         assertEquals(EvmAddress.checksum(evmOther.substring(2)), h.txs.first { !it.incoming }.counterpart)
         assertEquals(0x6553f100L * 1000, h.txs[0].time)
+    }
+
+    @Test fun feeCoinPricesAndTheirValue() = runBlocking {
+        serve { path, _ -> if (path.startsWith("/api/v3/simple/price")) """{"tron":{"usd":0.290548},"polygon-ecosystem-token":{"usd":0.074251}}""" else "{}" }
+        val usd = io.lawallet.wallet.core.token.nativeUsd(http, server.url("/").toString().trimEnd('/'))
+        assertEquals(0.290548, usd.getValue(TokenNetwork.TRON), 0.0)
+        assertEquals(0.074251, usd.getValue(TokenNetwork.POLYGON), 0.0)
+        // 6.85 TRX at $0.29 is $1.99; at $100k/BTC that's 1,990 sats.
+        val sats = TokenNetwork.TRON.nativeToSats(BigInteger.valueOf(6_850_000), 0.29, mapOf("USD" to 100_000.0))!!
+        assertEquals(1_986.5, sats, 0.01)
+        assertEquals(null, TokenNetwork.TRON.nativeToSats(BigInteger.ONE, null, mapOf("USD" to 1.0)))
     }
 }

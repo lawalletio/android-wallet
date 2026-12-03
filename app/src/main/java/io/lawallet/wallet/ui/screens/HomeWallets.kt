@@ -557,7 +557,12 @@ internal fun WalletTile(w: RemoteWallet, size: Dp, selected: Float = 1f, modifie
 
 /** Bottom right of the list: every active wallet's balance summed, rolling like the cards as figures arrive. */
 @Composable
-internal fun WalletsTotal(sats: Long, code: String, rates: Rates?, hidden: Boolean, reveal: HomeReveal, total: Boolean = true, start: (@Composable () -> Unit)? = null) {
+internal fun WalletsTotal(sats: Long, code: String, rates: Rates?, hidden: Boolean, reveal: HomeReveal, total: Boolean = true, start: (@Composable () -> Unit)? = null) =
+    WalletsTotal(Currencies.formatBalance(sats, code, rates), Currencies.unitLabel(code), hidden, reveal, total, start)
+
+/** [WalletsTotal] for a figure already formatted (USDT sums micro-USDT, not sats). */
+@Composable
+internal fun WalletsTotal(figure: String, unit: String, hidden: Boolean, reveal: HomeReveal, total: Boolean = true, start: (@Composable () -> Unit)? = null) {
     Row(
         Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 10.dp)
             .graphicsLayer {
@@ -571,8 +576,8 @@ internal fun WalletsTotal(sats: Long, code: String, rates: Rates?, hidden: Boole
         if (!total) return@Row
         Txt(stringResource(R.string.send_preview_total), Modifier.padding(end = 8.dp, bottom = 2.dp), size = 13.sp, weight = FontWeight.Medium, color = Lw.MutedFg)
         if (hidden) Txt("•••••", size = CARD_FIGURE, weight = FontWeight.SemiBold)
-        else Odometer(Currencies.formatBalance(sats, code, rates), Modifier, CARD_FIGURE, 0.sp, Lw.Foreground, fromZero = false, lineHeight = 24.sp)
-        Txt(Currencies.unitLabel(code), Modifier.padding(start = 4.dp, bottom = 2.dp), size = 13.sp, color = Lw.MutedFg)
+        else Odometer(figure, Modifier, CARD_FIGURE, 0.sp, Lw.Foreground, fromZero = false, lineHeight = 24.sp)
+        Txt(unit, Modifier.padding(start = 4.dp, bottom = 2.dp), size = 13.sp, color = Lw.MutedFg)
     }
 }
 
@@ -822,55 +827,59 @@ internal const val PENDING = "PENDING"
 
 /**
  * The wallet in use, as a small pill in the balance label's place: its mark and name. Tap opens the wallet list; hold opens
- * the wallet's menu. As the list opens it hands over to [WalletPillMorph] and the selected card.
+ * the wallet's menu. As the list opens it hands over to [WalletPillMorph] and the selected card. [enabled]: only on the
+ * page in front; the pinned pills of both pages lie stacked, and the other's takes no taps.
  */
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
-/** [enabled]: only on the page in front; the pinned pills of both pages lie stacked, and the other's takes no taps. */
-internal fun WalletPill(w: RemoteWallet, reveal: HomeReveal, hidden: () -> Float, onOpen: () -> Unit, onMenu: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
-    val haptics = LocalHapticFeedback.current
-    val lncurl = w.isLncurl
-    Row(
+internal fun WalletPill(w: RemoteWallet, reveal: HomeReveal, hidden: () -> Float, onOpen: () -> Unit, onMenu: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) =
+    HomeWalletPill(
+        w.name, stringResource(R.string.settings_remoteWallets), "home-wallet-pill",
+        { m -> PillMark(w, m.measureRoot { if (reveal.progress == 0f) reveal.pillMark = it }) },
+        onOpen, onMenu,
         modifier
             .measureRoot { if (reveal.progress == 0f) reveal.pill = it }
             // Once the list starts opening, [WalletPillMorph] draws it (and carries it into the card).
-            .graphicsLayer { alpha = if (reveal.progress > 0f) 0f else 1f - hidden().coerceIn(0f, 1f) }
-            .requiredHeight(PILL_H).widthIn(max = 240.dp).pillGlass()
-            // No pointer modifier at all off-page: even a disabled one takes the hit from the page's pill underneath.
-            .then(if (!enabled) Modifier else Modifier.combinedClickable(
-                onClickLabel = stringResource(R.string.settings_remoteWallets),
-                onLongClick = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); onMenu() },
-                onClick = onOpen,
-            ))
-            .padding(start = 3.dp, end = 14.dp)
-            .testTag("home-wallet-pill"),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        PillMark(w, Modifier.measureRoot { if (reveal.progress == 0f) reveal.pillMark = it })
-        Spacer(Modifier.width(8.dp))
-        PillName(w.name, Modifier.weight(1f, fill = false).measureRoot { if (reveal.progress == 0f) reveal.pillName = it })
-    }
-}
+            .graphicsLayer { alpha = if (reveal.progress > 0f) 0f else 1f - hidden().coerceIn(0f, 1f) },
+        enabled,
+        nameModifier = Modifier.measureRoot { if (reveal.progress == 0f) reveal.pillName = it },
+    )
 
 /** Onchain's wallet pill: the primary onchain wallet's name where "Onchain balance" was. Tap opens the list, hold the wallet. */
+@Composable
+internal fun OnchainWalletPill(w: io.lawallet.wallet.app.OnchainWallet, onOpen: () -> Unit, onHold: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) =
+    HomeWalletPill(w.name, stringResource(R.string.onchain_wallets), "onchain-wallet-pill", { OnchainMark(w, 24) }, onOpen, onHold, modifier, enabled)
+
+/** USDT's wallet pill: the primary USDT wallet's name where "USDT balance" was. */
+@Composable
+internal fun UsdtWalletPill(w: io.lawallet.wallet.app.TokenWallet, onOpen: () -> Unit, onHold: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) =
+    HomeWalletPill(w.name, stringResource(R.string.usdt_wallets), "usdt-wallet-pill", { UsdtMark(w.network, 24) }, onOpen, onHold, modifier, enabled)
+
+/**
+ * Home's one wallet pill, shared by all three pages: the wallet in use, its mark and name, in the balance label's place.
+ * Tap opens the wallet list; hold opens the wallet. [mark] gets the modifier to measure it by (Lightning's morph).
+ */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun OnchainWalletPill(w: io.lawallet.wallet.app.OnchainWallet, onOpen: () -> Unit, onHold: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
+private fun HomeWalletPill(
+    name: String, openLabel: String, tag: String, mark: @Composable (Modifier) -> Unit, onOpen: () -> Unit, onHold: () -> Unit,
+    modifier: Modifier, enabled: Boolean, nameModifier: Modifier = Modifier,
+) {
     val haptics = LocalHapticFeedback.current
     Row(
         modifier.requiredHeight(PILL_H).widthIn(max = 240.dp).pillGlass()
+            // No pointer modifier at all off-page: even a disabled one takes the hit from the page's pill underneath.
             .then(if (!enabled) Modifier else Modifier.combinedClickable(
-                onClickLabel = stringResource(R.string.onchain_wallets),
+                onClickLabel = openLabel,
                 onLongClick = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); onHold() },
                 onClick = onOpen,
             ))
             .padding(start = 3.dp, end = 14.dp)
-            .testTag("onchain-wallet-pill"),
+            .testTag(tag),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        OnchainMark(w, 24)
+        mark(Modifier)
         Spacer(Modifier.width(8.dp))
-        PillName(w.name, Modifier.weight(1f, fill = false))
+        PillName(name, Modifier.weight(1f, fill = false).then(nameModifier))
     }
 }
 

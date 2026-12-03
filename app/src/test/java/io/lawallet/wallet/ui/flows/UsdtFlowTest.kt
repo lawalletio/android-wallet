@@ -1,6 +1,9 @@
 package io.lawallet.wallet.ui.flows
 
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.performTextInput
 import io.lawallet.wallet.app.TokenStore
 import io.lawallet.wallet.app.TokenWallet
@@ -20,6 +23,9 @@ import java.math.BigInteger
 
 class UsdtFlowTest : FlowTest() {
     private val tron get() = FakeTokenChain.of(TokenNetwork.TRON)
+
+    /** USD picked on the shared currency toggle (the test container has no BTC rates for the others). */
+    @org.junit.Before fun pickUsd() = c.prefs.setCurrencies(c.prefs.currencies.value.copy(selected = "USD"))
 
     /** A Tron wallet from a fixed key (1), so its address and screenshots never change. */
     private fun wallet(name: String = "Savings", network: TokenNetwork = TokenNetwork.TRON, address: String = "TPL66VK2gCXNCD7EJg9pgJRfqcRazjhUZY") =
@@ -55,6 +61,86 @@ class UsdtFlowTest : FlowTest() {
         waitForTag("usdt-balance")
         waitForText("125.50")
         shot("usdt_home")
+    }
+
+    @Test fun deckTotalsEveryWallet() {
+        tron.usdt = 125_500_000
+        FakeTokenChain.of(TokenNetwork.POLYGON).usdt = 74_250_000
+        val a = wallet()
+        val b = wallet("Spending", TokenNetwork.POLYGON, "0x7E5F4552091A69125d5DfCb7b8C2659029395Bdf")
+        runBlocking { c.tokenWallets.refresh(a.id); c.tokenWallets.refresh(b.id) }
+        c.flow.revealUsdt = true
+        HomePager.show(USDT)
+        launch()
+        waitForTag("home-wallets-total")
+        waitForText("199.75")
+        shot("usdt_deck")
+    }
+
+    @Test fun aFeeTopUpShowsInTheActivityWithItsOwnReceipt() {
+        tron.usdt = 10_000_000
+        tron.txs += io.lawallet.wallet.core.token.TokenTx("t1", 0, "TXYZtopupSender000000000000000000", 1_700_000_000_000, native = "25000000")
+        tron.txs += io.lawallet.wallet.core.token.TokenTx("u1", 10_000_000, "TXYZusdtSender0000000000000000000", 1_600_000_000_000)
+        val w = wallet()
+        runBlocking { c.tokenWallets.refresh(w.id) }
+        HomePager.show(USDT)
+        launch()
+        waitForTag("usdt-topup-row")
+        waitForText("+25 TRX")
+        waitForText("TRX top-up")
+        shot("usdt_activity_topup")
+        tag("usdt-topup-row").performClick()
+        waitForTag("receipt-amount")
+        waitForText("TRX top-up")
+    }
+
+    @Test fun holdingAnotherWalletOnTheSameNetworkMovesUsdtBetweenThem() {
+        tron.usdt = 50_000_000
+        val main = wallet()
+        val other = wallet("Spending", address = TokenNetwork.TRON.contract)
+        val poly = wallet("Polygon", TokenNetwork.POLYGON, "0x7E5F4552091A69125d5DfCb7b8C2659029395Bdf")
+        runBlocking { listOf(main, other, poly).forEach { c.tokenWallets.refresh(it.id) } }
+        c.flow.revealUsdt = true
+        HomePager.show(USDT)
+        launch()
+        // Another network: nothing to move.
+        waitForTag("usdt-wallet-Polygon")
+        tag("usdt-wallet-Polygon").performTouchInput { longClick() }
+        waitForTag("usdt-wallet-menu")
+        assertTrue(rule.onAllNodesWithTag("usdt-menu-withdraw-to").fetchSemanticsNodes().isEmpty())
+        androidx.test.espresso.Espresso.pressBack()
+        waitUntil { rule.onAllNodesWithTag("usdt-wallet-menu").fetchSemanticsNodes().isEmpty() }
+
+        tag("usdt-wallet-Spending").performTouchInput { longClick() }
+        waitForTag("usdt-menu-receive-from")
+        waitForText("Receive from Savings")
+        waitForText("Withdraw to Savings")
+        shot("usdt_wallet_menu")
+        tag("usdt-menu-withdraw-to").performClick()
+        waitForTag("key-5")
+        assertEquals(other.id to main.address, c.flow.usdtSend!!.let { it.walletId to it.address })
+    }
+
+    @Test fun gasMeterOpensFeeDetailsAndTopUp() {
+        c.tokenWallets.priceSource = { mapOf(TokenNetwork.TRON to 0.29) }
+        tron.usdt = 125_500_000
+        tron.native = BigInteger.valueOf(20_000_000)
+        val w = wallet()
+        runBlocking { c.tokenWallets.refresh(w.id) }
+        HomePager.show(USDT)
+        launch()
+        waitForTag("usdt-gas-badge")
+        tag("usdt-gas-badge").performClick()
+        waitForTag("usdt-gas-sheet")
+        // 20 TRX at the fake's 6.5 TRX a transfer: 3 left, the low step.
+        waitForTagText("usdt-gas-balance", "20 TRX")
+        waitForText("≈ 3 transfers left")
+        waitForText("≈ 6.5 TRX", substring = true)
+        // In the page's currency (USD here): 6.5 TRX at $0.29.
+        waitForText("USD per transfer", substring = true)
+        shot("usdt_gas")
+        tag("usdt-gas-topup").performClick()
+        waitForTag("usdt-topup-sheet")
     }
 
     @Test fun walletScreenShowsTransfersLeft() = walletScreenShowsTransfersLeft("≈ 3 transfers left")

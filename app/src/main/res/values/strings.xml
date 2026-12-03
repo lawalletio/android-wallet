@@ -411,6 +411,56 @@
     <string name="usdt_transfers_many">Plenty of transfers left</string>
     <string name="usdt_transfers_none">Top up %1$s to send</string>
     <string name="usdt_transfers_free">%1$d covered by staked energy</string>
+    <string name="usdt_gas_title">Network fees</string>
+    <string name="usdt_gas_perTransfer">Per transfer</string>
+    <string name="usdt_gas_perTransferLong">≈ %1$s per transfer</string>
+    <string name="usdt_gas_price">Gas price</string>
+    <string name="usdt_gas_paid">Fees paid</string>
+    <string name="usdt_gas_paidNone">None yet</string>
+    <plurals name="usdt_gas_paidCount">
+        <item quantity="one">%1$s · %2$d transfer</item>
+        <item quantity="other">%1$s · %2$d transfers</item>
+    </plurals>
+    <string name="usdt_tx_topUp">%1$s top-up</string>
+    <string name="onchain_market_title">Fee market</string>
+    <string name="onchain_market_low">Low fees</string>
+    <string name="onchain_market_mid">Moderate fees</string>
+    <string name="onchain_market_high">High fees</string>
+    <string name="onchain_market_ultra">Very high fees</string>
+    <string name="onchain_market_fastest">Next block</string>
+    <string name="onchain_market_halfHour">≈ 30 min</string>
+    <string name="onchain_market_hour">≈ 1 hour</string>
+    <string name="onchain_market_economy">Economy</string>
+    <string name="onchain_market_minimum">Minimum</string>
+    <string name="onchain_market_count">Waiting transactions</string>
+    <string name="onchain_market_mempool">Mempool</string>
+    <plurals name="onchain_market_mempoolValue">
+        <item quantity="one">%1$s MvB · ≈ %2$d block</item>
+        <item quantity="other">%1$s MvB · ≈ %2$d blocks</item>
+    </plurals>
+    <string name="onchain_market_tip">Block height</string>
+    <string name="onchain_market_body">Estimates from mempool.space. Fees rise when more is waiting than the next blocks can hold.</string>
+    <string name="lncurl_upkeep_title">LNCurl upkeep</string>
+    <string name="lncurl_upkeep_wallet">Wallet</string>
+    <string name="lncurl_upkeep_provider">Provider</string>
+    <string name="lncurl_upkeep_day">Per day</string>
+    <string name="lncurl_upkeep_balance">Balance</string>
+    <string name="lncurl_upkeep_body">%1$s charges %2$s sat an hour to keep this wallet. When it can\'t pay, the wallet and what\'s left in it are deleted.</string>
+    <plurals name="lncurl_runway_days">
+        <item quantity="one">≈ %1$d day left</item>
+        <item quantity="other">≈ %1$d days left</item>
+    </plurals>
+    <plurals name="lncurl_runway_hours">
+        <item quantity="one">≈ %1$d hour left</item>
+        <item quantity="other">≈ %1$d hours left</item>
+    </plurals>
+    <string name="lncurl_upkeep_rate">%1$s %2$s/h</string>
+    <string name="lncurl_upkeep_month">Per month</string>
+    <string name="onchain_market_perTx">%1$s/tx</string>
+    <string name="onchain_market_perTxLong">≈ %1$s per payment</string>
+    <string name="onchain_market_typical">Typical payment</string>
+    <string name="usdt_menu_receiveFrom">Receive from %1$s</string>
+    <string name="usdt_menu_withdrawTo">Withdraw to %1$s</string>
     <string name="usdt_topUp">Top up %1$s</string>
     <string name="usdt_topUp_title">Top up %1$s for fees</string>
     <string name="usdt_topUp_body">Send %1$s on %2$s to this same address. Each USDT transfer uses about %3$s %1$s.</string>

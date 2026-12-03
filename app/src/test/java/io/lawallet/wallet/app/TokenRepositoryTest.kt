@@ -67,6 +67,10 @@ class TokenRepositoryTest {
         assertEquals(listOf("new"), received.map { it.txid })
         assertEquals(listOf(BigInteger.valueOf(20_000_000)), toppedUp)
         assertEquals(4, repo.state(w.id).transfersLeft)
+        // The fake (like plain EVM RPC) doesn't list top-ups: the rise shows in the activity, and isn't "USDT received".
+        val topUp = repo.state(w.id).txs.single { it.topUp }
+        assertEquals("20000000", topUp.native)
+        assertTrue(topUp.inferred)
     }
 
     @Test fun aSendShowsPendingThenSettles() = runBlocking {

@@ -91,6 +91,7 @@ import io.lawallet.wallet.core.fx.Rates
 import io.lawallet.wallet.ui.LocalContainer
 import io.lawallet.wallet.ui.LocalNav
 import io.lawallet.wallet.ui.R0
+import io.lawallet.wallet.ui.awaitSettled
 import io.lawallet.wallet.ui.components.BtnVariant
 import io.lawallet.wallet.ui.components.CurrencyToggle
 import io.lawallet.wallet.ui.components.LwAlertDialog
@@ -104,6 +105,7 @@ import io.lawallet.wallet.ui.theme.GlassLevel
 import io.lawallet.wallet.ui.theme.Lw
 import io.lawallet.wallet.ui.theme.glass
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import com.composables.icons.lucide.R as L
 
@@ -180,6 +182,19 @@ internal fun OnchainPage(current: Boolean, anchors: HomePages) {
         snapshotFlow { reveal.progress >= 1f }.collect { revealSaved = it }
     }
     var deleting by remember { mutableStateOf<OnchainWallet?>(null) }
+    // Network status: the fee market on the primary's chain, read again every minute while this page is in front.
+    val markets by c.onchainWallets.markets.collectAsState()
+    val market = primary?.let { markets[it.chain] }
+    var marketSheet by remember { mutableStateOf(false) }
+    LaunchedEffect(current, primary?.chain) {
+        val chain = primary?.chain ?: return@LaunchedEffect
+        if (!current) return@LaunchedEffect
+        nav.awaitSettled()
+        while (true) {
+            try { c.onchainWallets.refreshMarket(chain) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) {}
+            delay(60_000)
+        }
+    }
 
     // Liftable like Lightning's, so a swipe from the raised Lightning activity lands on this one.
     val sheet = rememberActivitySheet(enabled = true)
@@ -193,7 +208,7 @@ internal fun OnchainPage(current: Boolean, anchors: HomePages) {
         ActivitySheetLayout(
             sheet,
             header = {
-                Spacer(Modifier.fillMaxWidth().height(HEADER_H).measureRoot { reveal.headerBottom = it.bottom })
+                StatusHeader(reveal, market?.let { m -> { FeeMarketBadge(m, code, rates, current && !open) { marketSheet = true } } })
             },
             floor = anchors.floorFor(ONCHAIN), onNeed = { anchors.need[ONCHAIN] = it },
             top = {
@@ -298,6 +313,7 @@ internal fun OnchainPage(current: Boolean, anchors: HomePages) {
         }
     }
     deleting?.let { w -> RemoveOnchainDialog(w, { deleting = null }) { deleting = null; c.onchain.remove(w.id) } }
+    if (marketSheet) market?.let { FeeMarketSheet(it, code, rates) { marketSheet = false } }
 }
 
 /**

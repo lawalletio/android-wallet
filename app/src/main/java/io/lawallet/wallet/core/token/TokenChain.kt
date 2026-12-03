@@ -16,15 +16,18 @@ interface TokenChain {
     suspend fun status(txid: String): Status
     /** USDT transfers in and out of [address]. [since]: the cursor a previous call returned (null: from now). */
     suspend fun history(address: String, since: Long?): History
+    /** Whether [history] also lists fee-coin top-ups ([TokenTx.native]); if not, they're inferred from balance rises. */
+    val indexesNative: Boolean get() = false
 }
 
 data class Balances(val usdt: Long, val native: BigInteger)
 
 /**
  * The cost of one typical transfer in native units, and how many transfers resources already paid for
- * (Tron staked energy) cover for free.
+ * (Tron staked energy) cover for free. [price]: the network's going rate, in native base units per unit of work
+ * (Tron: sun per energy; EVM: wei per gas), zero when unknown.
  */
-data class FeeModel(val perTransfer: BigInteger, val free: Int = 0) {
+data class FeeModel(val perTransfer: BigInteger, val free: Int = 0, val price: BigInteger = BigInteger.ZERO) {
     fun transfersLeft(native: BigInteger): Int {
         if (perTransfer.signum() <= 0) return MANY
         val paid = native.max(BigInteger.ZERO) / perTransfer
@@ -33,6 +36,26 @@ data class FeeModel(val perTransfer: BigInteger, val free: Int = 0) {
 
     companion object { const val MANY = 999 }
 }
+
+/** The fee meter's four steps, by transfers left: none, 1–4, 5–16, more. */
+enum class GasLevel(val bars: Int) {
+    EMPTY(0), LOW(1), MEDIUM(2), HIGH(3);
+
+    companion object {
+        fun of(left: Int): GasLevel = when {
+            left <= 0 -> EMPTY
+            left < 5 -> LOW
+            left <= 16 -> MEDIUM
+            else -> HIGH
+        }
+    }
+}
+
+/** What [txs] paid in fees, in native units, and how many transfers that was (only those whose fee we know). */
+fun feesPaid(txs: List<TokenTx>): Pair<BigInteger, Int> = txs
+    .filter { !it.incoming && it.state != TxState.PENDING }
+    .mapNotNull { it.fee?.toBigIntegerOrNull() }
+    .let { fees -> fees.fold(BigInteger.ZERO, BigInteger::add) to fees.size }
 
 /**
  * One transfer, priced. [fee]: the most it can cost in native units (what the balance must cover). [gas], [maxFee],
@@ -59,7 +82,10 @@ enum class TxState { PENDING, CONFIRMED, FAILED }
 /** [fee]: what was paid, in native units (a failed Tron transfer still burns it). */
 data class Status(val state: TxState, val fee: BigInteger? = null)
 
-/** A USDT transfer. [amount] is signed micro-USDT: positive in, negative out. [fee] in native units (as a string). */
+/**
+ * A USDT transfer. [amount] is signed micro-USDT: positive in, negative out. [fee] in native units (as a string).
+ * [native]: set instead for a fee-coin top-up (TRX/POL in, native units); [amount] is then 0.
+ */
 @Serializable
 data class TokenTx(
     val txid: String,
@@ -68,8 +94,14 @@ data class TokenTx(
     val time: Long,
     val state: TxState = TxState.CONFIRMED,
     val fee: String? = null,
+    val native: String? = null,
 ) {
-    val incoming get() = amount > 0
+    val topUp get() = native != null
+    val incoming get() = amount > 0 || topUp
+    /** A top-up seen only as a balance rise (no indexed history on the network): no txid to show or look up. */
+    val inferred get() = txid.startsWith(INFERRED)
+
+    companion object { const val INFERRED = "topup-" }
 }
 
 /** [next]: the cursor for the following call. */

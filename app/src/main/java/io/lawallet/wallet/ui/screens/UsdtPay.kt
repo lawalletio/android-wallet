@@ -412,12 +412,17 @@ fun UsdtSendReviewScreen() {
 
 /** The receipt's layout for a USDT transfer: status, amount, rows. */
 @Composable
-private fun UsdtReceipt(title: String, status: String, amount: Long, rows: List<Pair<String, @Composable () -> Unit>>, onDone: () -> Unit, note: String? = null) {
+private fun UsdtReceipt(title: String, status: String, amount: Long, rows: List<Pair<String, @Composable () -> Unit>>, onDone: () -> Unit, note: String? = null) =
+    UsdtReceipt(title, status, Usdt.format(amount), "USDT", rows, onDone, note)
+
+/** [UsdtReceipt] for any figure: a fee top-up shows TRX/POL. */
+@Composable
+private fun UsdtReceipt(title: String, status: String, figure: String, unit: String, rows: List<Pair<String, @Composable () -> Unit>>, onDone: () -> Unit, note: String? = null) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 24.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
         Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(28.dp)).padding(start = 20.dp, end = 20.dp, top = 32.dp, bottom = 24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
             StatusMark(status, 64.dp)
             Txt(title, size = 22.sp, weight = FontWeight.SemiBold)
-            AmountDisplay(Usdt.format(amount), "USDT", size = 44.sp, figureTag = "receipt-amount")
+            AmountDisplay(figure, unit, size = 44.sp, figureTag = "receipt-amount")
             note?.let { MutedText(it, align = TextAlign.Center, size = 13.sp) }
         }
         Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(20.dp), GlassLevel.Thin).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -467,19 +472,20 @@ fun UsdtTxScreen(walletId: String, txid: String) {
         if (tx == null) { Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { Spinner() }; return@Column }
         val statusText = stringResource(when (tx.state) { TxState.PENDING -> R.string.usdt_tx_pending; TxState.CONFIRMED -> R.string.usdt_tx_confirmed; TxState.FAILED -> R.string.usdt_tx_failed })
         val fee = tx.fee?.toBigIntegerOrNull()
+        val native = tx.native?.toBigIntegerOrNull()
         UsdtReceipt(
-            stringResource(if (tx.incoming) R.string.shared_tx_received else R.string.shared_tx_sent),
+            txTitle(tx, w.network),
             when (tx.state) { TxState.PENDING -> "pending"; TxState.FAILED -> "failed"; TxState.CONFIRMED -> "settled" },
-            kotlin.math.abs(tx.amount),
+            native?.let { w.network.formatNative(it) } ?: Usdt.format(kotlin.math.abs(tx.amount)), if (native != null) w.network.native else "USDT",
             buildList {
                 add(stringResource(R.string.onchain_tx_status) to { Value(statusText) })
-                add(stringResource(if (tx.incoming) R.string.onchain_tx_address else R.string.send_to) to { CopyValue(short(tx.counterpart), tx.counterpart, Modifier.testTag("usdt-tx-address")) })
+                if (tx.counterpart.isNotEmpty()) add(stringResource(if (tx.incoming) R.string.onchain_tx_address else R.string.send_to) to { CopyValue(short(tx.counterpart), tx.counterpart, Modifier.testTag("usdt-tx-address")) })
                 add(stringResource(R.string.onchain_tx_wallet) to { Value(w.name) })
                 add(stringResource(R.string.usdt_network) to { Value("${w.network.label} · ${w.network.standard}") })
                 if (!tx.incoming && fee != null) add(stringResource(R.string.send_networkFee) to { Value(nativeText(w, fee)) })
                 add(stringResource(R.string.send_summary_time) to { Value(DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(tx.time))) })
-                add(stringResource(R.string.onchain_tx_id) to { CopyValue(short(tx.txid), tx.txid) })
-                add(stringResource(R.string.usdt_tx_explorer) to {
+                if (!tx.inferred) add(stringResource(R.string.onchain_tx_id) to { CopyValue(short(tx.txid), tx.txid) })
+                if (!tx.inferred) add(stringResource(R.string.usdt_tx_explorer) to {
                     Txt(
                         w.network.txUrl(tx.txid).toUri().host.orEmpty() + " ↗",
                         Modifier.clickable { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(w.network.txUrl(tx.txid)))) } }.testTag("usdt-explorer"),
