@@ -938,4 +938,5 @@
     <string name="onchain_sp_server_body">Silent payment wallets give this server their scan key to find the payments they receive. It can see those payments, never spend them. Frigate servers work; your own gives you the most privacy.</string>
     <string name="onchain_sp_scanning">Scanning · %1$d%%</string>
     <string name="onchain_receive_spHint">Share this address as often as you like: every payment to it arrives at a new address only you can find.</string>
+    <string name="currencies_usdRequired">Required by your USDT wallets</string>
 </resources>

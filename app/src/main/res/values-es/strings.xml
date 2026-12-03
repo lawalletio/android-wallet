@@ -944,4 +944,5 @@
     <string name="onchain_sp_server_body">Las billeteras de pagos silenciosos le dan a este servidor su clave de escaneo para encontrar los pagos que reciben. Puede ver esos pagos, nunca gastarlos. Sirve cualquier servidor Frigate; uno propio te da más privacidad.</string>
     <string name="onchain_sp_scanning">Escaneando · %1$d%%</string>
     <string name="onchain_receive_spHint">Compartí esta dirección las veces que quieras: cada pago llega a una dirección nueva que solo vos podés encontrar.</string>
+    <string name="currencies_usdRequired">Requerido por tus billeteras USDT</string>
 </resources>

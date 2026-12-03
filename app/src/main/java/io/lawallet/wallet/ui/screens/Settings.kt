@@ -150,6 +150,7 @@ fun SettingsScreen() {
 fun CurrenciesScreen() {
     val c = LocalContainer.current
     val state by c.prefs.currencies.collectAsState()
+    val usdLocked = c.tokens.wallets.collectAsState().value.isNotEmpty() // the USDT wallets need it
     var query by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
     fun update(active: List<String>) {
@@ -167,7 +168,11 @@ fun CurrenciesScreen() {
                 SettingsRow(
                     code, null,
                     Modifier.then(if (dragging == code) Modifier.offset { IntOffset(0, dragY.roundToInt()) }.background(Color.White.copy(alpha = 0.10f)) else Modifier).testTag("active-$code"),
-                    subtitle = if (code == "SAT") stringResource(R.string.settings_currenciesScreen_alwaysActive) else Currencies.displayName(code),
+                    subtitle = when {
+                        code == "SAT" -> stringResource(R.string.settings_currenciesScreen_alwaysActive)
+                        code == "USD" && usdLocked -> stringResource(R.string.currencies_usdRequired)
+                        else -> Currencies.displayName(code)
+                    },
                     leading = {
                         if (code == "SAT") LwIcon(L.drawable.lucide_ic_lock, size = 18.dp, tint = Lw.MutedFg)
                         else Box(Modifier.size(28.dp).pointerInput(state.active) {
@@ -184,7 +189,8 @@ fun CurrenciesScreen() {
                         }, contentAlignment = Alignment.Center) { LwIcon(L.drawable.lucide_ic_grip_vertical, size = 18.dp, tint = Lw.MutedFg) }
                     },
                 ) {
-                    if (code != "SAT") Box(Modifier.size(28.dp).clip(CircleShape).background(Lw.Red.copy(alpha = 0.15f)).clickable { update(state.active - code) }.testTag("remove-$code"), contentAlignment = Alignment.Center) {
+                    if (code == "USD" && usdLocked) LwIcon(L.drawable.lucide_ic_lock, size = 18.dp, tint = Lw.MutedFg, modifier = Modifier.testTag("locked-USD"))
+                    else if (code != "SAT") Box(Modifier.size(28.dp).clip(CircleShape).background(Lw.Red.copy(alpha = 0.15f)).clickable { update(state.active - code) }.testTag("remove-$code"), contentAlignment = Alignment.Center) {
                         LwIcon(L.drawable.lucide_ic_minus, size = 16.dp, tint = Lw.Red)
                     }
                 }

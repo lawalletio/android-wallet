@@ -12,7 +12,15 @@ import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 
-@Serializable data class CurrencyState(val active: List<String> = Currencies.DEFAULT_ACTIVE, val selected: String = Currencies.DEFAULT_SELECTED, val localEdit: Boolean = false)
+/** [autoUsd]: USD was added because a USDT wallet needed it, so it leaves with the last one. */
+@Serializable data class CurrencyState(val active: List<String> = Currencies.DEFAULT_ACTIVE, val selected: String = Currencies.DEFAULT_SELECTED, val localEdit: Boolean = false, val autoUsd: Boolean = false) {
+    /** USD is mandatory while there's a USDT wallet ([required]): added right after SAT, and removed with the last wallet only if we added it. */
+    fun requireUsd(required: Boolean): CurrencyState = when {
+        required && "USD" !in active -> copy(active = active.take(1) + "USD" + active.drop(1), autoUsd = true)
+        !required && autoUsd -> copy(active = active - "USD", selected = selected.takeIf { it != "USD" } ?: "SAT", autoUsd = false)
+        else -> this
+    }
+}
 /** What we knew about a Lightning Address send at pay time (payment-destinations.ts) — NWC only returns the invoice description. */
 @Serializable data class PaymentDestination(val address: String, val name: String? = null, val comment: String? = null, val savedAt: Long = 0)
 /** Settings → Locking. [onStartup]: cold start only; [onAccess]: every time the app comes to the front. [paymentsMinSats]: payments from this amount up ask for the device lock (0 = all). */
