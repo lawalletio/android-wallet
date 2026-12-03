@@ -11,6 +11,8 @@ interface TokenChain {
     suspend fun feeModel(address: String): FeeModel
     /** The fee of this exact transfer. [native] is the sender's fee balance, so [Quote.enough] can be told. */
     suspend fun quote(from: String, to: String, amount: Long): Quote
+    /** Withdrawing the fee coin itself: [amount] in native units, or null for all of it less the fee. Sent by [send]. */
+    suspend fun quoteNative(from: String, to: String, amount: BigInteger?): Quote
     /** Builds and signs [quote] here (never trusting the node with the recipient or amount); returns the txid. */
     suspend fun send(priv: ByteArray, quote: Quote): String
     suspend fun status(txid: String): Status
@@ -59,7 +61,8 @@ fun feesPaid(txs: List<TokenTx>): Pair<BigInteger, Int> = txs
 
 /**
  * One transfer, priced. [fee]: the most it can cost in native units (what the balance must cover). [gas], [maxFee],
- * [tip]: EVM gas terms; [limit]: Tron's fee_limit (the most energy it may burn).
+ * [tip]: EVM gas terms; [limit]: Tron's fee_limit (the most energy it may burn). [value]: set for a fee-coin withdrawal
+ * (native units, [amount] then 0).
  */
 data class Quote(
     val from: String,
@@ -71,10 +74,12 @@ data class Quote(
     val maxFee: BigInteger = BigInteger.ZERO,
     val tip: BigInteger = BigInteger.ZERO,
     val limit: Long = 0,
+    val value: BigInteger? = null,
 ) {
-    val enough get() = native >= fee
+    private val needs get() = fee + (value ?: BigInteger.ZERO)
+    val enough get() = native >= needs
     /** What the fee balance must still get for this transfer to go. */
-    val missing: BigInteger get() = (fee - native).max(BigInteger.ZERO)
+    val missing: BigInteger get() = (needs - native).max(BigInteger.ZERO)
 }
 
 enum class TxState { PENDING, CONFIRMED, FAILED }

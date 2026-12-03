@@ -41,14 +41,20 @@ internal class Pb {
 
 /** A TRC-20 transfer as Tron's `Transaction.raw` (one TriggerSmartContract), built here so the node can't alter it. */
 internal object TronTx {
+    private const val TRANSFER_CONTRACT = 1L
     private const val TRIGGER_SMART_CONTRACT = 31L
-    private const val TYPE_URL = "type.googleapis.com/protocol.TriggerSmartContract"
 
     /** [blockNum]/[blockId]: a recent block the transaction refers to (TaPoS); it expires [expiration] ms since epoch. */
-    fun raw(owner: ByteArray, contract: ByteArray, data: ByteArray, blockNum: Long, blockId: ByteArray, expiration: Long, timestamp: Long, feeLimit: Long): ByteArray {
-        val trigger = Pb().bytes(1, owner).bytes(2, contract).bytes(4, data)
-        val any = Pb().bytes(1, TYPE_URL.toByteArray()).msg(2, trigger)
-        val c = Pb().int(1, TRIGGER_SMART_CONTRACT).msg(2, any)
+    fun raw(owner: ByteArray, contract: ByteArray, data: ByteArray, blockNum: Long, blockId: ByteArray, expiration: Long, timestamp: Long, feeLimit: Long): ByteArray =
+        raw(TRIGGER_SMART_CONTRACT, "TriggerSmartContract", Pb().bytes(1, owner).bytes(2, contract).bytes(4, data), blockNum, blockId, expiration, timestamp, feeLimit)
+
+    /** A plain TRX transfer (TransferContract) of [sun] from [owner] to [to]. */
+    fun rawTransfer(owner: ByteArray, to: ByteArray, sun: Long, blockNum: Long, blockId: ByteArray, expiration: Long, timestamp: Long): ByteArray =
+        raw(TRANSFER_CONTRACT, "TransferContract", Pb().bytes(1, owner).bytes(2, to).int(3, sun), blockNum, blockId, expiration, timestamp, 0)
+
+    private fun raw(type: Long, name: String, payload: Pb, blockNum: Long, blockId: ByteArray, expiration: Long, timestamp: Long, feeLimit: Long): ByteArray {
+        val any = Pb().bytes(1, "type.googleapis.com/protocol.$name".toByteArray()).msg(2, payload)
+        val c = Pb().int(1, type).msg(2, any)
         val num = BigInteger.valueOf(blockNum).toByteArray().let { ByteArray(8 - minOf(8, it.size)) + it.takeLast(8) }
         return Pb()
             .bytes(1, num.copyOfRange(6, 8))
@@ -135,15 +141,34 @@ class TronChain(override val network: TokenNetwork, rpc: String, private val api
         return Quote(from, to, amount, fee, bal.native, limit = limit)
     }
 
+    override suspend fun quoteNative(from: String, to: String, amount: BigInteger?): Quote {
+        TronAddress.decode(to) ?: throw TokenException(TokenException.Reason.BAD_ADDRESS)
+        if (to == from) throw TokenException(TokenException.Reason.SELF)
+        val native = balances(from).native
+        val p = chainParams()
+        val (_, bandwidth) = resources(from)
+        // A new account costs its activation instead of bandwidth; otherwise bandwidth burns only once today's is gone.
+        val fresh = post("/wallet/getaccount", buildJsonObject { put("address", to); put("visible", true) })["address"] == null
+        val fee = when {
+            fresh -> (p["getCreateNewAccountFeeInSystemContract"] ?: 1_000_000) + (p["getCreateAccountFee"] ?: 100_000)
+            bandwidth >= TRX_TX_BYTES -> 0
+            else -> TRX_TX_BYTES * (p["getTransactionFee"] ?: 1000)
+        }.let(BigInteger::valueOf)
+        return Quote(from, to, 0, fee, native, value = amount ?: (native - fee).max(BigInteger.ZERO))
+    }
+
     override suspend fun send(priv: ByteArray, quote: Quote): String {
         val block = http.json("$base/wallet/getnowblock", "{}", headers).jsonObject
         val header = block["block_header"]!!.jsonObject["raw_data"]!!.jsonObject
         val now = System.currentTimeMillis()
-        val raw = TronTx.raw(
+        val blockNum = header["number"]!!.jsonPrimitive.longOrNull ?: 0L
+        val blockId = block["blockID"]!!.jsonPrimitive.content.hexToBytes()
+        val expiration = (header["timestamp"]?.jsonPrimitive?.longOrNull ?: now) + EXPIRY_MS
+        val raw = if (quote.value != null) TronTx.rawTransfer(TronAddress.decode(quote.from)!!, TronAddress.decode(quote.to)!!, quote.value.toLong(), blockNum, blockId, expiration, now)
+        else TronTx.raw(
             owner = TronAddress.decode(quote.from)!!, contract = TronAddress.decode(network.contract)!!,
             data = transferData(TronAddress.decode(quote.to)!!.copyOfRange(1, 21), quote.amount),
-            blockNum = header["number"]!!.jsonPrimitive.longOrNull ?: 0L, blockId = block["blockID"]!!.jsonPrimitive.content.hexToBytes(),
-            expiration = (header["timestamp"]?.jsonPrimitive?.longOrNull ?: now) + EXPIRY_MS, timestamp = now, feeLimit = quote.limit,
+            blockNum = blockNum, blockId = blockId, expiration = expiration, timestamp = now, feeLimit = quote.limit,
         )
         val res = post("/wallet/broadcasthex", buildJsonObject { put("transaction", TronTx.signed(raw, priv).toHex()) })
         if (res["result"]?.jsonPrimitive?.contentOrNull != "true") {
@@ -210,6 +235,8 @@ class TronChain(override val network: TokenNetwork, rpc: String, private val api
         const val NEW_HOLDER_ENERGY = 131_000L
         /** A signed TRC-20 transfer is ~345 bytes of bandwidth. */
         const val TX_BYTES = 350L
+        /** A signed TRX transfer is ~270 bytes. */
+        const val TRX_TX_BYTES = 270L
         const val MAX_FEE_LIMIT = 150_000_000L
         const val EXPIRY_MS = 60_000L
         const val PAGE = 50

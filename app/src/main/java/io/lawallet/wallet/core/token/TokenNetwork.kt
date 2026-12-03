@@ -61,6 +61,11 @@ fun TokenNetwork.formatNative(units: BigInteger, max: Int = 4): String =
         if (it.signum() == 0) "0" else it.toPlainString()
     }
 
+/** "1.5" → native base units (sun, wei), or null (negative, too many decimals, not a number). */
+fun TokenNetwork.parseNative(s: String): BigInteger? = runCatching {
+    BigDecimal(s.trim().replace(',', '.')).takeIf { it.signum() >= 0 }?.movePointRight(nativeDecimals)?.toBigIntegerExact()
+}.getOrNull()
+
 /** The going rate in the unit people quote it in: "210 sun/energy" on Tron, "62.4 gwei" on EVM chains. */
 fun TokenNetwork.formatGasPrice(price: BigInteger): String = when (family) {
     Family.TRON -> "$price sun/energy"

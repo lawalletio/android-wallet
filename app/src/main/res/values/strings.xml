@@ -939,4 +939,10 @@
     <string name="onchain_sp_scanning">Scanning · %1$d%%</string>
     <string name="onchain_receive_spHint">Share this address as often as you like: every payment to it arrives at a new address only you can find.</string>
     <string name="currencies_usdRequired">Required by your USDT wallets</string>
+    <string name="usdt_withdraw">Withdraw %1$s</string>
+    <string name="usdt_withdraw_to">%1$s address on %2$s</string>
+    <string name="usdt_withdraw_left">%1$s left</string>
+    <string name="usdt_withdraw_tooMuch">Not enough %1$s for this amount and its fee</string>
+    <string name="usdt_withdraw_note">Without %1$s this wallet can\'t send its USDT until you top up again.</string>
+    <string name="usdt_withdraw_sent">%1$s sent</string>
 </resources>

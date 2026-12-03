@@ -28,6 +28,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import io.lawallet.wallet.core.token.parseNative
 import java.math.BigInteger
 
 class TokenCryptoTest {
@@ -122,6 +123,25 @@ class TokenCryptoTest {
         val signed = TronTx.signed(raw, "da146374a75310b9666e834ee4ad0866d6f4035967bfc76217c5a495fff9f0d0".hexToBytes())
         assertTrue(signed.toHex().contains(raw.toHex()))
         assertTrue(signed[signed.size - 1].toInt() in 27..28)
+    }
+
+    @Test fun tronTrxTransferLayout() {
+        val owner = TronAddress.decode("TPL66VK2gCXNCD7EJg9pgJRfqcRazjhUZY")!!
+        val to = TronAddress.decode(TokenNetwork.TRON.contract)!!
+        val raw = TronTx.rawTransfer(owner, to, 1_500_000, blockNum = 1, blockId = ByteArray(32), expiration = 2, timestamp = 1)
+        // contract { type: TransferContract (1), parameter: Any { type_url, TransferContract { owner, to, amount } } }
+        val hex = raw.toHex()
+        assertTrue(hex.contains("type.googleapis.com/protocol.TransferContract".toByteArray().toHex()))
+        assertTrue(hex.contains("0a15" + owner.toHex() + "1215" + to.toHex() + "18e0c65b"))
+        assertTrue(!hex.contains("9001")) // no fee_limit (field 18)
+    }
+
+    @Test fun nativeQuoteNeedsTheValueAndTheFee() {
+        val q = io.lawallet.wallet.core.token.Quote("a", "b", 0, BigInteger.TEN, BigInteger.valueOf(100), value = BigInteger.valueOf(90))
+        assertTrue(q.enough)
+        assertEquals(BigInteger.ONE, q.copy(value = BigInteger.valueOf(91)).missing)
+        assertEquals(BigInteger.valueOf(1_500_000_000_000_000_000), TokenNetwork.POLYGON.parseNative("1.5"))
+        assertEquals(null, TokenNetwork.TRON.parseNative("0.0000001"))
     }
 
     @Test fun transfersLeft() {

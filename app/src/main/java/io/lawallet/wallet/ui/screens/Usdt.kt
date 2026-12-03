@@ -10,6 +10,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextAlign
+import io.lawallet.wallet.ui.components.GlassIconButton
 import io.lawallet.wallet.ui.components.KeyValueRow
 import io.lawallet.wallet.core.token.GasLevel
 import io.lawallet.wallet.core.fx.Rates
@@ -185,7 +186,7 @@ internal fun FuelLine(w: TokenWallet, s: TokenState?, modifier: Modifier = Modif
  * and Top up. Tron staking that covers transfers is said too.
  */
 @Composable
-internal fun FeeTankCard(w: TokenWallet, s: TokenState?, onTopUp: () -> Unit) {
+internal fun FeeTankCard(w: TokenWallet, s: TokenState?, onWithdraw: (() -> Unit)? = null, onTopUp: () -> Unit) {
     val n = w.network
     val left = s?.transfersLeft
     val tint = fuelColor(left)
@@ -213,8 +214,12 @@ internal fun FeeTankCard(w: TokenWallet, s: TokenState?, onTopUp: () -> Unit) {
         transfersText(n, left)?.let { Txt(it, Modifier.testTag("usdt-transfers-left"), size = 14.sp, weight = FontWeight.SemiBold, color = tint) }
         s?.fees?.free?.takeIf { it > 0 }?.let { MutedText(stringResource(R.string.usdt_transfers_free, it), size = 12.sp) }
         MutedText(stringResource(R.string.usdt_fees_body, n.native, n.label), size = 12.sp)
-        LwButton(stringResource(R.string.usdt_topUp, n.native), onTopUp, Modifier.fillMaxWidth().testTag("usdt-topup"),
-            if (left == 0) BtnVariant.Theme else BtnVariant.Secondary, height = 42.dp, icon = L.drawable.lucide_ic_plus)
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (onWithdraw != null && (s?.native?.signum() ?: 0) > 0) LwButton(stringResource(R.string.withdraw_cta), onWithdraw, Modifier.weight(1f).testTag("usdt-withdraw"),
+                BtnVariant.Secondary, height = 42.dp, icon = L.drawable.lucide_ic_arrow_up_right)
+            LwButton(stringResource(R.string.usdt_topUp, n.native), onTopUp, Modifier.weight(1f).testTag("usdt-topup"),
+                if (left == 0) BtnVariant.Theme else BtnVariant.Secondary, height = 42.dp, icon = L.drawable.lucide_ic_plus)
+        }
     }
 }
 
@@ -532,7 +537,9 @@ fun UsdtWalletScreen(id: String) {
     val s = states[id]
     val n = w.network
     Column(Modifier.fillMaxSize()) {
-        SettingsHeader(w.name, { nav.popBackStack() })
+        SettingsHeader(w.name, { nav.popBackStack() }, titleAction = {
+            GlassIconButton(L.drawable.lucide_ic_pencil, { renaming = true }, Modifier.testTag("usdt-rename"), size = 36.dp, contentDescription = stringResource(R.string.rw_rename))
+        })
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
             Column(
                 Modifier.fillMaxWidth().glass(RoundedCornerShape(28.dp), tint = Lw.Tether.copy(alpha = 0.06f)).padding(vertical = 22.dp, horizontal = 20.dp),
@@ -564,14 +571,7 @@ fun UsdtWalletScreen(id: String) {
                 Spacer(Modifier.width(8.dp))
                 LwIcon(L.drawable.lucide_ic_chevron_right, size = 18.dp, tint = Lw.MutedFg)
             }
-            FeeTankCard(w, s) { topUp = true }
-            val txs = s?.txs.orEmpty()
-            if (txs.isNotEmpty()) SettingsGroup(stringResource(R.string.usdt_tx_title)) {
-                txs.take(20).forEachIndexed { i, tx ->
-                    if (i > 0) GroupDivider(inset = 14.dp)
-                    TokenTxRow(tx, n) { nav.navigate(R0.usdtTx(id, tx.txid)) }
-                }
-            }
+            FeeTankCard(w, s, onWithdraw = { nav.navigate(R0.usdtWithdraw(id)) }) { topUp = true }
             SettingsGroup(stringResource(R.string.onchain_details)) {
                 SettingsRow(stringResource(R.string.usdt_network), null, icon = L.drawable.lucide_ic_layers, value = "${n.label} · ${n.standard}")
                 GroupDivider()
@@ -596,10 +596,7 @@ fun UsdtWalletScreen(id: String) {
                 SettingsRow(stringResource(R.string.usdt_settings_node), { nav.navigate(R0.USDT_SETTINGS) }, Modifier.testTag("usdt-detail-node"), icon = L.drawable.lucide_ic_server,
                     value = stringResource(when { s?.syncing == true -> R.string.onchain_server_syncing; s?.error != null -> R.string.usdt_settings_unreachable; else -> R.string.onchain_server_online }))
             }
-            SettingsGroup {
-                if (!w.isPrimary) { SettingsRow(stringResource(R.string.remoteWallets_list_setPrimary), { c.tokens.setPrimary(id) }, icon = L.drawable.lucide_ic_check); GroupDivider() }
-                SettingsRow(stringResource(R.string.rw_rename), { renaming = true }, icon = L.drawable.lucide_ic_pencil)
-            }
+            if (!w.isPrimary) SettingsGroup { SettingsRow(stringResource(R.string.remoteWallets_list_setPrimary), { c.tokens.setPrimary(id) }, icon = L.drawable.lucide_ic_check) }
             SettingsGroup { SettingsRow(stringResource(R.string.onchain_remove), { removing = true }, Modifier.testTag("usdt-remove"), labelColor = Lw.Red, icon = L.drawable.lucide_ic_trash_2) }
         }
     }

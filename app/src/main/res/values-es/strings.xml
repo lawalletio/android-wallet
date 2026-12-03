@@ -945,4 +945,10 @@
     <string name="onchain_sp_scanning">Escaneando · %1$d%%</string>
     <string name="onchain_receive_spHint">Compartí esta dirección las veces que quieras: cada pago llega a una dirección nueva que solo vos podés encontrar.</string>
     <string name="currencies_usdRequired">Requerido por tus billeteras USDT</string>
+    <string name="usdt_withdraw">Retirar %1$s</string>
+    <string name="usdt_withdraw_to">Dirección %1$s en %2$s</string>
+    <string name="usdt_withdraw_left">%1$s restante</string>
+    <string name="usdt_withdraw_tooMuch">No hay suficiente %1$s para este monto y su comisión</string>
+    <string name="usdt_withdraw_note">Sin %1$s esta billetera no podrá enviar sus USDT hasta que recargues.</string>
+    <string name="usdt_withdraw_sent">%1$s enviado</string>
 </resources>

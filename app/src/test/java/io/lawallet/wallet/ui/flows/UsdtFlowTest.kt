@@ -1,6 +1,7 @@
 package io.lawallet.wallet.ui.flows
 
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.performTouchInput
@@ -193,5 +194,25 @@ class UsdtFlowTest : FlowTest() {
         tron.native = BigInteger.valueOf(10_000_000)
         runBlocking { c.tokenWallets.refresh(w.id) }
         waitUntil { rule.onAllNodes(androidx.compose.ui.test.hasTestTag("usdt-send-nofee"), useUnmergedTree = true).fetchSemanticsNodes().isEmpty() }
+    }
+
+    @Test fun withdrawsTheFeeCoinWithMax() {
+        tron.native = BigInteger.valueOf(20_000_000)
+        val w = wallet()
+        runBlocking { c.tokenWallets.refresh(w.id) }
+        launch()
+        waitForTag("home-settings")
+        Intents.routes.trySend(R0.usdtWallet(w.id))
+        waitForTag("usdt-rename")
+        waitForTag("usdt-withdraw")
+        tag("usdt-withdraw").performScrollTo().performClick()
+        waitForTag("usdt-withdraw-to")
+        tag("usdt-withdraw-to").performTextInput(TokenNetwork.TRON.contract)
+        tag("usdt-withdraw-max").performClick()
+        // Max is everything less the fee.
+        waitForTagText("usdt-withdraw-amount", "19.999")
+        shot("usdt_withdraw")
+        runBlocking { c.tokenWallets.send(w.id, c.tokenWallets.quoteNative(w.id, TokenNetwork.TRON.contract, null)) }
+        assertEquals(BigInteger.ZERO, tron.native)
     }
 }

@@ -31,17 +31,20 @@ class FakeTokenChain(override val network: TokenNetwork) : TokenChain {
         if (amount > usdt) throw TokenException(TokenException.Reason.NO_USDT)
         return Quote(from, to, amount, perTransfer, native)
     }
+    override suspend fun quoteNative(from: String, to: String, amount: java.math.BigInteger?) =
+        Quote(from, to, 0, NATIVE_FEE, native, value = amount ?: (native - NATIVE_FEE).max(java.math.BigInteger.ZERO))
     override suspend fun send(priv: ByteArray, quote: Quote): String {
         if (!quote.enough) throw TokenException(TokenException.Reason.NO_FEE)
         sent += quote
         usdt -= quote.amount
-        native -= quote.fee
+        native -= quote.fee + (quote.value ?: java.math.BigInteger.ZERO)
         return "fake-tx-${sent.size}"
     }
     override suspend fun status(txid: String) = Status(TxState.CONFIRMED, perTransfer)
     override suspend fun history(address: String, since: Long?) = History(txs.toList(), null)
 
     companion object {
+        val NATIVE_FEE: java.math.BigInteger = java.math.BigInteger.valueOf(1_000)
         /** One per network, fresh for each container [TestContainer.create] builds. */
         val chains = ConcurrentHashMap<TokenNetwork, FakeTokenChain>()
         fun of(n: TokenNetwork) = chains.getOrPut(n) { FakeTokenChain(n) }
