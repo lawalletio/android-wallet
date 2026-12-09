@@ -33,6 +33,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -360,6 +362,8 @@ private fun ProviderSheet(
     onPick: (String) -> Unit,
 ) {
     val c = LocalContainer.current
+    // Yadio's ARS rate: each exchange's markup over it.
+    val yadio = c.rates.rates.collectAsState().value?.get("ARS")
     val quotes by produceState<List<SwapQuote>?>(null, amountArs) {
         while (true) {
             value = runCatching { c.swaps.quote(amountArs) }.getOrElse { if (value == null) emptyList() else value }
@@ -386,7 +390,7 @@ private fun ProviderSheet(
                 else -> {
                     val reasons = list.map { unusable(it, amountArs, account, onchain) }
                     val best = list.filterIndexed { i, _ -> reasons[i] == null }.minByOrNull { it.sats!! }?.provider
-                    list.forEachIndexed { i, q -> ProviderRow(q, reasons[i], q.provider == best && list.size > 1, i, creating, onchain) { onPick(q.provider) } }
+                    list.forEachIndexed { i, q -> ProviderRow(q, reasons[i], q.provider == best && list.size > 1, i, creating, onchain, BankDestination.markupPct(q.arsPerBtc, yadio)) { onPick(q.provider) } }
                 }
             } }
             if (onchain && payjoin != null) Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(20.dp))) {
@@ -399,7 +403,7 @@ private fun ProviderSheet(
 }
 
 @Composable
-private fun ProviderRow(q: SwapQuote, reason: String?, best: Boolean, index: Int, creating: String?, onchain: Boolean, onClick: () -> Unit) {
+private fun ProviderRow(q: SwapQuote, reason: String?, best: Boolean, index: Int, creating: String?, onchain: Boolean, markup: Double?, onClick: () -> Unit) {
     // Rows land one after another, rising into place.
     val enter = remember { Animatable(0f) }
     LaunchedEffect(Unit) { delay(index * 70L); enter.animateTo(1f, tween(280, easing = FastOutSlowInEasing)) }
@@ -411,7 +415,10 @@ private fun ProviderRow(q: SwapQuote, reason: String?, best: Boolean, index: Int
             .clickable(enabled = usable && creating == null, onClick = onClick).padding(16.dp).testTag("provider-${q.provider}"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        ProviderLogo(q.provider, 44.dp)
+        Box {
+            ProviderLogo(q.provider, 44.dp)
+            if (markup != null) MarkupBadge(markup, Modifier.align(Alignment.BottomEnd).offset(8.dp, 6.dp), "markup-${q.provider}")
+        }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -431,6 +438,21 @@ private fun ProviderRow(q: SwapQuote, reason: String?, best: Boolean, index: Int
             Txt(Currencies.formatSats(q.sats), size = 17.sp, weight = FontWeight.SemiBold)
             Txt("sats", size = 12.sp, color = Lw.MutedFg)
         }
+    }
+}
+
+/**
+ * An exchange's markup over Yadio's rate, in a small circle on its logo (a pill once the number is wider): orange when
+ * it costs more, green when it's at or under Yadio's.
+ */
+@Composable
+private fun MarkupBadge(pct: Double, modifier: Modifier, tag: String) {
+    val tone = if (Math.round(pct * 10) > 0) Lw.Orange else Lw.Green
+    Box(
+        modifier.defaultMinSize(24.dp, 24.dp).border(2.dp, Lw.Background, CircleShape).padding(2.dp).clip(CircleShape).background(tone).padding(horizontal = 3.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Txt(BankDestination.formatPct(pct), Modifier.testTag(tag), size = 9.sp, weight = FontWeight.Bold, color = Lw.Background, maxLines = 1)
     }
 }
 

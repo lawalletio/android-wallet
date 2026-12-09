@@ -57,5 +57,19 @@ object BankDestination {
     /** ARS per BTC the order actually paid: amountArs over the invoice's sats. */
     fun arsPerBtc(swap: Swap): Double? = swap.amountSats.takeIf { it > 0 }?.let { swap.amountArs * 100_000_000.0 / it }
 
+    /**
+     * How much more an exchange's rate costs than the reference (Yadio's), in percent: positive pays more sats for the
+     * same pesos, negative fewer. Null without both rates.
+     */
+    fun markupPct(arsPerBtc: Double?, referenceArsPerBtc: Double?): Double? =
+        if (arsPerBtc == null || referenceArsPerBtc == null || arsPerBtc <= 0 || referenceArsPerBtc <= 0) null
+        else (referenceArsPerBtc / arsPerBtc - 1) * 100
+
+    /** "1%", "-1%", "1.5%": one decimal, dropped when it's zero. */
+    fun formatPct(pct: Double): String {
+        val r = Math.round(pct * 10) / 10.0
+        return (if (r == Math.rint(r)) "%.0f" else "%.1f").format(if (r == 0.0) 0.0 else r) + "%"
+    }
+
     fun epochMs(iso: String?): Long? = iso?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() }
 }

@@ -12,6 +12,7 @@ import io.lawallet.wallet.ui.screens.HomePager
 import io.lawallet.wallet.ui.screens.PayNetwork
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import kotlinx.coroutines.cancel
 import org.junit.Test
 
 /** Pesos to an Argentine alias from the Bitcoin page: Bull Bitcoin's onchain order, payjoin on by default. */
@@ -20,6 +21,10 @@ class OnchainCashOutFlowTest : FlowTest() {
     private val account = BankAccount("0000000000000000000042", alias = "test.alias.ok", bank = "Test Bank", owners = listOf(BankOwner("F", "00-00000000-0", "Ana Test")))
 
     @Test fun sendPesosToAnAliasFromTheBitcoinWallet() {
+        // Yadio at 1% more pesos per BTC than the exchanges quote: a 1% markup. Rates load with the container.
+        c.prefs.ratesJson = """{"ARS":101000000.0}"""
+        c.scope.cancel()
+        c = io.lawallet.wallet.testing.TestContainer.create(context, instance)
         val abandon = ("abandon ".repeat(11) + "about").split(" ")
         c.onchain.add(OnchainWallet(name = "Savings", script = ScriptType.P2WPKH, descriptors = Descriptors.fromPhrase(abandon, null, ScriptType.P2WPKH, Chain.MAINNET)))
         instance.bankAccounts = mapOf("test.alias.ok" to account)
@@ -41,6 +46,7 @@ class OnchainCashOutFlowTest : FlowTest() {
         waitForTag("cashout-payjoin")
         waitForTag("provider-bullbitcoin")
         tag("provider-wapu").assertDoesNotExist() // no onchain pay-in: not offered at all
+        waitForTagText("markup-bullbitcoin", "1%")
         shot("cashout_onchain_provider")
 
         tag("provider-bullbitcoin").performClick()

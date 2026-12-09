@@ -46,6 +46,20 @@ class BankDestinationTest {
         assertEquals(Phase.Completed, BankDestination.phase(s.copy(status = "COMPLETED"), now, sent = true))
     }
 
+    @Test fun markupIsHowMuchMoreThanYadio() {
+        assertEquals(1.0, BankDestination.markupPct(100_000_000.0, 101_000_000.0)!!, 1e-9) // fewer pesos per BTC: you pay more
+        assertEquals(-1.0, BankDestination.markupPct(100_000_000.0, 99_000_000.0)!!, 1e-9)
+        assertNull(BankDestination.markupPct(null, 100.0))
+        assertNull(BankDestination.markupPct(100.0, null))
+        assertNull(BankDestination.markupPct(0.0, 100.0))
+        java.util.Locale.setDefault(java.util.Locale.US)
+        assertEquals("1%", BankDestination.formatPct(1.0))
+        assertEquals("-1%", BankDestination.formatPct(-0.96))
+        assertEquals("2%", BankDestination.formatPct(2.04))
+        assertEquals("1.5%", BankDestination.formatPct(1.46))
+        assertEquals("0%", BankDestination.formatPct(-0.02)) // never "-0%"
+    }
+
     @Test fun rateIsWhatTheInvoiceBought() {
         assertEquals(100_000_000.0, BankDestination.arsPerBtc(Swap("s", "wapu", amountArs = 50_000.0, amountSats = 50_000))!!, 0.001)
         assertNull(BankDestination.arsPerBtc(Swap("s", "wapu", amountSats = 0)))
