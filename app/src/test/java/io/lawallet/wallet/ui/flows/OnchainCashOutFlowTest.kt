@@ -23,6 +23,7 @@ class OnchainCashOutFlowTest : FlowTest() {
         val abandon = ("abandon ".repeat(11) + "about").split(" ")
         c.onchain.add(OnchainWallet(name = "Savings", script = ScriptType.P2WPKH, descriptors = Descriptors.fromPhrase(abandon, null, ScriptType.P2WPKH, Chain.MAINNET)))
         instance.bankAccounts = mapOf("test.alias.ok" to account)
+        instance.quoteProviders = listOf("bullbitcoin", "wapu")
         HomePager.show(PayNetwork.ONCHAIN.page)
         launch()
         waitUntil { c.session.settings.value?.onchainSwapsEnabled == true }
@@ -38,6 +39,8 @@ class OnchainCashOutFlowTest : FlowTest() {
         listOf("5", "0", "0", "0").forEach { tag("key-$it").performClick() }
         tag("cashout-amount-continue").performClick()
         waitForTag("cashout-payjoin")
+        waitForTag("provider-bullbitcoin")
+        tag("provider-wapu").assertDoesNotExist() // no onchain pay-in: not offered at all
         shot("cashout_onchain_provider")
 
         tag("provider-bullbitcoin").performClick()

@@ -700,7 +700,6 @@
     <string name="swap_delivered">Delivered</string>
     <string name="swap_removeSaved">Remove from list</string>
     <string name="swap_onchain">On-chain</string>
-    <string name="swap_lightningOnly">Lightning only</string>
     <string name="swap_payjoin">Use payjoin</string>
     <string name="swap_payjoinHint">Bull Bitcoin adds a coin of its own to your transaction: more privacy, nothing extra to do.</string>
     <string name="swap_payjoinBody">Bull Bitcoin adds one of its own coins to this transaction, so anyone watching the blockchain can\'t tell how much you paid. If it doesn\'t answer within a minute, it goes out as a regular transaction.</string>

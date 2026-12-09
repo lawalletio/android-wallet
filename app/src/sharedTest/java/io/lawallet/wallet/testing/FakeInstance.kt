@@ -85,6 +85,8 @@ class FakeInstance(nip44: Boolean = true) : Closeable {
     @Volatile var bankAccounts: Map<String, BankAccount> = emptyMap()
     /** Cash-out orders, newest first. A created one is PENDING; `/paid` completes it. */
     @Volatile var swaps: List<Swap> = emptyList()
+    /** Exchanges that quote, at the same rate. */
+    @Volatile var quoteProviders: List<String> = listOf("bullbitcoin")
     /** False: `/paid` only records the payment (PENDING, transferring) and the test completes the order itself. */
     @Volatile var completeOnPaid = true
     private val swapIds = AtomicInteger()
@@ -138,7 +140,7 @@ class FakeInstance(nip44: Boolean = true) : Closeable {
             path == "/api/users/me/currency-prefs" -> ok("{}")
             path == "/api/wallet/swaps/quote" -> {
                 val ars = Regex("amountArs=([0-9.]+)").find(req.query.orEmpty())?.groupValues?.get(1)?.toDouble() ?: 0.0
-                ok(apiJson.encodeToString(ListSerializer(SwapQuote.serializer()), listOf(SwapQuote("bullbitcoin", sats = satsFor(ars), arsPerBtc = arsPerBtc, minArs = minArs))))
+                ok(apiJson.encodeToString(ListSerializer(SwapQuote.serializer()), quoteProviders.map { SwapQuote(it, sats = satsFor(ars), arsPerBtc = arsPerBtc, minArs = minArs) }))
             }
             path == "/api/wallet/swaps/onchain" && method == "POST" -> {
                 val b = apiJson.parseToJsonElement(req.body).jsonObject

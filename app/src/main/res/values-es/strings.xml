@@ -704,7 +704,6 @@
     <string name="swap_delivered">Acreditada</string>
     <string name="swap_removeSaved">Quitar de la lista</string>
     <string name="swap_onchain">On-chain</string>
-    <string name="swap_lightningOnly">Solo Lightning</string>
     <string name="swap_payjoin">Usar payjoin</string>
     <string name="swap_payjoinHint">Bull Bitcoin suma una moneda propia a tu transacción: más privacidad, sin hacer nada extra.</string>
     <string name="swap_payjoinBody">Bull Bitcoin suma una de sus monedas a esta transacción, así nadie que mire la blockchain puede saber cuánto pagaste. Si no responde en un minuto, sale como una transacción común.</string>

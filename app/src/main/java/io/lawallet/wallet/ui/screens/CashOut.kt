@@ -344,7 +344,6 @@ fun CashOutAmountScreen() {
 /** Why [q] can't take this order, or null when it can. */
 @Composable
 private fun unusable(q: SwapQuote, amountArs: Double, account: BankAccount, onchain: Boolean): String? = when {
-    onchain && q.provider != "bullbitcoin" -> stringResource(R.string.swap_lightningOnly)
     q.error != null || q.sats == null -> stringResource(R.string.cashOut_unavailable)
     q.minArs != null && amountArs < q.minArs -> stringResource(R.string.cashOut_minimum, ars(q.minArs))
     q.provider == "bullbitcoin" && account.cvu.length != 22 -> stringResource(R.string.cashOut_needsCbu)
@@ -376,9 +375,10 @@ private fun ProviderSheet(
                 Spacer(Modifier.width(6.dp))
                 Txt("ARS", Modifier.padding(bottom = 4.dp), size = 14.sp, color = Lw.MutedFg)
             }
-            val list = quotes
-            // Sized for two exchanges from the start: the sheet opens at its full height instead of growing under the fold.
-            Column(Modifier.fillMaxWidth().heightIn(min = 236.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) { when {
+            // Onchain: only the exchanges that take an onchain payment are offered at all.
+            val list = quotes?.let { q -> if (onchain) q.filter { it.provider in ONCHAIN_PROVIDERS } else q }
+            // Sized for its exchanges from the start (two on Lightning, one onchain): the sheet opens at its full height instead of growing under the fold.
+            Column(Modifier.fillMaxWidth().heightIn(min = if (onchain) 112.dp else 236.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) { when {
                 list == null -> Row(Modifier.fillMaxWidth().padding(vertical = 24.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                     Spinner(18.dp, Lw.MutedFg); Spacer(Modifier.width(10.dp)); MutedText(stringResource(R.string.cashOut_quoting))
                 }
@@ -433,6 +433,9 @@ private fun ProviderRow(q: SwapQuote, reason: String?, best: Boolean, index: Int
         }
     }
 }
+
+/** Exchanges with an onchain pay-in (lawallet-nwc's ONCHAIN_PROVIDERS). */
+private val ONCHAIN_PROVIDERS = setOf("bullbitcoin")
 
 private fun etaRes(provider: String, onchain: Boolean) = when {
     provider != "bullbitcoin" -> R.string.swap_eta_wapu
