@@ -1,7 +1,9 @@
-<!-- Polygon network mark: a simplified hexagon on Polygon purple, to tell the network apart in pickers and cards. -->
+<!-- Polygon network mark: Polygon's official logo glyph (from Simple Icons) in white on Polygon purple. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
     <path android:fillColor="#FF8247E5" android:pathData="M12,0A12,12 0,1 1,12 24A12,12 0,1 1,12 0Z" />
-    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="1.6" android:strokeLineJoin="round"
-        android:pathData="M12,5.5L17.6,8.75L17.6,15.25L12,18.5L6.4,15.25L6.4,8.75Z" />
+    <group android:scaleX="0.6" android:scaleY="0.6" android:translateX="4.8" android:translateY="4.8">
+        <path android:fillColor="#FFFFFFFF"
+            android:pathData="m17.82 16.342 5.692-3.287A.98.98 0 0 0 24 12.21V5.635a.98.98 0 0 0-.488-.846l-5.693-3.286a.98.98 0 0 0-.977 0L11.15 4.789a.98.98 0 0 0-.489.846v11.747L6.67 19.686l-3.992-2.304v-4.61l3.992-2.304 2.633 1.52V8.896L7.158 7.658a.98.98 0 0 0-.977 0L.488 10.945a.98.98 0 0 0-.488.846v6.573a.98.98 0 0 0 .488.847l5.693 3.286a.981.981 0 0 0 .977 0l5.692-3.286a.98.98 0 0 0 .489-.846V6.618l.072-.041 3.92-2.263 3.99 2.305v4.609l-3.99 2.304-2.63-1.517v3.092l2.14 1.236a.981.981 0 0 0 .978 0v-.001Z" />
+    </group>
 </vector>

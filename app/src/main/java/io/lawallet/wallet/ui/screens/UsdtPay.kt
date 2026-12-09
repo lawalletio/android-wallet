@@ -452,7 +452,7 @@ fun UsdtSendReviewScreen() {
  * sent by swipe. The USDT stays; with no fee coin left, USDT can't move until a top-up.
  */
 @Composable
-fun UsdtWithdrawScreen(id: String) {
+fun UsdtWithdrawScreen(id: String, prefill: String = "") {
     val c = LocalContainer.current
     val nav = LocalNav.current
     val context = LocalContext.current
@@ -463,7 +463,7 @@ fun UsdtWithdrawScreen(id: String) {
     if (w == null) { LeaveWhenGone(); return }
     val n = w.network
     val st = states[id]
-    var to by rememberSaveable { mutableStateOf("") }
+    var to by rememberSaveable { mutableStateOf(prefill) }
     var raw by rememberSaveable { mutableStateOf("") }
     var max by rememberSaveable { mutableStateOf(false) }
     var sending by remember { mutableStateOf(false) }

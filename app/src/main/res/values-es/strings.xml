@@ -465,6 +465,8 @@
     <string name="onchain_market_typical">Pago típico</string>
     <string name="usdt_menu_receiveFrom">Recibir de %1$s</string>
     <string name="usdt_menu_withdrawTo">Retirar a %1$s</string>
+    <string name="usdt_menu_gasFrom">Recibir %1$s de %2$s</string>
+    <string name="usdt_menu_gasTo">Enviar %1$s a %2$s</string>
     <string name="usdt_topUp">Recargar %1$s</string>
     <string name="usdt_topUp_title">Recargá %1$s para comisiones</string>
     <string name="usdt_topUp_body">Enviá %1$s en %2$s a esta misma dirección. Cada transferencia de USDT usa unos %3$s %1$s.</string>

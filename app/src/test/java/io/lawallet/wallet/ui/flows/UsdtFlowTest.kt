@@ -130,6 +130,22 @@ class UsdtFlowTest : FlowTest() {
         assertEquals(other.id to main.address, c.flow.usdtSend!!.let { it.walletId to it.address })
     }
 
+    @Test fun holdingAnotherWalletOnTheSameNetworkSendsItsFeeCoin() {
+        val main = wallet()
+        val other = wallet("Spending", address = TokenNetwork.TRON.contract)
+        runBlocking { listOf(main, other).forEach { c.tokenWallets.refresh(it.id) } }
+        c.flow.revealUsdt = true
+        HomePager.show(USDT)
+        launch()
+        waitForTag("usdt-wallet-Spending")
+        tag("usdt-wallet-Spending").performTouchInput { longClick() }
+        waitForText("Receive TRX from Savings")
+        waitForText("Send TRX to Savings")
+        tag("usdt-menu-gas-from").performClick()
+        // Savings' fee coin, headed to Spending.
+        waitForTagText("usdt-withdraw-to", other.address)
+    }
+
     @Test fun gasMeterOpensFeeDetailsAndTopUp() {
         c.tokenWallets.priceSource = { mapOf(TokenNetwork.TRON to 0.29) }
         tron.usdt = 125_500_000

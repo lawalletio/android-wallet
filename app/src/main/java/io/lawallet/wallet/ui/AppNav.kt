@@ -249,7 +249,7 @@ object R0 {
     const val USDT_CREATE = "usdt/create"
     const val USDT_IMPORT = "usdt/import"
     fun usdtWallet(id: String) = "usdt/wallet/$id"
-    fun usdtWithdraw(id: String) = "usdt/withdraw/$id"
+    fun usdtWithdraw(id: String, to: String? = null) = "usdt/withdraw/$id" + (to?.let { "?to=$it" } ?: "")
     fun usdtBackup(id: String) = "usdt/backup/$id"
     fun usdtReceive(id: String) = "usdt/receive/$id"
     const val USDT_SEND = "usdt/send"
@@ -568,7 +568,7 @@ private fun AppNavHost(container: AppContainer, loggedIn: Boolean) {
                 composable(R0.USDT_SEND_AMOUNT) { UsdtSendAmountScreen() }
                 composable(R0.USDT_SEND_REVIEW) { UsdtSendReviewScreen() }
                 composable(R0.USDT_SENT) { UsdtSentScreen() }
-                composable("usdt/withdraw/{id}") { UsdtWithdrawScreen(it.arguments?.getString("id").orEmpty()) }
+                composable("usdt/withdraw/{id}?to={to}") { UsdtWithdrawScreen(it.arguments?.getString("id").orEmpty(), it.arguments?.getString("to").orEmpty()) }
                 composable("usdt/tx/{wallet}/{txid}") { UsdtTxScreen(it.arguments?.getString("wallet").orEmpty(), it.arguments?.getString("txid").orEmpty()) }
                 composable(R0.USDT_SETTINGS) { UsdtSettingsScreen() }
                 composable(R0.CURRENCIES) { CurrenciesScreen() }
