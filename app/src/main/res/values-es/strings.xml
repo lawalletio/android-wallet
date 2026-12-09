@@ -716,6 +716,7 @@
     <string name="swap_payNow">Pagar desde mi billetera Bitcoin</string>
     <string name="swap_viewOrder">Ver orden</string>
     <string name="swap_txOrder">Pesos para %1$s · ver la orden</string>
+    <string name="swap_amountMismatch">El monto no coincide con la orden de Bull Bitcoin, así que no se envió nada. Volvé y creala de nuevo.</string>
 
     <!-- Billeteras onchain: pantallas con el motor -->
     <string name="onchain_signet">Signet</string>

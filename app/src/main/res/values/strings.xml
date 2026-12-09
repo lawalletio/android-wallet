@@ -712,6 +712,7 @@
     <string name="swap_payNow">Pay from my Bitcoin wallet</string>
     <string name="swap_viewOrder">View order</string>
     <string name="swap_txOrder">Pesos to %1$s · see the order</string>
+    <string name="swap_amountMismatch">The amount doesn\'t match Bull Bitcoin\'s order, so nothing was sent. Go back and place it again.</string>
 
     <!-- Onchain wallets: engine-backed screens -->
     <string name="onchain_signet">Signet</string>

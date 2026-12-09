@@ -599,6 +599,8 @@ private fun OnchainCashOutReview(f: FlowStore.CashOut, order: Swap, account: Ban
         value = runCatching { c.onchainWallets.draft(w.id, address, order.amountSats, r) }
     }
     val d = draft?.getOrNull()
+    // Never sends a sat more or less than the order asks: Bull Bitcoin matches the payment to the order by its amount.
+    val mismatch = d != null && !BankDestination.exactPayin(order, d.address, d.amount)
     var picking by remember { mutableStateOf(false) }
     var paying by remember { mutableStateOf(false) }
     var done by remember { mutableStateOf(false) }
@@ -617,7 +619,7 @@ private fun OnchainCashOutReview(f: FlowStore.CashOut, order: Swap, account: Ban
     }
     BackHandler(!paying) { leave() }
     fun pay() {
-        val dr = d ?: return
+        val dr = d?.takeIf { !mismatch } ?: return
         paying = true; error = null
         scope.launch {
             if (!paymentGate(order.amountSats)) { paying = false; return@launch }
@@ -676,11 +678,11 @@ private fun OnchainCashOutReview(f: FlowStore.CashOut, order: Swap, account: Ban
                 if (joinFee != null && joinFee > 0) KeyValueRow(stringResource(R.string.onchain_payjoin_fee), stringResource(R.string.onchain_payjoin_feeUpTo, Currencies.formatSats(joinFee)))
                 KeyValueRow(stringResource(R.string.onchain_send_total), d?.let { stringResource(R.string.common_sats, Currencies.formatSats(it.amount + it.fee)) } ?: "…")
             }
-            ErrorText(onchainError(error ?: draft?.exceptionOrNull()), Modifier.fillMaxWidth())
+            ErrorText(if (mismatch) stringResource(R.string.swap_amountMismatch) else onchainError(error ?: draft?.exceptionOrNull()), Modifier.fillMaxWidth())
             if (expired && !paying && !done) LwButton(stringResource(R.string.swap_newQuote), { leave() }, Modifier.fillMaxWidth(), BtnVariant.Secondary)
             Spacer(Modifier.height(4.dp))
         }
-        val ready = d != null && !expired && !done
+        val ready = d != null && !mismatch && !expired && !done
         if (slideToPay) SwipeButton(stringResource(R.string.swap_slideToSend), ::pay, loading = paying, done = done, modifier = Modifier.navigationBarsPadding().padding(16.dp), enabled = ready)
         else Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             LwButton(stringResource(R.string.common_cancel), { leave() }, Modifier.weight(1f), BtnVariant.Secondary, enabled = !paying && !done)

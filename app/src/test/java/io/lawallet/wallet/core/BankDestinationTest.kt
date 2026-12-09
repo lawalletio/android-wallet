@@ -7,6 +7,8 @@ import io.lawallet.wallet.core.ln.BankDestination.Kind
 import io.lawallet.wallet.core.ln.BankDestination.Phase
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.assertFalse
 import org.junit.Test
 
 class BankDestinationTest {
@@ -44,6 +46,19 @@ class BankDestinationTest {
         assertEquals(Phase.Expired, BankDestination.phase(s, now))
         assertEquals(Phase.Transferring, BankDestination.phase(s, now, sent = true))
         assertEquals(Phase.Completed, BankDestination.phase(s.copy(status = "COMPLETED"), now, sent = true))
+    }
+
+    @Test fun anOnchainOrderIsPaidOnlyWithItsExactAmount() {
+        // Made up: BIP-173's test vector address, not anyone's.
+        val addr = "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4"
+        val s = Swap("s", "bullbitcoin", amountSats = 12_345, network = "bitcoin", payinAddress = addr, bip21 = "bitcoin:$addr?amount=0.00012345&pj=x")
+        assertTrue(BankDestination.exactPayin(s, addr, 12_345))
+        assertFalse(BankDestination.exactPayin(s, addr, 12_346)) // a sat more
+        assertFalse(BankDestination.exactPayin(s, addr, 12_344)) // a sat less
+        assertFalse(BankDestination.exactPayin(s.copy(bip21 = "bitcoin:$addr?amount=0.00012346"), addr, 12_345)) // the order and its URI disagree
+        assertFalse(BankDestination.exactPayin(s, "bc1qother", 12_345))
+        assertTrue(BankDestination.exactPayin(s.copy(bip21 = null), addr, 12_345))
+        assertFalse(BankDestination.exactPayin(s.copy(amountSats = 0), addr, 0))
     }
 
     @Test fun markupIsHowMuchMoreThanYadio() {

@@ -2,6 +2,7 @@ package io.lawallet.wallet.core.ln
 
 import io.lawallet.wallet.core.api.BankOwner
 import io.lawallet.wallet.core.api.Swap
+import io.lawallet.wallet.core.btc.Bip21
 import java.time.Instant
 
 /** Argentine bank destinations for ARS cash-out: same rules as lawallet-nwc's `createSwapSchema`. */
@@ -69,6 +70,16 @@ object BankDestination {
     fun formatPct(pct: Double): String {
         val r = Math.round(pct * 10) / 10.0
         return (if (r == Math.rint(r)) "%.0f" else "%.1f").format(if (r == 0.0) 0.0 else r) + "%"
+    }
+
+    /**
+     * An onchain order is paid only with exactly its amount, to its address, and only when its BIP-21 (Bull's own)
+     * agrees on both: any drift and the exchange may not match the payment to the order.
+     */
+    fun exactPayin(swap: Swap, address: String, sats: Long): Boolean {
+        val uri = swap.bip21?.let(Bip21::parse)
+        return swap.amountSats > 0 && sats == swap.amountSats && address == swap.payinAddress &&
+            (uri == null || uri.address.equals(address, ignoreCase = true) && (uri.sats == null || uri.sats == swap.amountSats))
     }
 
     fun epochMs(iso: String?): Long? = iso?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() }
