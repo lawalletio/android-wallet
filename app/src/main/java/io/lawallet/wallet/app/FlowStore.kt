@@ -60,6 +60,10 @@ class FlowStore {
         val provider: String? = null,
         val holderName: String = "",
         val order: io.lawallet.wallet.core.api.Swap? = null,
+        /** Paid onchain from this wallet (Bull Bitcoin's onchain order) instead of the Lightning wallet in use. */
+        val onchainWallet: String? = null,
+        /** Ask Bull Bitcoin for a payjoin (BIP-77) deposit. */
+        val payjoin: Boolean = true,
     )
     var cashOut = CashOut()
 
@@ -77,6 +81,8 @@ class FlowStore {
         val txid: String? = null,
         val payjoin: String? = null,
         val joined: Boolean? = null,
+        /** The ARS cash-out order this pays: the payjoin screen ends on the order, not a receipt. */
+        val swapId: String? = null,
     )
     var onchainSend: OnchainSend? = null
     /** Wallet material the main scanner found, for onchain import to start from (consumed there). */

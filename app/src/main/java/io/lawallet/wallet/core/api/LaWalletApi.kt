@@ -247,6 +247,11 @@ class LaWalletApi(
         send("POST", "/api/wallet/swaps", buildJsonObject {
             put("provider", provider); put("amountArs", amountArs); put("destination", destination); if (holderName != null) put("holderName", holderName)
         }, Swap.serializer())
+    /** A Bull Bitcoin onchain order: its deposit address and `bitcoin:` URI ([payjoin]: with a BIP-77 endpoint). */
+    suspend fun createOnchainSwap(amountArs: Double, destination: String, holderName: String?, payjoin: Boolean) =
+        send("POST", "/api/wallet/swaps/onchain", buildJsonObject {
+            put("amountArs", amountArs); put("destination", destination); put("payjoin", payjoin); if (holderName != null) put("holderName", holderName)
+        }, Swap.serializer())
     /** Refreshes a PENDING order from the provider (at most once per 10 s server-side). */
     suspend fun swap(id: String) = get("/api/wallet/swaps/${enc(id)}", Swap.serializer())
     suspend fun swapPaid(id: String, preimage: String) =
@@ -338,7 +343,7 @@ class LaWalletApi(
         private val PATH_WORDS = setOf(
             "account", "account-transfer", "activation-tokens", "addresses", "alias", "api", "auth", "balance", "cancel", "card-recovery", "cards",
             "check", "claim", "connection-string", "credentials", "currency-prefs", "dismiss", "email", "preview", "request", "grants", "invoices", "jwt",
-            "lightning-addresses", "lncurl", "me", "nostr", "notifications", "oauth", "options", "paid", "passkey", "polls", "quote", "receipt", "primary", "profiles",
+            "lightning-addresses", "lncurl", "me", "nostr", "notifications", "oauth", "onchain", "options", "paid", "passkey", "polls", "quote", "receipt", "primary", "profiles",
             "receive-action", "recovery-check", "registration", "remote-wallets", "response", "settings", "swaps", "users", "verify", "version", "wallet",
         )
 

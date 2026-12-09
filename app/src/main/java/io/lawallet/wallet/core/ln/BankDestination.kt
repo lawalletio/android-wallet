@@ -2,6 +2,7 @@ package io.lawallet.wallet.core.ln
 
 import io.lawallet.wallet.core.api.BankOwner
 import io.lawallet.wallet.core.api.Swap
+import io.lawallet.wallet.core.btc.Bip21
 import java.time.Instant
 
 /** Argentine bank destinations for ARS cash-out: same rules as lawallet-nwc's `createSwapSchema`. */
@@ -32,14 +33,17 @@ object BankDestination {
 
     enum class Phase { Awaiting, Transferring, Completed, Failed, Expired, Canceled }
 
-    /** The server only says PENDING; paid and the deadline split it (swap-shared.tsx). */
-    fun phase(swap: Swap, nowMs: Long = System.currentTimeMillis()): Phase = when (swap.status) {
+    /**
+     * The server only says PENDING; paid and the deadline split it (swap-shared.tsx). [sent]: this phone broadcast the
+     * onchain payin, which Bull Bitcoin may not have seen yet; a tx sent before the deadline still counts after it.
+     */
+    fun phase(swap: Swap, nowMs: Long = System.currentTimeMillis(), sent: Boolean = false): Phase = when (swap.status) {
         "COMPLETED" -> Phase.Completed
         "FAILED" -> Phase.Failed
         "EXPIRED" -> Phase.Expired
         "CANCELED" -> Phase.Canceled
         else -> when {
-            swap.paidAt != null -> Phase.Transferring
+            swap.paidAt != null || sent -> Phase.Transferring
             epochMs(swap.expiresAt)?.let { it < nowMs } == true -> Phase.Expired
             else -> Phase.Awaiting
         }
@@ -53,6 +57,30 @@ object BankDestination {
 
     /** ARS per BTC the order actually paid: amountArs over the invoice's sats. */
     fun arsPerBtc(swap: Swap): Double? = swap.amountSats.takeIf { it > 0 }?.let { swap.amountArs * 100_000_000.0 / it }
+
+    /**
+     * How much more an exchange's rate costs than the reference (Yadio's), in percent: positive pays more sats for the
+     * same pesos, negative fewer. Null without both rates.
+     */
+    fun markupPct(arsPerBtc: Double?, referenceArsPerBtc: Double?): Double? =
+        if (arsPerBtc == null || referenceArsPerBtc == null || arsPerBtc <= 0 || referenceArsPerBtc <= 0) null
+        else (referenceArsPerBtc / arsPerBtc - 1) * 100
+
+    /** "1%", "-1%", "1.5%": one decimal, dropped when it's zero. */
+    fun formatPct(pct: Double): String {
+        val r = Math.round(pct * 10) / 10.0
+        return (if (r == Math.rint(r)) "%.0f" else "%.1f").format(if (r == 0.0) 0.0 else r) + "%"
+    }
+
+    /**
+     * An onchain order is paid only with exactly its amount, to its address, and only when its BIP-21 (Bull's own)
+     * agrees on both: any drift and the exchange may not match the payment to the order.
+     */
+    fun exactPayin(swap: Swap, address: String, sats: Long): Boolean {
+        val uri = swap.bip21?.let(Bip21::parse)
+        return swap.amountSats > 0 && sats == swap.amountSats && address == swap.payinAddress &&
+            (uri == null || uri.address.equals(address, ignoreCase = true) && (uri.sats == null || uri.sats == swap.amountSats))
+    }
 
     fun epochMs(iso: String?): Long? = iso?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() }
 }

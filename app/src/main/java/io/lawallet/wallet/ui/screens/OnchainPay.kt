@@ -76,6 +76,8 @@ import io.lawallet.wallet.app.OnchainRepository
 import io.lawallet.wallet.app.OnchainWallet
 import io.lawallet.wallet.app.SendOutcome
 import io.lawallet.wallet.core.btc.Bip21
+import io.lawallet.wallet.core.api.BankAccount
+import io.lawallet.wallet.core.ln.BankDestination
 import io.lawallet.wallet.ui.components.ConfirmDialog
 import io.lawallet.wallet.core.ln.DestinationParser
 import io.lawallet.wallet.core.ln.Destination
@@ -157,6 +159,13 @@ fun startOnchainSend(c: AppContainer, b: Bip21, preferred: String? = null): Stri
     c.flow.onchainSend = FlowStore.OnchainSend(from.id, b.address, b.sats, b.label, payjoin = b.pj)
     return if (b.sats != null) R0.ONCHAIN_SEND_REVIEW else R0.ONCHAIN_SEND_AMOUNT
 }
+
+/**
+ * The wallet an ARS cash-out pays from (Bull Bitcoin's onchain order): [preferred] when it can sign alone on mainnet,
+ * else the primary or first such. The order's rate is locked for minutes: no time for other signers.
+ */
+internal fun cashOutPayer(c: AppContainer, preferred: String? = null) =
+    payingWallets(c, Chain.MAINNET).filter { !it.watchOnly && !it.multisig }.let { w -> w.firstOrNull { it.id == preferred } ?: w.firstOrNull { it.isPrimary } ?: w.firstOrNull() }
 
 /** An onchain failure in the user's words. */
 @Composable
@@ -311,7 +320,10 @@ private fun AmountSheet(initial: Long?, onDismiss: () -> Unit, onDone: (Long?) -
 
 // ---- send -------------------------------------------------------------------------------------------------------
 
-/** Where to: an address, `bitcoin:` link or BIP-353 name (`₿user@domain`), typed, pasted or scanned. */
+/**
+ * Where to: an address, `bitcoin:` link or BIP-353 name (`₿user@domain`), typed, pasted or scanned; or, where the
+ * instance has Bull Bitcoin, an Argentine bank account (CBU/CVU or alias, resolved as on Lightning's Send) to get pesos.
+ */
 @Composable
 fun OnchainSendScreen(from: String? = null) {
     val c = LocalContainer.current
@@ -347,6 +359,12 @@ fun OnchainSendScreen(from: String? = null) {
         )
     }
     val noOnchain = stringResource(R.string.onchain_send_name_noOnchain, name?.display.orEmpty())
+    // Pesos to a bank account, paid onchain through Bull Bitcoin. Not while an address is being typed: it'd look up its start.
+    val settings by c.session.settings.collectAsState()
+    val payer = if (settings?.onchainSwapsEnabled == true) cashOutPayer(c, from) else null
+    val addressish = request != null || listOf("bc1", "tb1", "bcrt1", "bitcoin:").any { text.startsWith(it, ignoreCase = true) }
+    val bankKind = if (payer != null && !addressish && '@' !in text) BankDestination.kind(text) else null
+    fun cashOut(account: BankAccount, holder: String?) { nav.navigate(startCashOut(c, account, holder, payer!!.id)) }
     fun go(b: Bip21, wallet: String? = from) { startOnchainSend(c, b, wallet)?.let { nav.navigate(it) } ?: run { error = noWallet } }
     fun accept(b: Bip21) { resolved = b; if (current == null || Descriptors.chainOf(b.address) == current.chain) go(b) }
     fun lookUp(n: Bip353.Name) {
@@ -373,7 +391,15 @@ fun OnchainSendScreen(from: String? = null) {
             } finally { resolving = false }
         }
     }
-    fun next() { request?.let(::go) ?: resolved?.let(::accept) ?: name?.let(::lookUp) }
+    fun next() {
+        if (bankKind == BankDestination.Kind.Cbu) {
+            // A CBU typed in full: its holder when the lookup knows it, else typed on the review.
+            resolving = true
+            scope.launch { cashOut(runCatching { c.swaps.lookup(text) }.getOrNull() ?: BankAccount(text), null); resolving = false }
+            return
+        }
+        request?.let(::go) ?: resolved?.let(::accept) ?: name?.let(::lookUp)
+    }
     Column(Modifier.fillMaxSize().imePadding()) {
         ScreenHeader(stringResource(R.string.onchain_send_title), { nav.popBackStack() }, close = true)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp).animateContentSize(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -438,12 +464,13 @@ fun OnchainSendScreen(from: String? = null) {
                         MutedText(stringResource(R.string.onchain_send_name_lookup), size = 12.sp)
                     }
                 }
-                text.length > 20 -> ErrorText(invalid)
+                text.length > 20 && bankKind == null -> ErrorText(invalid)
             }
             ErrorText(error)
+            if (payer != null && !addressish && !scanning) BankSuggestions(text, enabled = !resolving, ::cashOut)
         }
         LwButton(stringResource(R.string.common_continue), ::next, Modifier.fillMaxWidth().padding(16.dp).testTag("onchain-send-continue"), BtnVariant.Theme,
-            enabled = (target != null || name != null) && !otherChain && lightning == null, loading = resolving)
+            enabled = ((target != null || name != null) && !otherChain && lightning == null) || bankKind == BankDestination.Kind.Cbu, loading = resolving)
     }
     unsigned?.let { b ->
         ConfirmDialog(
@@ -473,13 +500,13 @@ private fun RecipientRow(address: String, label: String?, payjoin: Boolean = fal
 
 /** What a payjoin is, on a payment to a `pj=` request; [joins]: this wallet can make one, else it says why not. */
 @Composable
-private fun PayjoinNote(joins: Boolean) =
+internal fun PayjoinNote(joins: Boolean, body: String = stringResource(R.string.onchain_payjoin_body)) =
     Row(Modifier.fillMaxWidth().glass(RoundedCornerShape(20.dp), GlassLevel.Thin, tint = Lw.Green.copy(alpha = if (joins) 0.10f else 0.04f)).padding(14.dp).testTag("onchain-payjoin")) {
         Box(Modifier.size(40.dp).glass(CircleShape, GlassLevel.Thin, tint = Lw.Green.copy(alpha = 0.18f)), contentAlignment = Alignment.Center) { LwIcon(L.drawable.lucide_ic_users, size = 20.dp, tint = Lw.Green) }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Txt(stringResource(R.string.onchain_payjoin_title), size = 15.sp, weight = FontWeight.SemiBold)
-            MutedText(stringResource(if (joins) R.string.onchain_payjoin_body else R.string.onchain_payjoin_unavailable), size = 13.sp)
+            MutedText(if (joins) body else stringResource(R.string.onchain_payjoin_unavailable), size = 13.sp)
         }
     }
 
@@ -719,6 +746,11 @@ fun OnchainTxScreen(walletId: String, txid: String) {
             }
             return@Column
         }
+        // A cash-out's payin: its order says where the pesos are.
+        if (!tx.incoming) c.swaps.byHash(txid)?.let { sw ->
+            Callout(L.drawable.lucide_ic_landmark, stringResource(R.string.swap_txOrder, sw.holderName ?: stringResource(R.string.swap_bankAccount)), Lw.Bitcoin,
+                { nav.navigate(R0.cashOutOrder(sw.id)) }, Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("onchain-tx-swap"))
+        }
         if (tx.pending && !tx.incoming && tx.rbf && w.canSend) Callout(
             L.drawable.lucide_ic_rocket, stringResource(R.string.onchain_speedup_body), Lw.Bitcoin, { speeding = true },
             Modifier.padding(horizontal = 16.dp).testTag("onchain-speedup"),
@@ -759,6 +791,7 @@ fun OnchainTxScreen(walletId: String, txid: String) {
     if (explaining && sp != null) SilentPaymentSheet(sp) { explaining = false }
     if (speeding && tx != null) SpeedUpSheet(w, tx.txid, tx.feeRate ?: OnchainRepository.MIN_RATE, { speeding = false }) { newTxid ->
         speeding = false
+        c.swaps.replaced(txid, newTxid)
         nav.navigate(R0.onchainTx(walletId, newTxid)) { popUpTo(R0.onchainTx(walletId, txid)) { inclusive = true } }
     }
 }

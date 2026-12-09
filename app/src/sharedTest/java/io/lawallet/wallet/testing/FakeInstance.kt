@@ -85,6 +85,8 @@ class FakeInstance(nip44: Boolean = true) : Closeable {
     @Volatile var bankAccounts: Map<String, BankAccount> = emptyMap()
     /** Cash-out orders, newest first. A created one is PENDING; `/paid` completes it. */
     @Volatile var swaps: List<Swap> = emptyList()
+    /** Exchanges that quote, at the same rate. */
+    @Volatile var quoteProviders: List<String> = listOf("bullbitcoin")
     /** False: `/paid` only records the payment (PENDING, transferring) and the test completes the order itself. */
     @Volatile var completeOnPaid = true
     private val swapIds = AtomicInteger()
@@ -138,7 +140,23 @@ class FakeInstance(nip44: Boolean = true) : Closeable {
             path == "/api/users/me/currency-prefs" -> ok("{}")
             path == "/api/wallet/swaps/quote" -> {
                 val ars = Regex("amountArs=([0-9.]+)").find(req.query.orEmpty())?.groupValues?.get(1)?.toDouble() ?: 0.0
-                ok(apiJson.encodeToString(ListSerializer(SwapQuote.serializer()), listOf(SwapQuote("bullbitcoin", sats = satsFor(ars), arsPerBtc = arsPerBtc, minArs = minArs))))
+                ok(apiJson.encodeToString(ListSerializer(SwapQuote.serializer()), quoteProviders.map { SwapQuote(it, sats = satsFor(ars), arsPerBtc = arsPerBtc, minArs = minArs) }))
+            }
+            path == "/api/wallet/swaps/onchain" && method == "POST" -> {
+                val b = apiJson.parseToJsonElement(req.body).jsonObject
+                val ars = b["amountArs"]!!.jsonPrimitive.double
+                val sats = satsFor(ars)
+                // Made up: a well-known test vector address, not a real deposit.
+                val address = "bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu"
+                val pj = if (b["payjoin"]?.jsonPrimitive?.content == "true") "&pj=HTTPS://PAYJO.IN/TESTMAILBOX%23RK1TEST" else ""
+                val swap = Swap(
+                    id = "swap-${swapIds.incrementAndGet()}", provider = "bullbitcoin", destination = b["destination"]!!.jsonPrimitive.content,
+                    holderName = b["holderName"]?.jsonPrimitive?.content, amountArs = ars, amountSats = sats, network = "bitcoin",
+                    payinAddress = address, bip21 = "bitcoin:$address?amount=${java.math.BigDecimal.valueOf(sats, 8).stripTrailingZeros().toPlainString()}$pj",
+                    createdAt = java.time.Instant.now().toString(), expiresAt = java.time.Instant.now().plusSeconds(600).toString(),
+                )
+                swaps = listOf(swap) + swaps
+                ok(apiJson.encodeToString(Swap.serializer(), swap))
             }
             path == "/api/wallet/swaps" && method == "POST" -> {
                 val b = apiJson.parseToJsonElement(req.body).jsonObject

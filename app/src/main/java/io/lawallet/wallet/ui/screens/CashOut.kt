@@ -33,6 +33,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -73,7 +75,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import io.lawallet.wallet.R
+import io.lawallet.wallet.app.Fees
 import io.lawallet.wallet.app.FlowStore
+import io.lawallet.wallet.app.OnchainDraft
+import io.lawallet.wallet.app.OnchainPayin
+import io.lawallet.wallet.app.SendOutcome
+import io.lawallet.wallet.core.btc.Bip21
+import io.lawallet.wallet.core.btc.Chain
+import io.lawallet.wallet.core.btc.Payjoin
+import io.lawallet.wallet.ui.components.SettingsGroup
+import io.lawallet.wallet.ui.components.SettingsRow
+import io.lawallet.wallet.ui.components.SettingsSwitchRow
 import io.lawallet.wallet.core.api.ApiException
 import io.lawallet.wallet.core.api.BankAccount
 import io.lawallet.wallet.core.api.Swap
@@ -137,9 +149,12 @@ private sealed interface Lookup {
     data class Found(val account: BankAccount) : Lookup
 }
 
-/** Starts a cash-out to [account]; [name] is the holder the user saw (saved recipient or lookup). */
-internal fun startCashOut(c: io.lawallet.wallet.app.AppContainer, account: BankAccount, name: String?): String {
-    c.flow.cashOut = FlowStore.CashOut(account, holderName = name ?: account.owners.firstOrNull()?.name.orEmpty())
+/**
+ * Starts a cash-out to [account]; [name] is the holder the user saw (saved recipient or lookup). [onchainWallet]: paid
+ * from that onchain wallet through Bull Bitcoin's onchain order, instead of the Lightning wallet in use.
+ */
+internal fun startCashOut(c: io.lawallet.wallet.app.AppContainer, account: BankAccount, name: String?, onchainWallet: String? = null): String {
+    c.flow.cashOut = FlowStore.CashOut(account, holderName = name ?: account.owners.firstOrNull()?.name.orEmpty(), onchainWallet = onchainWallet)
     return R0.CASHOUT_AMOUNT
 }
 
@@ -270,7 +285,13 @@ fun CashOutAmountScreen() {
     val account = f.account
     if (account == null) { LaunchedEffect(Unit) { nav.goHome() }; return }
     val rates by c.rates.rates.collectAsState()
-    val balance by c.wallet.balance.collectAsState()
+    val lnBalance by c.wallet.balance.collectAsState()
+    // Onchain: the paying wallet's balance; Lightning: the wallet in use.
+    val onchainWallets by c.onchain.wallets.collectAsState()
+    val onchainStates by c.onchainWallets.states.collectAsState()
+    val payer = f.onchainWallet?.let { id -> onchainWallets.firstOrNull { it.id == id } }
+    val balance = if (f.onchainWallet != null) onchainStates[f.onchainWallet]?.balance?.total else lnBalance
+    var payjoin by rememberSaveable { mutableStateOf(f.payjoin) }
     var raw by rememberSaveable { mutableStateOf(f.amountArs?.toLong()?.toString() ?: "0") }
     var picking by remember { mutableStateOf(false) }
     var creating by remember { mutableStateOf<String?>(null) }
@@ -280,7 +301,7 @@ fun CashOutAmountScreen() {
     val amount = raw.toLongOrNull()?.takeIf { it > 0 }
     // Yadio's rate: close enough to warn before asking the exchanges, which quote their own.
     val approx = amount?.let { a -> rates?.get("ARS")?.takeIf { it > 0 }?.let { ceil(a / it * 100_000_000).toLong() } }
-    val over = approx != null && balance != null && approx > balance!!
+    val over = approx != null && balance != null && approx > balance
     Column(Modifier.fillMaxSize().imePadding()) {
         ScreenHeader(stringResource(R.string.swap_amountTitle), { nav.popBackStack() })
         Column(Modifier.weight(1f).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -288,7 +309,10 @@ fun CashOutAmountScreen() {
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 AmountDisplay(keypadDisplay(raw, "SAT"), "ARS", figureTag = "cashout-amount")
                 MutedText(if (approx != null) stringResource(R.string.swap_approxSats, Currencies.formatSats(approx)) else " ")
-                if (balance != null) MutedText("${stringResource(R.string.claim_available)}: ${stringResource(R.string.common_sats, Currencies.formatSats(balance!!))}", size = 13.sp)
+                if (payer != null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.testTag("cashout-onchain-from")) {
+                    OnchainMark(payer, 18)
+                    MutedText(payer.name + (balance?.let { " · ${stringResource(R.string.claim_available)}: ${stringResource(R.string.common_sats, Currencies.formatSats(it))}" } ?: ""), size = 13.sp)
+                } else if (balance != null) MutedText("${stringResource(R.string.claim_available)}: ${stringResource(R.string.common_sats, Currencies.formatSats(balance))}", size = 13.sp)
                 if (over) ErrorText(stringResource(R.string.send_preview_notEnoughBalance))
             }
             AmountKeypad(raw, { raw = it }, Currencies.keypadMode("SAT"), Modifier.weight(1f).fillMaxWidth())
@@ -296,12 +320,20 @@ fun CashOutAmountScreen() {
         LwButton(stringResource(R.string.cashOut_continue), { picking = true }, Modifier.fillMaxWidth().padding(16.dp).testTag("cashout-amount-continue"), BtnVariant.Theme, enabled = amount != null && !over)
     }
     // Picking an exchange locks its rate: the order is created here and the review shows who gets the pesos.
-    if (picking && amount != null) ProviderSheet(amount.toDouble(), account, creating, createError, { if (creating == null) { picking = false; createError = null } }) { provider ->
+    // Onchain asks for a payjoin deposit when this wallet can make one (it signs alone); a switch in the sheet.
+    val canJoin = payer != null && c.onchainWallets.canPayjoin(payer, "")
+    if (picking && amount != null) ProviderSheet(
+        amount.toDouble(), account, creating, createError, { if (creating == null) { picking = false; createError = null } },
+        onchain = payer != null, payjoin = payjoin.takeIf { canJoin }, onPayjoin = { payjoin = it },
+    ) { provider ->
         creating = provider; createError = null
         scope.launch {
-            runCatching { c.swaps.create(provider, amount.toDouble(), account, f.holderName.ifBlank { null }) }
+            runCatching {
+                if (payer != null) c.swaps.createOnchain(amount.toDouble(), account, f.holderName.ifBlank { null }, payjoin && canJoin)
+                else c.swaps.create(provider, amount.toDouble(), account, f.holderName.ifBlank { null })
+            }
                 .onSuccess {
-                    c.flow.cashOut = f.copy(amountArs = amount.toDouble(), provider = provider, order = it)
+                    c.flow.cashOut = f.copy(amountArs = amount.toDouble(), provider = provider, order = it, payjoin = payjoin)
                     picking = false
                     nav.navigate(R0.CASHOUT_REVIEW)
                 }
@@ -313,7 +345,7 @@ fun CashOutAmountScreen() {
 
 /** Why [q] can't take this order, or null when it can. */
 @Composable
-private fun unusable(q: SwapQuote, amountArs: Double, account: BankAccount): String? = when {
+private fun unusable(q: SwapQuote, amountArs: Double, account: BankAccount, onchain: Boolean): String? = when {
     q.error != null || q.sats == null -> stringResource(R.string.cashOut_unavailable)
     q.minArs != null && amountArs < q.minArs -> stringResource(R.string.cashOut_minimum, ars(q.minArs))
     q.provider == "bullbitcoin" && account.cvu.length != 22 -> stringResource(R.string.cashOut_needsCbu)
@@ -323,8 +355,15 @@ private fun unusable(q: SwapQuote, amountArs: Double, account: BankAccount): Str
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 /** Each exchange's live quote for [amountArs] (refreshed every 30 s while open): sats, rate, how long it takes. */
 @Composable
-private fun ProviderSheet(amountArs: Double, account: BankAccount, creating: String?, error: String?, onDismiss: () -> Unit, onPick: (String) -> Unit) {
+private fun ProviderSheet(
+    amountArs: Double, account: BankAccount, creating: String?, error: String?, onDismiss: () -> Unit,
+    /** Paid onchain: Bull Bitcoin only; [payjoin] null when the wallet can't make one. */
+    onchain: Boolean = false, payjoin: Boolean? = null, onPayjoin: (Boolean) -> Unit = {},
+    onPick: (String) -> Unit,
+) {
     val c = LocalContainer.current
+    // Yadio's ARS rate: each exchange's markup over it.
+    val yadio = c.rates.rates.collectAsState().value?.get("ARS")
     val quotes by produceState<List<SwapQuote>?>(null, amountArs) {
         while (true) {
             value = runCatching { c.swaps.quote(amountArs) }.getOrElse { if (value == null) emptyList() else value }
@@ -340,26 +379,31 @@ private fun ProviderSheet(amountArs: Double, account: BankAccount, creating: Str
                 Spacer(Modifier.width(6.dp))
                 Txt("ARS", Modifier.padding(bottom = 4.dp), size = 14.sp, color = Lw.MutedFg)
             }
-            val list = quotes
-            // Sized for two exchanges from the start: the sheet opens at its full height instead of growing under the fold.
-            Column(Modifier.fillMaxWidth().heightIn(min = 236.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) { when {
+            // Onchain: only the exchanges that take an onchain payment are offered at all.
+            val list = quotes?.let { q -> if (onchain) q.filter { it.provider in ONCHAIN_PROVIDERS } else q }
+            // Sized for its exchanges from the start (two on Lightning, one onchain): the sheet opens at its full height instead of growing under the fold.
+            Column(Modifier.fillMaxWidth().heightIn(min = if (onchain) 112.dp else 236.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) { when {
                 list == null -> Row(Modifier.fillMaxWidth().padding(vertical = 24.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                     Spinner(18.dp, Lw.MutedFg); Spacer(Modifier.width(10.dp)); MutedText(stringResource(R.string.cashOut_quoting))
                 }
                 list.isEmpty() -> MutedText(stringResource(R.string.cashOut_noProviders), Modifier.padding(vertical = 24.dp))
                 else -> {
-                    val reasons = list.map { unusable(it, amountArs, account) }
+                    val reasons = list.map { unusable(it, amountArs, account, onchain) }
                     val best = list.filterIndexed { i, _ -> reasons[i] == null }.minByOrNull { it.sats!! }?.provider
-                    list.forEachIndexed { i, q -> ProviderRow(q, reasons[i], q.provider == best && list.size > 1, i, creating) { onPick(q.provider) } }
+                    list.forEachIndexed { i, q -> ProviderRow(q, reasons[i], q.provider == best && list.size > 1, i, creating, onchain, BankDestination.markupPct(q.arsPerBtc, yadio)) { onPick(q.provider) } }
                 }
             } }
+            if (onchain && payjoin != null) Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(20.dp))) {
+                SettingsSwitchRow(stringResource(R.string.swap_payjoin), payjoin, onPayjoin, Modifier.testTag("cashout-payjoin"), icon = L.drawable.lucide_ic_users,
+                    enabled = creating == null, subtitle = stringResource(R.string.swap_payjoinHint))
+            }
             ErrorText(error, Modifier.fillMaxWidth())
         }
     }
 }
 
 @Composable
-private fun ProviderRow(q: SwapQuote, reason: String?, best: Boolean, index: Int, creating: String?, onClick: () -> Unit) {
+private fun ProviderRow(q: SwapQuote, reason: String?, best: Boolean, index: Int, creating: String?, onchain: Boolean, markup: Double?, onClick: () -> Unit) {
     // Rows land one after another, rising into place.
     val enter = remember { Animatable(0f) }
     LaunchedEffect(Unit) { delay(index * 70L); enter.animateTo(1f, tween(280, easing = FastOutSlowInEasing)) }
@@ -371,7 +415,10 @@ private fun ProviderRow(q: SwapQuote, reason: String?, best: Boolean, index: Int
             .clickable(enabled = usable && creating == null, onClick = onClick).padding(16.dp).testTag("provider-${q.provider}"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        ProviderLogo(q.provider, 44.dp)
+        Box {
+            ProviderLogo(q.provider, 44.dp)
+            if (markup != null) MarkupBadge(markup, Modifier.align(Alignment.BottomEnd).offset(8.dp, 6.dp), "markup-${q.provider}")
+        }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -382,7 +429,7 @@ private fun ProviderRow(q: SwapQuote, reason: String?, best: Boolean, index: Int
             Row(verticalAlignment = Alignment.CenterVertically) {
                 LwIcon(L.drawable.lucide_ic_clock, size = 12.dp, tint = Lw.MutedFg)
                 Spacer(Modifier.width(4.dp))
-                Txt(stringResource(if (q.provider == "bullbitcoin") R.string.swap_eta_bullbitcoin else R.string.swap_eta_wapu), size = 12.sp, color = Lw.MutedFg, maxLines = 1)
+                Txt(stringResource(etaRes(q.provider, onchain)), size = 12.sp, color = Lw.MutedFg, maxLines = 1)
             }
             if (reason != null) Txt(reason, size = 12.sp, color = Lw.Orange)
         }
@@ -392,6 +439,30 @@ private fun ProviderRow(q: SwapQuote, reason: String?, best: Boolean, index: Int
             Txt("sats", size = 12.sp, color = Lw.MutedFg)
         }
     }
+}
+
+/**
+ * An exchange's markup over Yadio's rate, in a small circle on its logo (a pill once the number is wider): orange when
+ * it costs more, green when it's at or under Yadio's.
+ */
+@Composable
+private fun MarkupBadge(pct: Double, modifier: Modifier, tag: String) {
+    val tone = if (Math.round(pct * 10) > 0) Lw.Orange else Lw.Green
+    Box(
+        modifier.defaultMinSize(24.dp, 24.dp).border(2.dp, Lw.Background, CircleShape).padding(2.dp).clip(CircleShape).background(tone).padding(horizontal = 3.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Txt(BankDestination.formatPct(pct), Modifier.testTag(tag), size = 9.sp, weight = FontWeight.Bold, color = Lw.Background, maxLines = 1)
+    }
+}
+
+/** Exchanges with an onchain pay-in (lawallet-nwc's ONCHAIN_PROVIDERS). */
+private val ONCHAIN_PROVIDERS = setOf("bullbitcoin")
+
+private fun etaRes(provider: String, onchain: Boolean) = when {
+    provider != "bullbitcoin" -> R.string.swap_eta_wapu
+    onchain -> R.string.swap_eta_bullbitcoinOnchain
+    else -> R.string.swap_eta_bullbitcoin
 }
 
 /** Who gets the pesos: bank logo, holder, bank and ID, CBU and alias. */
@@ -413,10 +484,11 @@ private fun RecipientCard(account: BankAccount, name: String?) = Column(Modifier
 }
 
 @Composable
-private fun ProviderInline(provider: String) = Row(verticalAlignment = Alignment.CenterVertically) {
+private fun ProviderInline(provider: String, onchain: Boolean = false) = Row(verticalAlignment = Alignment.CenterVertically) {
     ProviderLogo(provider, 22.dp)
     Spacer(Modifier.width(6.dp))
     Txt(providerName(provider), size = 14.sp)
+    if (onchain) { Spacer(Modifier.width(8.dp)); Pill(stringResource(R.string.swap_onchain), Lw.Bitcoin) }
 }
 
 // ---------- review ----------
@@ -430,6 +502,7 @@ fun CashOutReviewScreen() {
     val order = f.order
     val account = f.account
     if (order == null || account == null) { LaunchedEffect(Unit) { nav.goHome() }; return }
+    if (order.onchain) { OnchainCashOutReview(f, order, account); return }
     val slideToPay by c.prefs.slideToPay.collectAsState()
     val balance by c.wallet.balance.collectAsState()
     var paying by remember { mutableStateOf(false) }
@@ -496,12 +569,144 @@ fun CashOutReviewScreen() {
     }
 }
 
-/** Sats → exchange → bank, with chevrons drifting toward the bank while [active]. */
+/**
+ * Paying a Bull Bitcoin onchain order: the pesos and the locked rate on top, who gets them, then the bitcoin side like
+ * any onchain send (paying wallet, fee tier, fee and total). A payjoin order goes through the payjoin screen, which
+ * ends on the order; a plain one goes straight to it.
+ */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
-private fun ExchangeFlow(provider: String, bankIcon: String?, active: Boolean) {
+private fun OnchainCashOutReview(f: FlowStore.CashOut, order: Swap, account: BankAccount) {
+    val c = LocalContainer.current
+    val nav = LocalNav.current
+    val scope = rememberCoroutineScope()
+    val wallets by c.onchain.wallets.collectAsState()
+    val states by c.onchainWallets.states.collectAsState()
+    val slideToPay by c.prefs.slideToPay.collectAsState()
+    var walletId by rememberSaveable { mutableStateOf(f.onchainWallet ?: cashOutPayer(c)?.id) }
+    val w = wallets.firstOrNull { it.id == walletId }
+    val address = order.payinAddress
+    if (w == null || address == null) { LaunchedEffect(Unit) { nav.goHome() }; return }
+    val pj = order.bip21?.let(Bip21::parse)?.pj?.takeIf { Payjoin.endpoint(it) != null }
+    val joins = pj != null && c.onchainWallets.canPayjoin(w, address)
+    val fees by produceState<Fees?>(null) { value = runCatching { c.onchainWallets.fees(Chain.MAINNET) }.getOrNull() }
+    var tier by rememberSaveable { mutableStateOf(1) }
+    var custom by rememberSaveable { mutableStateOf<Double?>(null) }
+    val rate = when (tier) { 0 -> fees?.fast; 1 -> fees?.medium; 2 -> fees?.slow; else -> custom }
+    val draft by produceState<Result<OnchainDraft>?>(null, walletId, rate) {
+        value = null
+        val r = rate ?: return@produceState
+        value = runCatching { c.onchainWallets.draft(w.id, address, order.amountSats, r) }
+    }
+    val d = draft?.getOrNull()
+    // Never sends a sat more or less than the order asks: Bull Bitcoin matches the payment to the order by its amount.
+    val mismatch = d != null && !BankDestination.exactPayin(order, d.address, d.amount)
+    var picking by remember { mutableStateOf(false) }
+    var paying by remember { mutableStateOf(false) }
+    var done by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<Throwable?>(null) }
+    val paymentGate = rememberPaymentGate()
+    val deadline = BankDestination.epochMs(order.expiresAt)
+    val now by produceState(System.currentTimeMillis(), deadline) { while (deadline != null) { delay(1000); value = System.currentTimeMillis() } }
+    val leftMs = deadline?.minus(now)
+    val expired = leftMs != null && leftMs <= 0
+    // The most Bull Bitcoin's input may take from our change: one input's worth at our rate.
+    val joinFee = d?.takeIf { joins }?.let { dr -> w.script?.let { ceil(dr.feeRate * Payjoin.inputVbytes(it)).toLong() } }
+    fun leave() {
+        if (!done) c.scope.launch { c.swaps.cancel(order.id) }
+        c.flow.cashOut = f.copy(order = null)
+        nav.popBackStack()
+    }
+    BackHandler(!paying) { leave() }
+    fun pay() {
+        val dr = d?.takeIf { !mismatch } ?: return
+        paying = true; error = null
+        scope.launch {
+            if (!paymentGate(order.amountSats)) { paying = false; return@launch }
+            if (joins) {
+                // A payjoin takes up to a minute and several steps: its screen shows them, then the order.
+                c.flow.onchainSend = FlowStore.OnchainSend(w.id, address, order.amountSats, order.holderName, draft = dr, payjoin = pj, swapId = order.id)
+                c.onchainWallets.startPayjoin(dr, pj!!) { c.swaps.paidOnchain(order.id, OnchainPayin(it.txid, w.id, it.payjoin)) }
+                done = true
+                c.flow.cashOut = FlowStore.CashOut()
+                nav.navigate(R0.ONCHAIN_PAYJOIN) { popUpTo(R0.HOME) }
+                return@launch
+            }
+            runCatching { c.onchainWallets.send(dr) as SendOutcome.Sent }
+                .onSuccess {
+                    c.swaps.paidOnchain(order.id, OnchainPayin(it.txid, w.id))
+                    done = true
+                    delay(450) // the swipe lands on its check before the screen moves on
+                    c.flow.cashOut = FlowStore.CashOut()
+                    nav.navigate(R0.cashOutOrder(order.id)) { popUpTo(R0.HOME) }
+                }
+                .onFailure { error = it; paying = false }
+        }
+    }
+    Column(Modifier.fillMaxSize()) {
+        ScreenHeader(stringResource(R.string.swap_reviewTitle), { if (!paying) leave() })
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(28.dp)).padding(vertical = 24.dp, horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                ExchangeFlow(order.provider, account.icon, active = !done, onchain = true)
+                Spacer(Modifier.height(18.dp))
+                Txt(stringResource(R.string.cashOut_theyReceive), size = 14.sp, color = Lw.MutedFg)
+                AmountDisplay(ars(order.amountArs), "ARS", figureTag = "cashout-review-amount")
+                MutedText("${stringResource(R.string.cashOut_youPay)} ${stringResource(R.string.common_sats, Currencies.formatSats(order.amountSats))}")
+                if (leftMs != null) {
+                    Spacer(Modifier.height(10.dp))
+                    if (expired) Txt(stringResource(R.string.swap_rateExpired), size = 13.sp, color = Lw.Red)
+                    else Txt(stringResource(R.string.swap_lockedFor, "%d:%02d".format(leftMs / 60_000, leftMs / 1000 % 60)), size = 13.sp, color = if (leftMs < 60_000) Lw.Orange else Lw.MutedFg, modifier = Modifier.testTag("cashout-countdown"))
+                }
+            }
+            RecipientCard(account, order.holderName ?: f.holderName)
+            if (pj != null) PayjoinNote(joins, stringResource(R.string.swap_payjoinBody))
+            SettingsGroup {
+                val others = payingWallets(c, Chain.MAINNET).count { !it.watchOnly && !it.multisig } > 1
+                SettingsRow(
+                    stringResource(R.string.onchain_send_from), if (others && !paying) ({ picking = true }) else null, Modifier.testTag("cashout-onchain-wallet"),
+                    leading = { OnchainMark(w, 32) }, value = w.name, trailing = if (others) null else ({}),
+                )
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Txt(stringResource(R.string.send_networkFee), Modifier.padding(start = 4.dp), size = 13.sp, weight = FontWeight.Medium, color = Lw.MutedFg)
+                FeeTiers(fees, tier, { tier = it }, custom, { custom = it })
+            }
+            Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(20.dp)).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                KeyValueRow(stringResource(R.string.cashOut_via), providerName(order.provider)) { ProviderInline(order.provider, onchain = true) }
+                BankDestination.arsPerBtc(order)?.let { KeyValueRow(stringResource(R.string.swap_rateLabel), stringResource(R.string.swap_rate, arsPerSat(it))) }
+                KeyValueRow(stringResource(R.string.send_networkFee), d?.let { stringResource(R.string.common_sats, Currencies.formatSats(it.fee)) } ?: "…")
+                if (joinFee != null && joinFee > 0) KeyValueRow(stringResource(R.string.onchain_payjoin_fee), stringResource(R.string.onchain_payjoin_feeUpTo, Currencies.formatSats(joinFee)))
+                KeyValueRow(stringResource(R.string.onchain_send_total), d?.let { stringResource(R.string.common_sats, Currencies.formatSats(it.amount + it.fee)) } ?: "…")
+            }
+            ErrorText(if (mismatch) stringResource(R.string.swap_amountMismatch) else onchainError(error ?: draft?.exceptionOrNull()), Modifier.fillMaxWidth())
+            if (expired && !paying && !done) LwButton(stringResource(R.string.swap_newQuote), { leave() }, Modifier.fillMaxWidth(), BtnVariant.Secondary)
+            Spacer(Modifier.height(4.dp))
+        }
+        val ready = d != null && !mismatch && !expired && !done
+        if (slideToPay) SwipeButton(stringResource(R.string.swap_slideToSend), ::pay, loading = paying, done = done, modifier = Modifier.navigationBarsPadding().padding(16.dp), enabled = ready)
+        else Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            LwButton(stringResource(R.string.common_cancel), { leave() }, Modifier.weight(1f), BtnVariant.Secondary, enabled = !paying && !done)
+            LwButton(stringResource(R.string.cashOut_pay, Currencies.formatSats(order.amountSats)), ::pay, Modifier.weight(1f).testTag("cashout-pay"), BtnVariant.Theme, enabled = ready, loading = paying)
+        }
+    }
+    if (picking) LwBottomSheet({ picking = false }, "cashout-wallet-sheet") {
+        payingWallets(c, Chain.MAINNET).filter { !it.watchOnly && !it.multisig }.forEach { o ->
+            SettingsRow(o.name, { walletId = o.id; picking = false }, leading = { OnchainMark(o, 36) }, subtitle = onchainSubtitle(o),
+                value = states[o.id]?.balance?.let { Currencies.formatSats(it.total) }, trailing = { if (o.id == walletId) LwIcon(L.drawable.lucide_ic_check, size = 18.dp, tint = Lw.Bitcoin) })
+        }
+        Spacer(Modifier.height(16.dp).navigationBarsPadding())
+    }
+}
+
+/** Sats (Lightning, or onchain bitcoin) → exchange → bank, with chevrons drifting toward the bank while [active]. */
+@Composable
+private fun ExchangeFlow(provider: String, bankIcon: String?, active: Boolean, onchain: Boolean = false) {
     val t = if (active) rememberInfiniteTransition(label = "flow").animateFloat(0f, 1f, infiniteRepeatable(tween(1300, easing = LinearEasing)), label = "drift") else null
+    val tone = if (onchain) Lw.Bitcoin else Lw.Gold
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(44.dp).glass(CircleShape, GlassLevel.Strong, tint = Lw.Gold.copy(alpha = 0.15f)), contentAlignment = Alignment.Center) { LwIcon(L.drawable.lucide_ic_zap, size = 20.dp, tint = Lw.Gold) }
+        Box(Modifier.size(44.dp).glass(CircleShape, GlassLevel.Strong, tint = tone.copy(alpha = 0.15f)), contentAlignment = Alignment.Center) {
+            LwIcon(if (onchain) L.drawable.lucide_ic_bitcoin else L.drawable.lucide_ic_zap, size = 20.dp, tint = tone)
+        }
         Chevrons(t)
         ProviderLogo(provider, 44.dp)
         Chevrons(t)
@@ -528,6 +733,7 @@ fun CashOutOrderScreen(id: String) {
     val context = LocalContext.current
     val swaps by c.swaps.swaps.collectAsState()
     val swap = swaps.firstOrNull { it.id == id }
+    val payin = c.swaps.payins.collectAsState().value[id]
     DisposableEffect(id) {
         c.swaps.watching.value = id
         onDispose { if (c.swaps.watching.value == id) c.swaps.watching.value = null }
@@ -538,7 +744,7 @@ fun CashOutOrderScreen(id: String) {
         if (swap == null) { LoadingBox(Modifier.weight(1f)); return@Column }
         val pending = swap.status == "PENDING"
         val now by produceState(System.currentTimeMillis(), pending) { while (pending) { delay(1000); value = System.currentTimeMillis() } }
-        val phase = BankDestination.phase(swap, now)
+        val phase = BankDestination.phase(swap, now, sent = payin != null)
         val recipient = c.swaps.recipientFor(swap.destination)
         var busy by remember { mutableStateOf(false) }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -552,13 +758,14 @@ fun CashOutOrderScreen(id: String) {
                 AmountDisplay(ars(swap.amountArs), "ARS")
                 MutedText(stringResource(R.string.common_sats, Currencies.formatSats(swap.amountSats)))
             }
-            Timeline(swap, phase)
+            Timeline(swap, phase, payin)
             RecipientCard(recipient?.account ?: BankAccount(swap.destination.takeIf { it.length == 22 }.orEmpty(), alias = swap.destination.takeIf { it.length != 22 }), swap.holderName ?: recipient?.holderName)
             Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(20.dp)).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Txt(stringResource(R.string.swap_details), size = 15.sp, weight = FontWeight.SemiBold)
-                KeyValueRow(stringResource(R.string.cashOut_via), providerName(swap.provider)) { ProviderInline(swap.provider) }
+                KeyValueRow(stringResource(R.string.cashOut_via), providerName(swap.provider)) { ProviderInline(swap.provider, swap.onchain) }
                 BankDestination.arsPerBtc(swap)?.let { KeyValueRow(stringResource(R.string.swap_rateLabel), stringResource(R.string.swap_rate, arsPerSat(it))) }
                 KeyValueRow(stringResource(R.string.cashOut_youPay), stringResource(R.string.common_sats, Currencies.formatSats(swap.amountSats)))
+                payin?.joined?.let { KeyValueRow(stringResource(R.string.onchain_payjoin), stringResource(if (it) R.string.onchain_payjoin_joined else R.string.onchain_payjoin_regular)) }
                 val fmt = remember { DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT) }
                 BankDestination.epochMs(swap.createdAt)?.let { KeyValueRow(stringResource(R.string.swap_created), fmt.format(Date(it))) }
                 BankDestination.epochMs(swap.paidAt)?.let { KeyValueRow(stringResource(R.string.swap_paid), fmt.format(Date(it))) }
@@ -566,6 +773,21 @@ fun CashOutOrderScreen(id: String) {
                 val orderRef = swap.externalId ?: swap.id
                 CopyRow(stringResource(R.string.swap_order), orderRef)
                 swap.paymentHash?.let { CopyRow(stringResource(R.string.swap_paymentHash), it) }
+                swap.payinAddress?.let { CopyRow(stringResource(R.string.swap_depositAddress), it) }
+                payin?.let { CopyRow(stringResource(R.string.onchain_tx_id), it.txid) }
+            }
+            // The payin, with its confirmations and Speed up.
+            if (payin != null && c.onchain.wallets.collectAsState().value.any { it.id == payin.walletId }) LwButton(
+                stringResource(R.string.swap_viewTx), { nav.navigate(R0.onchainTx(payin.walletId, payin.txid)) }, Modifier.fillMaxWidth().testTag("cashout-view-tx"),
+                BtnVariant.Secondary, leading = { LwIcon(L.drawable.lucide_ic_bitcoin, size = 18.dp, tint = Lw.Bitcoin) },
+            )
+            // An onchain order left unpaid (the app closed on its review): pay it from here while its rate holds.
+            if (phase == Phase.Awaiting && swap.onchain && swap.payinAddress != null) cashOutPayer(c)?.let { payer ->
+                LwButton(stringResource(R.string.swap_payNow), {
+                    c.flow.cashOut = FlowStore.CashOut(recipient?.account ?: BankAccount(swap.destination.takeIf { it.length == 22 }.orEmpty(), alias = swap.destination.takeIf { it.length != 22 }),
+                        swap.amountArs, swap.provider, swap.holderName ?: recipient?.holderName.orEmpty(), swap, payer.id)
+                    nav.navigate(R0.CASHOUT_REVIEW)
+                }, Modifier.fillMaxWidth().testTag("cashout-pay-now"), BtnVariant.Theme)
             }
             if (phase == Phase.Completed && (swap.receiptUrl != null || swap.provider == "bullbitcoin")) Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 val receiptFailed = stringResource(R.string.swap_receiptFailed)
@@ -659,14 +881,18 @@ private fun StatusHero(phase: Phase, provider: String) {
     }
 }
 
-/** Order created → Lightning payment → the exchange's bank transfer → pesos delivered; the line fills as it goes. */
+/**
+ * Order created → the Lightning payment (or onchain transaction) → the exchange's bank transfer → pesos delivered; the
+ * line fills as it goes. An onchain transaction sent from here stays live until Bull Bitcoin sees it ([payin]).
+ */
 @Composable
-private fun Timeline(swap: Swap, phase: Phase) {
+private fun Timeline(swap: Swap, phase: Phase, payin: io.lawallet.wallet.app.OnchainPayin?) {
     val brand = LocalBrand.current
+    val unseen = swap.onchain && swap.paidAt == null && payin != null
     // Steps done; the one after them is live (or where it stopped).
     val done = when (phase) {
         Phase.Awaiting -> 1
-        Phase.Transferring -> 2
+        Phase.Transferring -> if (unseen) 1 else 2
         Phase.Completed -> 4
         Phase.Failed -> 2
         Phase.Expired, Phase.Canceled -> 1
@@ -675,8 +901,9 @@ private fun Timeline(swap: Swap, phase: Phase) {
     val fill by animateFloatAsState(done.toFloat(), tween(700, easing = FastOutSlowInEasing), label = "timeline")
     val steps = listOf(
         stringResource(R.string.swap_step_created) to null,
-        stringResource(R.string.swap_step_lightning) to null,
-        stringResource(R.string.swap_step_bank, providerName(swap.provider)) to listOfNotNull(swap.providerStatus, stringResource(if (swap.provider == "bullbitcoin") R.string.swap_eta_bullbitcoin else R.string.swap_eta_wapu).takeIf { phase == Phase.Transferring }).joinToString(" · ").ifEmpty { null },
+        if (swap.onchain) stringResource(R.string.swap_step_onchain) to stringResource(if (unseen) R.string.swap_txWaiting else R.string.swap_txSeen).takeIf { payin != null || swap.paidAt != null }
+        else stringResource(R.string.swap_step_lightning) to null,
+        stringResource(R.string.swap_step_bank, providerName(swap.provider)) to listOfNotNull(swap.providerStatus, stringResource(etaRes(swap.provider, swap.onchain)).takeIf { phase == Phase.Transferring }).joinToString(" · ").ifEmpty { null },
         stringResource(R.string.swap_step_delivered) to null,
     )
     val pulse = rememberInfiniteTransition(label = "step").animateFloat(0.4f, 1f, infiniteRepeatable(tween(900), androidx.compose.animation.core.RepeatMode.Reverse), label = "pulse")
@@ -754,7 +981,7 @@ internal fun PendingSwapCard(swap: Swap, onClick: () -> Unit) {
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Txt(swap.holderName ?: stringResource(R.string.swap_bankAccount), size = 14.sp, weight = FontWeight.Medium, maxLines = 1)
-                Txt(stringResource(R.string.cashOut_status_PENDING) + " · " + providerName(swap.provider), size = 12.sp, color = Lw.MutedFg, maxLines = 1)
+                Txt(listOfNotNull(stringResource(R.string.cashOut_status_PENDING), providerName(swap.provider), stringResource(R.string.swap_onchain).takeIf { swap.onchain }).joinToString(" · "), size = 12.sp, color = Lw.MutedFg, maxLines = 1)
             }
             Column(horizontalAlignment = Alignment.End) {
                 Txt("ARS ${ars(swap.amountArs)}", size = 14.sp, weight = FontWeight.SemiBold)
