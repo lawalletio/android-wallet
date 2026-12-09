@@ -254,7 +254,8 @@ fun SettingsSwitchRow(
     value: String? = null,
     enabled: Boolean = true,
     switchModifier: Modifier = Modifier,
-) = SettingsRow(label, if (enabled) ({ onCheckedChange(!checked) }) else null, modifier, icon, value) {
+    subtitle: String? = null,
+) = SettingsRow(label, if (enabled) ({ onCheckedChange(!checked) }) else null, modifier, icon, value, subtitle = subtitle) {
     androidx.compose.material3.Switch(checked, onCheckedChange, switchModifier, enabled = enabled, colors = lwSwitchColors())
 }
 

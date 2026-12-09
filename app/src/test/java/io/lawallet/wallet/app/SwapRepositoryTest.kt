@@ -8,6 +8,9 @@ import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -85,5 +88,27 @@ class SwapRepositoryTest {
         assertNull(swaps.byHash(""))
         assertNull(swaps.byHash("nope"))
         assertEquals("s1", swaps.byId("s1")?.id)
+    }
+
+    @Test fun onchainOrderAsksForPayjoinAndItsTxFindsIt() {
+        loggedIn()
+        h.instance.on("POST /api/wallet/swaps/onchain", """{"id":"o1","provider":"bullbitcoin","network":"bitcoin","destination":"${ana.cvu}","amountArs":20000,"amountSats":20000,"bolt11":null,"payinAddress":"bc1qdeposit","bip21":"bitcoin:bc1qdeposit?amount=0.0002&pj=https://pj.example/X%23RK1","createdAt":"2026-12-09T00:00:00Z"}""")
+        val order = runBlocking { swaps.createOnchain(20_000.0, ana, "Ana", payjoin = true) }
+        val body = kotlinx.serialization.json.Json.parseToJsonElement(h.instance.bodies[h.instance.hits.indexOf("POST /api/wallet/swaps/onchain")]).jsonObject
+        assertEquals("true", body["payjoin"].toString())
+        assertEquals(ana.cvu, body["destination"]!!.jsonPrimitive.content)
+        assertTrue(order.onchain)
+        assertEquals("", order.bolt11) // null from the server
+        assertEquals("Ana", swaps.recipients.value.single().holderName)
+
+        // Not ours until this phone sends to it; then its tx (and a sped-up replacement) leads back to the order.
+        assertNull(swaps.byHash("tx1"))
+        swaps.paidOnchain("o1", OnchainPayin("tx1", "w1", joined = true))
+        assertEquals("o1", swaps.byHash("tx1")?.id)
+        swaps.replaced("tx1", "tx2")
+        assertNull(swaps.byHash("tx1"))
+        assertEquals("o1", swaps.byHash("tx2")?.id)
+        // Kept across restarts.
+        assertEquals(OnchainPayin("tx2", "w1", true), SwapRepository(h.context, h.session, h.prefs, h.wallet, h.scope).payins.value["o1"])
     }
 }

@@ -28,10 +28,15 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.MapSerializer
+import kotlinx.serialization.builtins.serializer
 import java.util.concurrent.TimeUnit
 
 /** A bank account paid before, with the name the user confirmed for it. */
 @Serializable data class BankRecipient(val account: BankAccount, val holderName: String, val usedAt: Long)
+
+/** The transaction this phone sent to an onchain order's deposit address ([joined]: null when payjoin wasn't tried). */
+@Serializable data class OnchainPayin(val txid: String, val walletId: String, val joined: Boolean? = null)
 
 /**
  * ARS cash-out orders (lawallet-nwc swaps): the account's orders, saved bank recipients, CBU/alias lookups, and the
@@ -54,6 +59,10 @@ class SwapRepository(
 
     private val _recipients = MutableStateFlow(prefs.cached(RECIPIENTS, RECIPIENT_LIST).orEmpty())
     val recipients: StateFlow<List<BankRecipient>> = _recipients
+
+    private val _payins = MutableStateFlow(prefs.cached(PAYINS, PAYIN_MAP).orEmpty())
+    /** Onchain orders paid from here, by order id: Bull Bitcoin only says so once it sees the transaction. */
+    val payins: StateFlow<Map<String, OnchainPayin>> = _payins
 
     private val _notices = MutableSharedFlow<Swap>(extraBufferCapacity = 8)
     /** An order that left PENDING after its sats were sent: delivered or failed. */
@@ -87,7 +96,10 @@ class SwapRepository(
     }
 
     fun byId(id: String) = _swaps.value.firstOrNull { it.id == id }
-    fun byHash(hash: String) = hash.takeIf { it.isNotEmpty() }?.let { h -> _swaps.value.firstOrNull { it.paymentHash == h } }
+    /** The order a Lightning payment ([hash]) or an onchain send of ours (its txid) paid. */
+    fun byHash(hash: String) = hash.takeIf { it.isNotEmpty() }?.let { h ->
+        _swaps.value.firstOrNull { it.paymentHash == h } ?: _payins.value.entries.firstOrNull { it.value.txid == h }?.let { byId(it.key) }
+    }
 
     /** The account's orders from the server (any device), newest 50. */
     suspend fun refresh() {
@@ -147,6 +159,26 @@ class SwapRepository(
         remember(BankRecipient(account, holderName ?: swap.holderName.orEmpty(), System.currentTimeMillis()))
         put(swap, notify = false)
         return swap
+    }
+
+    /** An onchain order: Bull Bitcoin's deposit address to pay from an onchain wallet. */
+    suspend fun createOnchain(amountArs: Double, account: BankAccount, holderName: String?, payjoin: Boolean): Swap {
+        val swap = api.createOnchainSwap(amountArs, account.cvu.takeIf { it.length == 22 } ?: account.alias ?: account.cvu, holderName, payjoin)
+        remember(BankRecipient(account, holderName ?: swap.holderName.orEmpty(), System.currentTimeMillis()))
+        put(swap, notify = false)
+        return swap
+    }
+
+    /** [txid] went out to [id]'s deposit address: the order is on its way, before Bull Bitcoin sees it. */
+    fun paidOnchain(id: String, payin: OnchainPayin) = savePayins(_payins.value + (id to payin))
+
+    /** A sped-up (replaced) send keeps its order. */
+    fun replaced(txid: String, newTxid: String) =
+        _payins.value.entries.firstOrNull { it.value.txid == txid }?.let { (id, p) -> savePayins(_payins.value + (id to p.copy(txid = newTxid))) }
+
+    private fun savePayins(next: Map<String, OnchainPayin>) {
+        _payins.value = next
+        prefs.setCached(PAYINS, PAYIN_MAP, next)
     }
 
     /** Pays the order's invoice from the wallet in use and tells the server (best effort; polling catches up). */
@@ -210,6 +242,8 @@ class SwapRepository(
     private companion object {
         const val SWAPS = "swaps"
         const val RECIPIENTS = "bank-recipients"
+        const val PAYINS = "swap-payins"
+        val PAYIN_MAP = MapSerializer(String.serializer(), OnchainPayin.serializer())
         val SWAP_LIST = ListSerializer(Swap.serializer())
         val RECIPIENT_LIST = ListSerializer(BankRecipient.serializer())
         val DONE = setOf("COMPLETED", "FAILED")

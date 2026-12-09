@@ -699,6 +699,20 @@
     <string name="cards_linkedTo">%1$s now pays from %2$s</string>
     <string name="swap_delivered">Delivered</string>
     <string name="swap_removeSaved">Remove from list</string>
+    <string name="swap_onchain">On-chain</string>
+    <string name="swap_lightningOnly">Lightning only</string>
+    <string name="swap_payjoin">Use payjoin</string>
+    <string name="swap_payjoinHint">Bull Bitcoin adds a coin of its own to your transaction: more privacy, nothing extra to do.</string>
+    <string name="swap_payjoinBody">Bull Bitcoin adds one of its own coins to this transaction, so anyone watching the blockchain can\'t tell how much you paid. If it doesn\'t answer within a minute, it goes out as a regular transaction.</string>
+    <string name="swap_eta_bullbitcoinOnchain">Pesos once it confirms</string>
+    <string name="swap_step_onchain">Bitcoin transaction</string>
+    <string name="swap_txWaiting">Sent · waiting for Bull Bitcoin to see it</string>
+    <string name="swap_txSeen">Received by Bull Bitcoin</string>
+    <string name="swap_depositAddress">Deposit address</string>
+    <string name="swap_viewTx">View transaction</string>
+    <string name="swap_payNow">Pay from my Bitcoin wallet</string>
+    <string name="swap_viewOrder">View order</string>
+    <string name="swap_txOrder">Pesos to %1$s · see the order</string>
 
     <!-- Onchain wallets: engine-backed screens -->
     <string name="onchain_signet">Signet</string>

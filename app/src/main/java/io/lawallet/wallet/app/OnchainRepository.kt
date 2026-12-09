@@ -631,12 +631,13 @@ class OnchainRepository(context: Context, private val store: OnchainStore, priva
 
     /**
      * Sends [draft] as a payjoin to [pj], on the app's scope so it finishes (or falls back to the original) even if
-     * its screen goes away; [payjoinRun] follows it.
+     * its screen goes away; [payjoinRun] follows it. [onSent] gets what went out (the payjoin or its fallback).
      */
-    fun startPayjoin(draft: OnchainDraft, pj: String) {
+    fun startPayjoin(draft: OnchainDraft, pj: String, onSent: (SendOutcome.Sent) -> Unit = {}) {
         _payjoin.value = PayjoinRun()
         scope.launch {
             runCatching { send(draft, pj) { r -> _payjoin.value = r } }
+                .onSuccess { (it as? SendOutcome.Sent)?.let(onSent) }
                 .onFailure { e -> _payjoin.update { (it ?: PayjoinRun()).copy(error = e) } }
         }
     }

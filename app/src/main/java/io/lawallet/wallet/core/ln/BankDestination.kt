@@ -32,14 +32,17 @@ object BankDestination {
 
     enum class Phase { Awaiting, Transferring, Completed, Failed, Expired, Canceled }
 
-    /** The server only says PENDING; paid and the deadline split it (swap-shared.tsx). */
-    fun phase(swap: Swap, nowMs: Long = System.currentTimeMillis()): Phase = when (swap.status) {
+    /**
+     * The server only says PENDING; paid and the deadline split it (swap-shared.tsx). [sent]: this phone broadcast the
+     * onchain payin, which Bull Bitcoin may not have seen yet; a tx sent before the deadline still counts after it.
+     */
+    fun phase(swap: Swap, nowMs: Long = System.currentTimeMillis(), sent: Boolean = false): Phase = when (swap.status) {
         "COMPLETED" -> Phase.Completed
         "FAILED" -> Phase.Failed
         "EXPIRED" -> Phase.Expired
         "CANCELED" -> Phase.Canceled
         else -> when {
-            swap.paidAt != null -> Phase.Transferring
+            swap.paidAt != null || sent -> Phase.Transferring
             epochMs(swap.expiresAt)?.let { it < nowMs } == true -> Phase.Expired
             else -> Phase.Awaiting
         }

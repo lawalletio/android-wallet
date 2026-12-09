@@ -96,6 +96,13 @@ fun OnchainPayjoinScreen() {
     if (r == null || draft == null) { LeaveWhenGone(); return }
     // Nothing to go back to while it runs: the payment is on its way either way.
     BackHandler(enabled = !r.finished) {}
+    // A cash-out's payin ends on its order (where the pesos are), sent or not.
+    val swap = s.swapId
+    if (swap != null) {
+        val toOrder = { c.flow.onchainSend = null; nav.navigate(R0.cashOutOrder(swap)) { popUpTo(R0.HOME) } }
+        PayjoinProgress(r, onBack = toOrder, onReceipt = toOrder, receiptLabel = stringResource(R.string.swap_viewOrder))
+        return
+    }
     PayjoinProgress(r, onBack = { nav.popBackStack() }, onReceipt = {
         c.flow.onchainSend = s.copy(draft = draft.copy(fee = draft.fee + r.extraFee), txid = r.txid, joined = r.joined)
         nav.navigate(R0.ONCHAIN_SENT) { popUpTo(R0.HOME) }
@@ -104,7 +111,7 @@ fun OnchainPayjoinScreen() {
 
 /** The payjoin's story: what's happening now, the money moving, and every step with what it did. */
 @Composable
-fun PayjoinProgress(run: PayjoinRun, onBack: () -> Unit, onReceipt: () -> Unit) {
+fun PayjoinProgress(run: PayjoinRun, onBack: () -> Unit, onReceipt: () -> Unit, receiptLabel: String = stringResource(R.string.onchain_pj_receipt)) {
     Column(Modifier.fillMaxSize()) {
         ScreenHeader(stringResource(R.string.onchain_payjoin), if (run.finished) onBack else null)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -115,7 +122,7 @@ fun PayjoinProgress(run: PayjoinRun, onBack: () -> Unit, onReceipt: () -> Unit) 
         Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp)) {
             when {
                 run.error != null -> LwButton(stringResource(R.string.common_back), onBack, Modifier.fillMaxWidth(), BtnVariant.Secondary)
-                run.finished -> LwButton(stringResource(R.string.onchain_pj_receipt), onReceipt, Modifier.fillMaxWidth().testTag("payjoin-receipt"), BtnVariant.Theme)
+                run.finished -> LwButton(receiptLabel, onReceipt, Modifier.fillMaxWidth().testTag("payjoin-receipt"), BtnVariant.Theme)
             }
         }
     }

@@ -38,6 +38,14 @@ class BankDestinationTest {
         assertEquals(Phase.Failed, BankDestination.phase(s.copy(status = "FAILED"), now))
     }
 
+    @Test fun anOnchainTxSentHereIsOnItsWayEvenPastTheDeadline() {
+        val now = java.time.Instant.parse("2026-11-23T12:00:00Z").toEpochMilli()
+        val s = Swap("s", "bullbitcoin", status = "PENDING", network = "bitcoin", expiresAt = "2026-11-23T11:59:00Z")
+        assertEquals(Phase.Expired, BankDestination.phase(s, now))
+        assertEquals(Phase.Transferring, BankDestination.phase(s, now, sent = true))
+        assertEquals(Phase.Completed, BankDestination.phase(s.copy(status = "COMPLETED"), now, sent = true))
+    }
+
     @Test fun rateIsWhatTheInvoiceBought() {
         assertEquals(100_000_000.0, BankDestination.arsPerBtc(Swap("s", "wapu", amountArs = 50_000.0, amountSats = 50_000))!!, 0.001)
         assertNull(BankDestination.arsPerBtc(Swap("s", "wapu", amountSats = 0)))

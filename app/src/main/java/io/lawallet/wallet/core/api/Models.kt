@@ -30,6 +30,8 @@ data class InstanceSettings(
 ) {
     val swapsEnabled get() = integration_bullbitcoin == "true" || integration_wapu == "true"
     val bankLookupEnabled get() = integration_alias == "true"
+    /** Onchain BTC → ARS: Bull Bitcoin only. */
+    val onchainSwapsEnabled get() = integration_bullbitcoin == "true"
     val emailLoginEnabled get() = email_login_enabled == "true"
     val lncurlAutoCreate get() = lncurl_auto_create == "true"
     val lncurlEnabled get() = lncurl_enabled == "true"
@@ -342,5 +344,12 @@ data class Swap(
     val paidAt: String? = null,
     val createdAt: String? = null,
     val updatedAt: String? = null,
-)
+    /** "lightning" (pays [bolt11]) or "bitcoin" (Bull Bitcoin onchain: send [amountSats] to [payinAddress]). */
+    val network: String = "lightning",
+    val payinAddress: String? = null,
+    /** The deposit as a `bitcoin:` URI; Bull Bitcoin's own, with a BIP-77 `pj=` when the order asked for payjoin. */
+    val bip21: String? = null,
+) {
+    val onchain get() = network == "bitcoin"
+}
 @Serializable data class SwapPage(val items: List<Swap> = emptyList(), val total: Int = 0)

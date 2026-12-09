@@ -455,11 +455,19 @@ internal fun phraseSummary(w: OnchainWallet) = pluralStringResource(R.plurals.on
 @Composable
 private fun OnchainActivity(sheet: ActivitySheet, w: OnchainWallet, txs: List<OnchainTx>, pin: Modifier) {
     val nav = LocalNav.current
+    val c = io.lawallet.wallet.ui.LocalContainer.current
     val labels = rememberDayLabels()
     // Confirming: in the mempool or under six blocks deep (without a tip yet, only the unconfirmed ones).
-    val tip by io.lawallet.wallet.ui.LocalContainer.current.onchainWallets.tip(w.chain).collectAsState()
+    val tip by c.onchainWallets.tip(w.chain).collectAsState()
     fun confirming(t: OnchainTx) = t.pending || (tip != null && t.confirmations(tip) < SAFE_CONFIRMATIONS)
-    val pending = remember(txs, tip) { txs.filter(::confirming) }
+    // ARS cash-outs paid onchain (from this wallet, or elsewhere) are pinned on top until the pesos land; their tx hides meanwhile.
+    val swaps by c.swaps.swaps.collectAsState()
+    val payins by c.swaps.payins.collectAsState()
+    val pinned = remember(swaps, payins, w.id) {
+        swaps.filter { it.onchain && it.status == "PENDING" && (it.paidAt != null || it.id in payins) && payins[it.id]?.walletId.let { id -> id == null || id == w.id } }
+    }
+    val hidden = remember(pinned, payins) { pinned.mapNotNull { payins[it.id]?.txid }.toSet() }
+    val pending = remember(txs, tip, hidden) { txs.filter { confirming(it) && it.txid !in hidden } }
     val done = remember(txs, tip) { txs.filterNot(::confirming).map { it.toTx() } }
     val rows = remember(done) { activityRows(done, months = true) { true } }
     val paging = remember { ActivityPaging().apply { hasMore = false } }
@@ -468,11 +476,13 @@ private fun OnchainActivity(sheet: ActivitySheet, w: OnchainWallet, txs: List<On
         SheetTitle(sheet, pin)
         Box(Modifier.weight(1f).sheetTailFade(sheet)) {
             LazyColumn(Modifier.fillMaxSize().testTag("onchain-activity"), contentPadding = PaddingValues(bottom = 260.dp)) {
+                items(pinned.size, key = { "s:" + pinned[it].id }) { i -> PendingSwapCard(pinned[i]) { nav.navigate(R0.cashOutOrder(pinned[i].id)) } }
                 if (pending.isNotEmpty()) {
                     item("pending-title") { Txt(stringResource(R.string.onchain_confirming), Modifier.padding(start = 16.dp, top = 12.dp, bottom = 8.dp), size = 12.sp, weight = FontWeight.Medium, color = Lw.MutedFg) }
                     items(pending.size, key = { "p:" + pending[it].txid }) { i -> PendingRow(pending[i], pending[i].confirmations(tip)) { nav.navigate(R0.onchainTx(w.id, pending[i].txid)) } }
                 }
-                if (done.isNotEmpty()) activityList(rows, done, labels, paging) { nav.navigate(R0.onchainTx(w.id, it.paymentHash)) }
+                // A cash-out's tx opens its order (where the pesos went); the tx is a tap away from there.
+                if (done.isNotEmpty()) activityList(rows, done, labels, paging) { t -> nav.navigate(c.swaps.byHash(t.paymentHash)?.let { R0.cashOutOrder(it.id) } ?: R0.onchainTx(w.id, t.paymentHash)) }
             }
         }
     }
