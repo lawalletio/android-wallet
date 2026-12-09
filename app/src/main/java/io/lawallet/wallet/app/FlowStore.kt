@@ -26,7 +26,8 @@ class FlowStore {
     /** Same, for the USDT page. */
     var revealUsdt = false
     /** A USDT transfer in progress: from which wallet, to where, how much (micro-USDT), its quote, then its txid. */
-    data class UsdtSend(val walletId: String, val address: String, val amount: Long? = null, val quote: io.lawallet.wallet.core.token.Quote? = null, val txid: String? = null)
+    /** [handle]: the `user@domain` the user typed when [address] came from its UMA settlement options. */
+    data class UsdtSend(val walletId: String, val address: String, val amount: Long? = null, val quote: io.lawallet.wallet.core.token.Quote? = null, val txid: String? = null, val handle: String? = null)
     var usdtSend: UsdtSend? = null
     /** One of the account's cards was just tapped on the phone: My Cards brings it to the front, then clears this. */
     val focusCard = MutableStateFlow<String?>(null)

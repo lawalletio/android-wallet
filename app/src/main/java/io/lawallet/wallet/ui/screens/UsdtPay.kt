@@ -56,11 +56,17 @@ import io.lawallet.wallet.app.FlowStore
 import io.lawallet.wallet.app.TokenState
 import io.lawallet.wallet.app.TokenWallet
 import io.lawallet.wallet.core.fx.Currencies
+import io.lawallet.wallet.core.ln.Destination
+import io.lawallet.wallet.core.ln.DestinationParser
+import io.lawallet.wallet.core.ln.LnurlException
 import io.lawallet.wallet.core.token.Family
 import io.lawallet.wallet.core.token.Quote
+import io.lawallet.wallet.core.token.TokenNetwork
+import io.lawallet.wallet.core.token.TokenTarget
 import io.lawallet.wallet.core.token.TxState
 import io.lawallet.wallet.core.token.Usdt
 import io.lawallet.wallet.core.token.formatNative
+import io.lawallet.wallet.core.token.isAddress
 import io.lawallet.wallet.core.token.parseNative
 import io.lawallet.wallet.core.token.parseTokenTarget
 import io.lawallet.wallet.ui.LeaveWhenGone
@@ -220,25 +226,44 @@ internal fun TopUpSheet(w: TokenWallet, s: TokenState?, onDismiss: () -> Unit) {
 
 // ---- send -------------------------------------------------------------------------------------------------------
 
-/** Where to: an address or payment link (`tron:`, `ethereum:` EIP-681), typed, pasted or scanned. */
+/**
+ * Where to: an address or payment link (`tron:`, `ethereum:` EIP-681), typed, pasted or scanned, or a `user@domain`
+ * (`$user@domain`) whose LNURL-pay lists UMA settlement options with USDT, as Tether Wallet's tether.me usernames do.
+ */
 @Composable
 fun UsdtSendScreen(from: String?) {
     val c = LocalContainer.current
     val nav = LocalNav.current
     val context = LocalContext.current
     val wallets by c.tokens.wallets.collectAsState()
-    var text by rememberSaveable { mutableStateOf(c.flow.usdtSend?.address.orEmpty()) }
+    var text by rememberSaveable { mutableStateOf(c.flow.usdtSend?.let { it.handle ?: it.address }.orEmpty()) }
     var scanning by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val current = wallets.firstOrNull { it.id == from } ?: wallets.firstOrNull { it.isPrimary } ?: wallets.firstOrNull()
     if (current == null) { LeaveWhenGone(); return }
-    val target = remember(text) { parseTokenTarget(text) }
+    val handle = remember(text) { text.removePrefix("$").takeIf { DestinationParser.isLightningAddress(it) }?.lowercase() }
+    // This wallet's network first, then the user's other wallets', then the rest (so "add a wallet on X" can show).
+    val layers = (listOf(current.network) + wallets.map { it.network } + TokenNetwork.entries).distinct()
+    val resolved by produceState<Result<TokenTarget?>?>(null, handle, layers) {
+        value = null
+        val h = handle ?: return@produceState
+        delay(400) // typing
+        value = runCatching {
+            val url = (DestinationParser.parse(h) as Destination.LnurlPay).lnurlpUrl
+            c.lnurl.settlementAddress(url, "usdt", layers.map { it.name.lowercase() })?.let { (layer, address) ->
+                val n = TokenNetwork.entries.first { it.name.lowercase() == layer }
+                if (!n.isAddress(address)) throw LnurlException("Recipient returned an invalid address", "invalidAddress")
+                TokenTarget(n, address)
+            }
+        }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+    }
+    val target = remember(text) { parseTokenTarget(text) } ?: resolved?.getOrNull()
     val other = target != null && target.network != current.network
     val self = target != null && !other && target.address.equals(current.address, ignoreCase = true)
     val payer = if (other) wallets.firstOrNull { it.network == target!!.network && it.isPrimary } ?: wallets.firstOrNull { it.network == target!!.network } else null
     fun go(walletId: String) {
         val t = target ?: return
-        c.flow.usdtSend = FlowStore.UsdtSend(walletId, t.address, t.amount)
+        c.flow.usdtSend = FlowStore.UsdtSend(walletId, t.address, t.amount, handle = handle)
         nav.navigate(if (t.amount != null) R0.USDT_SEND_REVIEW else R0.USDT_SEND_AMOUNT)
     }
     Column(Modifier.fillMaxSize().imePadding()) {
@@ -278,9 +303,18 @@ fun UsdtSendScreen(from: String?) {
                 target != null -> Row(Modifier.fillMaxWidth().glass(RoundedCornerShape(16.dp), GlassLevel.Thin, tint = Lw.Green.copy(alpha = 0.10f)).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                     LwIcon(L.drawable.lucide_ic_circle_check, size = 18.dp, tint = Lw.Green)
                     Spacer(Modifier.width(10.dp))
-                    Txt(short(target.address), Modifier.weight(1f), size = 14.sp, mono = true, maxLines = 1)
+                    Column(Modifier.weight(1f)) {
+                        handle?.let { Txt(it, size = 14.sp, weight = FontWeight.SemiBold, maxLines = 1) }
+                        Txt(short(target.address), size = 14.sp, mono = true, maxLines = 1)
+                    }
                     target.amount?.let { Txt(Usdt.format(it) + " USDT", size = 14.sp, weight = FontWeight.SemiBold) }
                 }
+                handle != null && resolved == null -> Row(Modifier.padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Spinner(16.dp)
+                    Spacer(Modifier.width(10.dp))
+                    MutedText(stringResource(R.string.usdt_send_lookingUp, handle), size = 13.sp)
+                }
+                handle != null -> ErrorText(stringResource(if (resolved?.isSuccess == true) R.string.usdt_send_noUsdt else R.string.usdt_send_lookupFailed, handle))
                 text.length > 20 -> ErrorText(stringResource(R.string.usdt_send_invalid, current.network.label))
             }
             ErrorText(error)
@@ -292,13 +326,14 @@ fun UsdtSendScreen(from: String?) {
 
 /** Who's paid, on which network. */
 @Composable
-private fun UsdtRecipientRow(w: TokenWallet, address: String) =
+private fun UsdtRecipientRow(w: TokenWallet, address: String, handle: String?) =
     Row(Modifier.fillMaxWidth().glass(RoundedCornerShape(20.dp), GlassLevel.Thin).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
         Image(painterResource(w.network.mark), null, Modifier.size(40.dp))
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Txt(stringResource(R.string.send_to), size = 13.sp, color = Lw.MutedFg, maxLines = 1)
-            Txt(short(address), size = 15.sp, mono = true, maxLines = 1)
+            handle?.let { Txt(it, size = 15.sp, weight = FontWeight.SemiBold, maxLines = 1) }
+            Txt(short(address), size = if (handle != null) 13.sp else 15.sp, mono = true, maxLines = 1, color = if (handle != null) Lw.MutedFg else Lw.Foreground)
         }
     }
 
@@ -323,7 +358,7 @@ fun UsdtSendAmountScreen() {
     Column(Modifier.fillMaxSize()) {
         ScreenHeader(stringResource(R.string.send_amountTitle), { nav.popBackStack() })
         Column(Modifier.weight(1f).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            UsdtRecipientRow(w, s.address)
+            UsdtRecipientRow(w, s.address, s.handle)
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 AmountDisplay(keypadDisplay(raw, "USD"), stringResource(R.string.usdt_send_amount))
                 if (balance != null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -372,7 +407,7 @@ fun UsdtSendReviewScreen() {
             Column(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 AmountDisplay(Usdt.format(s.amount), "USDT")
             }
-            UsdtRecipientRow(w, s.address)
+            UsdtRecipientRow(w, s.address, s.handle)
             SettingsGroup {
                 SettingsRow(stringResource(R.string.onchain_send_from), null, Modifier.testTag("usdt-send-from"), leading = { UsdtMark(n, 32) }, value = w.name, trailing = {})
             }

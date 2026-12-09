@@ -1,6 +1,7 @@
 package io.lawallet.wallet.core.ln
 
 import kotlinx.coroutines.delay
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
@@ -149,6 +150,29 @@ class Lnurl(private val http: OkHttpClient) {
             if (sentComment == null) throw e
             fetchInvoice(base.removeAllQueryParameters("comment").build().toString(), null)
         }
+    }
+
+    /**
+     * UMA settlement, as Tether Wallet pays `user@tether.me`: a payRequest whose `settlementOptions` list
+     * `{settlementLayer, assets: [{identifier}]}` can be paid on chain. Picks the first of [layers] (lowercase network
+     * names: "tron", "polygon") where the recipient takes [asset], and asks for its address the way Tether does
+     * (`?amount=1&settlementLayer=…&settlementAsset=…`, the address comes back in `pr`). Returns layer to address,
+     * or null when the recipient settles [asset] on none of [layers]. The caller must check the address is valid.
+     */
+    suspend fun settlementAddress(lnurlpUrl: String, asset: String, layers: List<String>): Pair<String, String>? {
+        val meta = fetch(lnurlpUrl) { "Recipient returned $it" }
+        val offered = (meta["settlementOptions"] as? JsonArray).orEmpty().mapNotNull { o ->
+            val option = o as? JsonObject ?: return@mapNotNull null
+            val id = (option["assets"] as? JsonArray).orEmpty()
+                .firstNotNullOfOrNull { (it as? JsonObject)?.str("identifier")?.takeIf { s -> s.equals(asset, ignoreCase = true) } }
+            option.str("settlementLayer")?.lowercase()?.let { layer -> id?.let { layer to it } }
+        }.toMap()
+        val layer = layers.firstOrNull { it in offered } ?: return null
+        val url = lnurlpUrl.toHttpUrl().newBuilder().setQueryParameter("amount", "1")
+            .setQueryParameter("settlementLayer", layer).setQueryParameter("settlementAsset", offered.getValue(layer)).build().toString()
+        val address = fetch(url) { "Recipient returned $it" }.str("pr")?.trim()?.takeIf { it.isNotEmpty() }
+            ?: throw LnurlException("Recipient returned no address", "noAddress")
+        return layer to address
     }
 
     private suspend fun fetchInvoice(url: String, comment: String?): LnurlInvoice {
