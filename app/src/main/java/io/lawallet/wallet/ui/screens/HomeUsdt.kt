@@ -277,7 +277,8 @@ private fun UsdtRevealCard(
                 .testTag("usdt-wallet-${w.name}"),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            UsdtMark(w.network, 44, sel)
+            // The deck is all USDT already: the avatar tells the wallets apart by network.
+            Image(painterResource(w.network.mark), null, Modifier.size(44.dp).alpha(0.55f + 0.45f * sel))
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
                 Txt(w.name, size = 16.sp, weight = FontWeight.SemiBold, maxLines = 1, color = lerp(Lw.MutedFg, Lw.Foreground, sel))

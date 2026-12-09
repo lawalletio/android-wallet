@@ -1,7 +1,7 @@
-<!-- Tron network mark: a simplified triangle on Tron red, to tell the network apart in pickers and cards. -->
+<!-- Tron network mark: TRON's official logo glyph (from cryptocurrency-icons' TRX) in white on Tron red. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
-    <path android:fillColor="#FFEB0029" android:pathData="M12,0A12,12 0,1 1,12 24A12,12 0,1 1,12 0Z" />
-    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="1.5" android:strokeLineJoin="round"
-        android:pathData="M6,6.5L18.5,9.2L11.5,18.5ZM6,6.5L13.2,11.2L11.5,18.5M13.2,11.2L18.5,9.2" />
+    android:width="24dp" android:height="24dp" android:viewportWidth="32" android:viewportHeight="32">
+    <path android:fillColor="#FFEB0029" android:pathData="M16,0A16,16 0,1 1,16 32A16,16 0,1 1,16 0Z" />
+    <path android:fillColor="#FFFFFFFF" android:fillType="evenOdd"
+        android:pathData="M7.5 7.257l7.595 19.112 10.583-12.894-3.746-3.562L7.5 7.257zm16.252 6.977l-7.67 9.344.983-8.133 6.687-1.21zM9.472 9.488l6.633 5.502-1.038 8.58L9.472 9.487zM21.7 11.083l2.208 2.099-6.038 1.093 3.83-3.192zM10.194 8.778l10.402 1.914-4.038 3.364-6.364-5.278z" />
 </vector>
