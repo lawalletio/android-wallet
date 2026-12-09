@@ -10,6 +10,7 @@ enum class Family { TRON, EVM }
 /**
  * A network USDT lives on. The wallet holds USDT ([contract], 6 decimals everywhere); the network's own coin
  * ([native]) only pays its fees. New networks (Liquid, Taproot Assets) add an entry and, if new, a [Family].
+ * Every entry states its [umaLayer], so paying `user@domain` in USDT covers it from day one.
  */
 enum class TokenNetwork(
     val family: Family,
@@ -24,17 +25,28 @@ enum class TokenNetwork(
     /** Default RPC endpoint; users can point it elsewhere (TokenStore.setRpc). */
     val rpc: String,
     private val explorerTx: String,
+    /**
+     * The UMA `settlementLayer` name for this network ("tron", "polygon"; Tether Wallet also uses "ethereum",
+     * "arbitrum", "plasma", "solana"), so a `user@domain` that settles USDT here can be paid (`Lnurl.settlementAddress`).
+     * Null when UMA has no name for the network: such a recipient can't be paid there by name. No default on purpose.
+     */
+    val umaLayer: String?,
     val chainId: Long = 0,
 ) {
     TRON(Family.TRON, "Tron", "TRC-20", "TRX", 6, "TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t", 195,
-        "https://api.trongrid.io", "https://tronscan.org/#/transaction/"),
+        "https://api.trongrid.io", "https://tronscan.org/#/transaction/", umaLayer = "tron"),
     POLYGON(Family.EVM, "Polygon", "ERC-20", "POL", 18, "0xc2132D05D31c914a87C6611C10748AEb04B58e8F", 60,
-        "https://polygon-bor-rpc.publicnode.com", "https://polygonscan.com/tx/", chainId = 137);
+        "https://polygon-bor-rpc.publicnode.com", "https://polygonscan.com/tx/", umaLayer = "polygon", chainId = 137);
 
     val path get() = "m/44'/$coin'/0'/0/0"
     /** The fee coin's id on CoinGecko, for its USD price (fees in the user's currency). */
     val priceId get() = when (this) { TRON -> "tron"; POLYGON -> "polygon-ecosystem-token" }
     fun txUrl(txid: String) = explorerTx + txid
+
+    companion object {
+        /** The network a UMA `settlementLayer` names, or null. */
+        fun ofUmaLayer(layer: String): TokenNetwork? = entries.firstOrNull { it.umaLayer != null && it.umaLayer.equals(layer, ignoreCase = true) }
+    }
 }
 
 /** USDT amounts are micro-USDT (6 decimals) on every network. */

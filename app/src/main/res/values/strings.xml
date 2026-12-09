@@ -469,8 +469,11 @@
     <string name="usdt_receive_title">Receive USDT</string>
     <string name="usdt_receive_hint">Only USDT on %1$s (%2$s) to this address. USDT sent on another network can be lost.</string>
     <string name="usdt_send_title">Send USDT</string>
-    <string name="usdt_send_field">%1$s address</string>
+    <string name="usdt_send_field">%1$s address or user@domain</string>
     <string name="usdt_send_invalid">That isn\'t a %1$s address</string>
+    <string name="usdt_send_lookingUp">Looking up %1$s…</string>
+    <string name="usdt_send_noUsdt">%1$s doesn\'t take USDT on a network LaWallet supports</string>
+    <string name="usdt_send_lookupFailed">Couldn\'t look up %1$s</string>
     <string name="usdt_send_self">That\'s this wallet\'s own address</string>
     <string name="usdt_send_otherNetwork">That\'s a %1$s address. Send it from a USDT wallet on %1$s.</string>
     <string name="usdt_send_noWallet">Add a USDT wallet on %1$s to pay this address</string>

@@ -473,8 +473,11 @@
     <string name="usdt_receive_title">Recibir USDT</string>
     <string name="usdt_receive_hint">Solo USDT en %1$s (%2$s) a esta dirección. Los USDT enviados por otra red se pueden perder.</string>
     <string name="usdt_send_title">Enviar USDT</string>
-    <string name="usdt_send_field">Dirección de %1$s</string>
+    <string name="usdt_send_field">Dirección de %1$s o usuario@dominio</string>
     <string name="usdt_send_invalid">No es una dirección de %1$s</string>
+    <string name="usdt_send_lookingUp">Buscando %1$s…</string>
+    <string name="usdt_send_noUsdt">%1$s no recibe USDT en ninguna red que LaWallet soporte</string>
+    <string name="usdt_send_lookupFailed">No se pudo buscar %1$s</string>
     <string name="usdt_send_self">Es la dirección de esta misma billetera</string>
     <string name="usdt_send_otherNetwork">Es una dirección de %1$s. Enviá desde una billetera USDT en %1$s.</string>
     <string name="usdt_send_noWallet">Agregá una billetera USDT en %1$s para pagar a esta dirección</string>

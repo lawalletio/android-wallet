@@ -70,6 +70,26 @@ class LnurlFlowsTest {
         assertEquals("hello", cb.queryParameter("comment"))
     }
 
+    @Test fun umaSettlementPicksTheFirstSharedLayerAndReadsTheAddressFromPr() = runBlocking {
+        routes = { r ->
+            val q = r.requestUrl!!
+            when {
+                q.encodedPath == "/plain" -> json("""{"tag":"payRequest","callback":"${url("/cb")}","minSendable":1000,"maxSendable":1000,"metadata":"[]"}""")
+                q.queryParameter("settlementLayer") == "tron" -> json("""{"pr":"TLntW9Z59LYY5KEi9cmwk3PKjQga828ird"}""")
+                else -> json("""{"tag":"payRequest","callback":"${url("/cb")}","minSendable":1000,"maxSendable":1000,"metadata":"[]","settlementOptions":[
+                    {"settlementLayer":"spark","assets":[{"identifier":"btc"}]},
+                    {"settlementLayer":"Tron","assets":[{"identifier":"USDT"}]},
+                    {"settlementLayer":"polygon","assets":[{"identifier":"usdt"}]}]}""")
+            }
+        }
+        assertEquals("tron" to "TLntW9Z59LYY5KEi9cmwk3PKjQga828ird", lnurl.settlementAddress(url("/uma"), "usdt", listOf("ethereum", "tron", "polygon")))
+        val ask = calls.last().requestUrl!!
+        assertEquals("1", ask.queryParameter("amount"))
+        assertEquals("USDT", ask.queryParameter("settlementAsset")) // the identifier as the recipient spelled it
+        assertNull(lnurl.settlementAddress(url("/plain"), "usdt", listOf("tron", "polygon")))
+        assertNull(lnurl.settlementAddress(url("/uma"), "usdt", listOf("ethereum")))
+    }
+
     @Test fun retriesWithoutTheCommentWhenTheRecipientRejectsIt() = runBlocking {
         payService(commentAllowed = 100, rejectComments = true)
         val inv = lnurl.requestInvoice(url("/p"), 21, "thanks")
