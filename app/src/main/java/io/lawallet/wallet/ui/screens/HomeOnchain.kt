@@ -219,7 +219,7 @@ internal fun OnchainPage(current: Boolean, anchors: HomePages) {
                         .padding(start = 16.dp, end = 16.dp, top = 20.dp),
                 ) {
                     if (primary?.chain == Chain.SIGNET) SignetBadge(
-                        Modifier.align(Alignment.TopStart).padding(top = 26.dp).graphicsLayer { alpha = 1f - (reveal.progress * 2f).coerceIn(0f, 1f) },
+                        Modifier.align(Alignment.TopEnd).padding(top = 26.dp).graphicsLayer { alpha = 1f - (reveal.progress * 2f).coerceIn(0f, 1f) },
                     )
                     Column(Modifier.fillMaxWidth().padding(start = 2.dp, end = 2.dp, top = 22.dp, bottom = 18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         val primaryLabel by remember { derivedStateOf { reveal.progress > 0.5f } }

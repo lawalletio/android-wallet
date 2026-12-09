@@ -52,14 +52,14 @@ import io.lawallet.wallet.ui.theme.glass
 import java.text.NumberFormat
 
 /**
- * A Home page's header room, with its network status top right just under the header: the fee market (Onchain), LNCurl
+ * A Home page's header room, with its network status top left just under the header: the fee market (Onchain), LNCurl
  * upkeep (Lightning), the fee coin (USDT). Offset, so the header keeps its height; fades as the wallet list opens.
  */
 @Composable
 internal fun StatusHeader(reveal: HomeReveal, status: (@Composable () -> Unit)? = null) = Box(Modifier.fillMaxWidth()) {
     Spacer(Modifier.fillMaxWidth().height(HEADER_H).measureRoot { reveal.headerBottom = it.bottom })
     if (status != null) Box(
-        Modifier.align(Alignment.TopEnd).offset(y = HEADER_H + 16.dp).padding(end = 16.dp)
+        Modifier.align(Alignment.TopStart).offset(y = HEADER_H + 16.dp).padding(start = 16.dp)
             .graphicsLayer { alpha = 1f - (reveal.progress * 2f).coerceIn(0f, 1f) },
     ) { status() }
 }
