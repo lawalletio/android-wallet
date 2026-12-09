@@ -236,6 +236,9 @@ internal fun UsdtPage(current: Boolean, anchors: HomePages) {
                 current = primary?.takeIf { it.id != w.id && it.network == w.network },
                 onReceiveFrom = { primary?.let { p -> sendBetween(p, w) } },
                 onWithdrawTo = { primary?.let { p -> sendBetween(w, p) } },
+                // The fee coin too, so one wallet can fuel the other.
+                onGasFrom = { primary?.let { p -> nav.navigate(R0.usdtWithdraw(p.id, w.address)) } },
+                onGasTo = { primary?.let { p -> nav.navigate(R0.usdtWithdraw(w.id, p.address)) } },
             )
         }
     }
@@ -257,6 +260,7 @@ private fun UsdtRevealCard(
     w: TokenWallet, s: TokenState?, code: String, rates: Rates?, hidden: Boolean,
     onOpen: () -> Unit, onSetPrimary: () -> Unit, onTopUp: () -> Unit, onBackup: () -> Unit, onDelete: () -> Unit,
     current: TokenWallet? = null, onReceiveFrom: () -> Unit = {}, onWithdrawTo: () -> Unit = {},
+    onGasFrom: () -> Unit = {}, onGasTo: () -> Unit = {},
 ) {
     var menu by remember { mutableStateOf(false) }
     val haptics = LocalHapticFeedback.current
@@ -293,7 +297,7 @@ private fun UsdtRevealCard(
                 else -> Odometer(usdtFigure(s.usdt, code, rates), Modifier, CARD_FIGURE, 0.sp, figure, fromZero = false, lineHeight = 24.sp)
             }
         }
-        if (menu) UsdtActionsSheet(w, { menu = false }, onOpen, onTopUp, onBackup, onDelete, current, onReceiveFrom, onWithdrawTo)
+        if (menu) UsdtActionsSheet(w, { menu = false }, onOpen, onTopUp, onBackup, onDelete, current, onReceiveFrom, onWithdrawTo, onGasFrom, onGasTo)
     }
 }
 
@@ -304,6 +308,7 @@ private fun UsdtActionsSheet(
     w: TokenWallet, onDismiss: () -> Unit, onDetails: () -> Unit, onTopUp: () -> Unit, onBackup: () -> Unit, onDelete: () -> Unit,
     /** The wallet in use, when it's another on the same network: USDT can move between the two. */
     current: TokenWallet? = null, onReceiveFrom: () -> Unit = {}, onWithdrawTo: () -> Unit = {},
+    onGasFrom: () -> Unit = {}, onGasTo: () -> Unit = {},
 ) {
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
@@ -322,6 +327,8 @@ private fun UsdtActionsSheet(
         if (current != null) {
             SheetAction(L.drawable.lucide_ic_arrow_up, stringResource(R.string.usdt_menu_receiveFrom, current.name), Lw.Foreground, "usdt-menu-receive-from") { then(onReceiveFrom) }
             SheetAction(L.drawable.lucide_ic_arrow_down, stringResource(R.string.usdt_menu_withdrawTo, current.name), Lw.Foreground, "usdt-menu-withdraw-to") { then(onWithdrawTo) }
+            SheetAction(L.drawable.lucide_ic_fuel, stringResource(R.string.usdt_menu_gasFrom, w.network.native, current.name), Lw.Foreground, "usdt-menu-gas-from") { then(onGasFrom) }
+            SheetAction(L.drawable.lucide_ic_fuel, stringResource(R.string.usdt_menu_gasTo, w.network.native, current.name), Lw.Foreground, "usdt-menu-gas-to") { then(onGasTo) }
         }
         SheetAction(L.drawable.lucide_ic_fuel, stringResource(R.string.usdt_topUp, w.network.native), Lw.Foreground, "usdt-menu-topup") { then(onTopUp) }
         if (!w.keyOnly) SheetAction(L.drawable.lucide_ic_key_round, stringResource(if (w.backedUp) R.string.onchain_showPhrase else R.string.onchain_backupNow), Lw.Tether, "usdt-menu-backup") { then(onBackup) }

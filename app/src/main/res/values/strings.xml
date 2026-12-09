@@ -461,6 +461,8 @@
     <string name="onchain_market_typical">Typical payment</string>
     <string name="usdt_menu_receiveFrom">Receive from %1$s</string>
     <string name="usdt_menu_withdrawTo">Withdraw to %1$s</string>
+    <string name="usdt_menu_gasFrom">Receive %1$s from %2$s</string>
+    <string name="usdt_menu_gasTo">Send %1$s to %2$s</string>
     <string name="usdt_topUp">Top up %1$s</string>
     <string name="usdt_topUp_title">Top up %1$s for fees</string>
     <string name="usdt_topUp_body">Send %1$s on %2$s to this same address. Each USDT transfer uses about %3$s %1$s.</string>
