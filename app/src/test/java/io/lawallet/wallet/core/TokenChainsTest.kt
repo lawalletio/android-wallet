@@ -76,6 +76,20 @@ class TokenChainsTest {
         }
     }
 
+    /** Every network can be paid by `user@domain`: its UMA layer is lowercase, its own, and maps back to it. */
+    @Test fun everyNetworkMapsToItsOwnUmaLayer() {
+        val layers = TokenNetwork.entries.mapNotNull { it.umaLayer }
+        assertEquals(layers.distinct(), layers)
+        TokenNetwork.entries.forEach { n ->
+            val layer = n.umaLayer ?: return@forEach
+            assertEquals(layer.lowercase(), layer)
+            assertEquals(n, TokenNetwork.ofUmaLayer(layer.uppercase()))
+        }
+        assertEquals(TokenNetwork.TRON, TokenNetwork.ofUmaLayer("tron"))
+        assertEquals(TokenNetwork.POLYGON, TokenNetwork.ofUmaLayer("polygon"))
+        assertEquals(null, TokenNetwork.ofUmaLayer("spark"))
+    }
+
     @Test fun tronBalancesAndFees() = runBlocking {
         tronNode()
         val b = tron().balances(tronMe)

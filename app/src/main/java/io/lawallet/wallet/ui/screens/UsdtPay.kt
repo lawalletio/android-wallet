@@ -250,8 +250,8 @@ fun UsdtSendScreen(from: String?) {
         delay(400) // typing
         value = runCatching {
             val url = (DestinationParser.parse(h) as Destination.LnurlPay).lnurlpUrl
-            c.lnurl.settlementAddress(url, "usdt", layers.map { it.name.lowercase() })?.let { (layer, address) ->
-                val n = TokenNetwork.entries.first { it.name.lowercase() == layer }
+            c.lnurl.settlementAddress(url, "usdt", layers.mapNotNull { it.umaLayer })?.let { (layer, address) ->
+                val n = TokenNetwork.ofUmaLayer(layer) ?: throw LnurlException("Recipient settles on an unknown network", "unknownLayer")
                 if (!n.isAddress(address)) throw LnurlException("Recipient returned an invalid address", "invalidAddress")
                 TokenTarget(n, address)
             }
