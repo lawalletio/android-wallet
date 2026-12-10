@@ -83,6 +83,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.lawallet.wallet.R
+import io.lawallet.wallet.core.fx.Asset
 import io.lawallet.wallet.app.OnchainWallet
 import io.lawallet.wallet.app.OnchainTx
 import io.lawallet.wallet.core.btc.Chain
@@ -208,7 +209,11 @@ internal fun OnchainPage(current: Boolean, anchors: HomePages) {
         ActivitySheetLayout(
             sheet,
             header = {
-                StatusHeader(reveal, market?.let { m -> { FeeMarketBadge(m, code, rates, current && !open) { marketSheet = true } } })
+                StatusHeader(
+                    reveal, market?.let { m -> { FeeMarketBadge(m, code, rates, current && !open) { marketSheet = true } } },
+                    // Signet coins have no price: its badge holds that corner instead.
+                    ticker = if (primary?.chain == Chain.SIGNET) null else { { TickerBadge(Asset.BTC, code, currencies.active, rates, current && !open) } },
+                )
             },
             floor = anchors.floorFor(ONCHAIN), onNeed = { anchors.need[ONCHAIN] = it },
             top = {
@@ -216,7 +221,7 @@ internal fun OnchainPage(current: Boolean, anchors: HomePages) {
                     Modifier.fillMaxWidth()
                         .measureRoot { reveal.balanceTop = it.top; reveal.balanceH = it.height }
                         .graphicsLayer { translationY = reveal.progress * reveal.range }
-                        .padding(start = 16.dp, end = 16.dp, top = 20.dp),
+                        .padding(start = 16.dp, end = 16.dp, top = BALANCE_TOP),
                 ) {
                     if (primary?.chain == Chain.SIGNET) SignetBadge(
                         Modifier.align(Alignment.TopEnd).padding(top = 26.dp).graphicsLayer { alpha = 1f - (reveal.progress * 2f).coerceIn(0f, 1f) },

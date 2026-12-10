@@ -8,6 +8,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -105,6 +106,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
@@ -852,7 +854,7 @@ internal fun OnchainWalletPill(w: io.lawallet.wallet.app.OnchainWallet, onOpen: 
 /** USDT's wallet pill: the primary USDT wallet's name where "USDT balance" was. */
 @Composable
 internal fun UsdtWalletPill(w: io.lawallet.wallet.app.TokenWallet, onOpen: () -> Unit, onHold: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) =
-    HomeWalletPill(w.name, stringResource(R.string.usdt_wallets), "usdt-wallet-pill", { UsdtMark(w.network, 24) }, onOpen, onHold, modifier, enabled)
+    HomeWalletPill(w.name, stringResource(R.string.usdt_wallets), "usdt-wallet-pill", { Image(painterResource(w.network.mark), null, Modifier.size(24.dp)) }, onOpen, onHold, modifier, enabled)
 
 /**
  * Home's one wallet pill, shared by all three pages: the wallet in use, its mark and name, in the balance label's place.

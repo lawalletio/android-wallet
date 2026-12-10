@@ -1,7 +1,5 @@
 package io.lawallet.wallet.ui.screens
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -53,24 +51,24 @@ import java.text.NumberFormat
 
 /**
  * A Home page's header room, with its network status top left just under the header: the fee market (Onchain), LNCurl
- * upkeep (Lightning), the fee coin (USDT). Offset, so the header keeps its height; fades as the wallet list opens.
+ * upkeep (Lightning), the fee coin (USDT); and its [ticker] top right. Offset, so the header keeps its height; both fade
+ * as the wallet list opens.
  */
 @Composable
-internal fun StatusHeader(reveal: HomeReveal, status: (@Composable () -> Unit)? = null) = Box(Modifier.fillMaxWidth()) {
+internal fun StatusHeader(reveal: HomeReveal, status: (@Composable () -> Unit)? = null, ticker: (@Composable () -> Unit)? = null) = Box(Modifier.fillMaxWidth()) {
     Spacer(Modifier.fillMaxWidth().height(HEADER_H).measureRoot { reveal.headerBottom = it.bottom })
-    if (status != null) Box(
-        Modifier.align(Alignment.TopStart).offset(y = HEADER_H + 16.dp).padding(start = 16.dp)
-            .graphicsLayer { alpha = 1f - (reveal.progress * 2f).coerceIn(0f, 1f) },
-    ) { status() }
+    val fade = Modifier.offset(y = HEADER_H + 16.dp).graphicsLayer { alpha = 1f - (reveal.progress * 2f).coerceIn(0f, 1f) }
+    if (status != null) Box(Modifier.align(Alignment.TopStart).then(fade).padding(start = 10.dp)) { status() }
+    if (ticker != null) Box(Modifier.align(Alignment.TopEnd).then(fade).padding(end = 10.dp)) { ticker() }
 }
 
-/** The network status pill: a mark and a short reading in [tint]; tap for the details. */
+/** A Home page's status or ticker, plain: a mark and a short reading in [tint], no pill around them; tap for the details. */
 @Composable
 internal fun StatusBadge(text: String, tint: Color, description: String, tag: String, enabled: Boolean, onClick: () -> Unit, mark: @Composable () -> Unit) = Row(
-    Modifier.height(36.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.04f)).border(1.dp, Color.White.copy(alpha = 0.08f), CircleShape)
+    Modifier.height(36.dp).clip(CircleShape)
         .then(if (enabled) Modifier.clickable(onClick = onClick) else Modifier)
         .semantics(mergeDescendants = true) { contentDescription = description }
-        .padding(start = 11.dp, end = 13.dp).testTag(tag),
+        .padding(horizontal = 6.dp).testTag(tag),
     verticalAlignment = Alignment.CenterVertically,
 ) {
     mark()

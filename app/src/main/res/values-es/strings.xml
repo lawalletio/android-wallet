@@ -970,4 +970,23 @@
     <string name="usdt_withdraw_tooMuch">No hay suficiente %1$s para este monto y su comisión</string>
     <string name="usdt_withdraw_note">Sin %1$s esta billetera no podrá enviar sus USDT hasta que recargues.</string>
     <string name="usdt_withdraw_sent">%1$s enviado</string>
+    <string name="ticker_name_btc">Bitcoin</string>
+    <string name="ticker_name_sat">Satoshi</string>
+    <string name="ticker_name_usdt">Tether USD</string>
+    <string name="ticker_badge">Precio de %1$s: %2$s</string>
+    <string name="ticker_one">Precio de 1 %1$s</string>
+    <string name="ticker_live">En vivo</string>
+    <string name="ticker_range_d1">1D</string>
+    <string name="ticker_range_w1">1S</string>
+    <string name="ticker_range_m1">1M</string>
+    <string name="ticker_range_y1">1A</string>
+    <string name="ticker_past_d1">Último día</string>
+    <string name="ticker_past_w1">Última semana</string>
+    <string name="ticker_past_m1">Último mes</string>
+    <string name="ticker_past_y1">Último año</string>
+    <string name="ticker_open">Apertura</string>
+    <string name="ticker_high">Máximo</string>
+    <string name="ticker_low">Mínimo</string>
+    <string name="ticker_error">No se pudo cargar el gráfico. Tocá para reintentar.</string>
+    <string name="ticker_sources">Operaciones en vivo de Kraken, historial de CoinGecko, cotizaciones de Yadio.</string>
 </resources>
