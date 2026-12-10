@@ -259,6 +259,7 @@ object R0 {
     const val USDT_SENT = "usdt/sent"
     fun usdtTx(walletId: String, txid: String) = "usdt/tx/$walletId/$txid"
     const val USDT_SETTINGS = "settings/usdt"
+    fun ticker(a: io.lawallet.wallet.core.fx.Asset) = "ticker/${a.name}"
 }
 
 /** Deep links / notifications / NFC push routes or raw payloads here; the UI consumes them. */
@@ -558,6 +559,7 @@ private fun AppNavHost(container: AppContainer, loggedIn: Boolean) {
                 composable("onchain/psbt/{id}") { OnchainPsbtScreen(it.arguments?.getString("id").orEmpty()) }
                 composable(R0.ONCHAIN_MULTISIG) { CreateMultisigScreen() }
                 composable(R0.ONCHAIN_SETTINGS) { OnchainSettingsScreen() }
+                composable("ticker/{asset}") { TickerScreen(it.arguments?.getString("asset").orEmpty()) }
                 composable(R0.USDT_ADD) { AddUsdtWalletScreen() }
                 composable(R0.USDT_CREATE) { CreateUsdtWalletScreen() }
                 composable(R0.USDT_IMPORT) { ImportUsdtWalletScreen() }

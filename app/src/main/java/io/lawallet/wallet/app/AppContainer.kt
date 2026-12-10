@@ -42,6 +42,7 @@ class AppContainer(
     val remoteWallets = RemoteWalletRepository(session, prefs, plugins, http, wallet)
     val swaps = SwapRepository(context.applicationContext, session, prefs, wallet, scope)
     val rates = RatesRepository(YadioRates(http), prefs, scope)
+    val market = io.lawallet.wallet.core.fx.MarketData(http, java.io.File(context.filesDir, "charts"))
     val lnurl = Lnurl(http)
     val scanRouter = ScanRouter(lnurl, plugins = io.lawallet.wallet.BuildConfig.DEBUG || io.lawallet.wallet.BuildConfig.PLUGINS) { bip39 }
     val cashuMint = io.lawallet.wallet.core.ln.CashuMint(http)

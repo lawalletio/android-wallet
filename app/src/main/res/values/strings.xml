@@ -964,4 +964,23 @@
     <string name="usdt_withdraw_tooMuch">Not enough %1$s for this amount and its fee</string>
     <string name="usdt_withdraw_note">Without %1$s this wallet can\'t send its USDT until you top up again.</string>
     <string name="usdt_withdraw_sent">%1$s sent</string>
+    <string name="ticker_name_btc">Bitcoin</string>
+    <string name="ticker_name_sat">Satoshi</string>
+    <string name="ticker_name_usdt">Tether USD</string>
+    <string name="ticker_badge">%1$s price: %2$s</string>
+    <string name="ticker_one">Price of 1 %1$s</string>
+    <string name="ticker_live">Live</string>
+    <string name="ticker_range_d1">1D</string>
+    <string name="ticker_range_w1">1W</string>
+    <string name="ticker_range_m1">1M</string>
+    <string name="ticker_range_y1">1Y</string>
+    <string name="ticker_past_d1">Past day</string>
+    <string name="ticker_past_w1">Past week</string>
+    <string name="ticker_past_m1">Past month</string>
+    <string name="ticker_past_y1">Past year</string>
+    <string name="ticker_open">Open</string>
+    <string name="ticker_high">High</string>
+    <string name="ticker_low">Low</string>
+    <string name="ticker_error">Couldn\'t load the chart. Tap to retry.</string>
+    <string name="ticker_sources">Live trades from Kraken, history from CoinGecko, rates from Yadio.</string>
 </resources>

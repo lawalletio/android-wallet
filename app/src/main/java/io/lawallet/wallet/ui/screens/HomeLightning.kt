@@ -92,6 +92,7 @@ import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import io.lawallet.wallet.ui.components.rememberAddressProfile
 import io.lawallet.wallet.R
+import io.lawallet.wallet.core.fx.Asset
 import io.lawallet.wallet.core.fx.Currencies
 import io.lawallet.wallet.core.ln.Destination
 import io.lawallet.wallet.ui.LocalContainer
@@ -427,7 +428,10 @@ internal fun LightningPage(current: Boolean, intro: Boolean, anchors: HomePages)
         header = {
             // Room for the fixed header and its pull-down arrows (HomeScreen draws them over both pages); network status
             // under it: a disposable LNCurl wallet's upkeep.
-            StatusHeader(reveal, pillWallet?.takeIf { it.isLncurl }?.let { w -> { LncurlBadge(w, code, rates, current && !open) { lncurlSheet = true } } })
+            StatusHeader(
+                reveal, pillWallet?.takeIf { it.isLncurl }?.let { w -> { LncurlBadge(w, code, rates, current && !open) { lncurlSheet = true } } },
+                ticker = { TickerBadge(Asset.SAT, code, currencies.active, rates, current && !open) },
+            )
         },
         floor = anchors.floorFor(LIGHTNING), onNeed = { anchors.need[LIGHTNING] = it },
         top = {
@@ -437,7 +441,7 @@ internal fun LightningPage(current: Boolean, intro: Boolean, anchors: HomePages)
                     // Measured at rest; the reveal then slides it down to the bottom, 1:1 with the finger.
                     .measureRoot { reveal.balanceTop = it.top; reveal.balanceH = it.height }
                     .graphicsLayer { translationY = reveal.progress * reveal.range }
-                    .riseIn(1, intro).padding(start = 16.dp, end = 16.dp, top = 20.dp),
+                    .riseIn(1, intro).padding(start = 16.dp, end = 16.dp, top = BALANCE_TOP),
             ) {
                 Column(
                     Modifier.fillMaxWidth().padding(start = 2.dp, end = 2.dp, top = 22.dp, bottom = 18.dp),

@@ -275,6 +275,12 @@ private fun PagedWords(labels: List<String>, size: TextUnit, color: Color) {
 
 /** The fixed header's height; each page leaves this much room for it. */
 internal val HEADER_H = 56.dp
+
+/**
+ * From the header to a page's balance block (wallet pill, balance, switcher): the same on every page, so they line up in
+ * a swipe. ActivitySheetLayout centres the block in what's left, so the block (and the list under it) moves half of this.
+ */
+internal val BALANCE_TOP = 44.dp
 /** The balance label row's height, the same on every page. */
 internal val BALANCE_LABEL_H = 20.dp
 

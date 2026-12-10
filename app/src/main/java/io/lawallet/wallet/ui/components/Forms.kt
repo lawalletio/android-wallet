@@ -71,16 +71,16 @@ internal fun TextPrompt(title: String, initial: String, onDismiss: () -> Unit, s
     )
 }
 
-/** Two-segment glass switch; the selected segment takes the brand tint. */
+/** A segmented glass switch; the selected segment takes the brand tint. */
 @Composable
-internal fun TabSwitch(labels: List<String>, selected: Int, onSelect: (Int) -> Unit) {
+internal fun TabSwitch(labels: List<String>, selected: Int, tag: String = "bunker-tab", onSelect: (Int) -> Unit) {
     Row(Modifier.fillMaxWidth().glass(CircleShape, GlassLevel.Thin).padding(4.dp)) {
         labels.forEachIndexed { i, label ->
             val on = i == selected
             Box(
                 Modifier.weight(1f).height(40.dp)
                     .then(if (on) Modifier.glass(CircleShape, GlassLevel.Strong, tint = LocalBrand.current.t400.copy(alpha = 0.25f)) else Modifier)
-                    .clickable { onSelect(i) }.testTag("bunker-tab-$i"),
+                    .clickable { onSelect(i) }.testTag("$tag-$i"),
                 contentAlignment = Alignment.Center,
             ) { Txt(label, size = 14.sp, weight = FontWeight.Medium, color = if (on) Lw.Foreground else Lw.MutedFg) }
         }

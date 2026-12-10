@@ -37,6 +37,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.lawallet.wallet.R
+import io.lawallet.wallet.core.fx.Asset
 import io.lawallet.wallet.app.FlowStore
 import io.lawallet.wallet.ui.LocalContainer
 import io.lawallet.wallet.ui.LocalNav
@@ -145,7 +146,12 @@ internal fun UsdtPage(current: Boolean, anchors: HomePages) {
     ) {
         ActivitySheetLayout(
             sheet,
-            header = { StatusHeader(reveal, primary?.let { p -> { GasBadge(p, ps, { gas = p }, enabled = current && !open) } }) },
+            header = {
+                StatusHeader(
+                    reveal, primary?.let { p -> { GasBadge(p, ps, { gas = p }, enabled = current && !open) } },
+                    ticker = { TickerBadge(Asset.USDT, code, currencies.active, rates, current && !open) },
+                )
+            },
             // The poll card is taller than the other pages' rows: only this page docks below it, the others keep their line.
             floor = anchors.floorFor(USDT), onNeed = { anchors.need[USDT] = it - heroExtra },
             top = {
@@ -153,7 +159,7 @@ internal fun UsdtPage(current: Boolean, anchors: HomePages) {
                     Modifier.fillMaxWidth()
                         .measureRoot { reveal.balanceTop = it.top; reveal.balanceH = it.height }
                         .graphicsLayer { translationY = reveal.progress * reveal.range }
-                        .padding(start = 16.dp, end = 16.dp, top = 20.dp),
+                        .padding(start = 16.dp, end = 16.dp, top = BALANCE_TOP),
                 ) {
                     Column(Modifier.fillMaxWidth().padding(start = 2.dp, end = 2.dp, top = 22.dp, bottom = 18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         val primaryLabel by remember { derivedStateOf { reveal.progress > 0.5f } }
