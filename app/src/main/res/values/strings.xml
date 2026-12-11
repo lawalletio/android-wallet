@@ -715,6 +715,19 @@
     <string name="swap_viewOrder">View order</string>
     <string name="swap_txOrder">Pesos to %1$s · see the order</string>
     <string name="swap_amountMismatch">The amount doesn\'t match Bull Bitcoin\'s order, so nothing was sent. Go back and place it again.</string>
+    <string name="swap_approxUsdt">≈ %1$s USDT</string>
+    <string name="swap_rateUsdt">1 USDT = ARS %1$s</string>
+    <string name="swap_chooseProviderBodyUsdt">You pay in USDT on %1$s, the account gets pesos. The quote includes the exchange\'s fee.</string>
+    <string name="swap_step_usdt">USDT deposit on %1$s</string>
+    <string name="swap_usdtSent">Sent · waiting for it to land on chain</string>
+    <string name="swap_usdtSeen">waiting for %1$s</string>
+    <string name="swap_usdtReceived">Received by %1$s</string>
+    <string name="swap_usdtExact">Sends exactly the order\'s USDT to %1$s\'s deposit address. The network fee comes out of your fee coin.</string>
+    <string name="swap_amountMismatchUsdt">The amount doesn\'t match Wapu\'s order, so nothing was sent. Go back and place it again.</string>
+    <string name="swap_payNowUsdt">Pay from my USDT wallet</string>
+    <string name="swap_payUsdt">Pay %1$s USDT</string>
+    <string name="swap_awaitingBodyUsdt">Send the order\'s USDT before the rate expires. It moves on as soon as it lands on chain.</string>
+    <string name="swap_pendingBodyUsdt">Your USDT was sent. The bank transfer usually lands within minutes.</string>
 
     <!-- Onchain wallets: engine-backed screens -->
     <string name="onchain_signet">Signet</string>

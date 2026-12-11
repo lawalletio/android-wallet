@@ -32,6 +32,8 @@ data class InstanceSettings(
     val bankLookupEnabled get() = integration_alias == "true"
     /** Onchain BTC → ARS: Bull Bitcoin only. */
     val onchainSwapsEnabled get() = integration_bullbitcoin == "true"
+    /** USDT → ARS (a Polygon USDT deposit): Wapu only. */
+    val usdtSwapsEnabled get() = integration_wapu == "true"
     val emailLoginEnabled get() = email_login_enabled == "true"
     val lncurlAutoCreate get() = lncurl_auto_create == "true"
     val lncurlEnabled get() = lncurl_enabled == "true"
@@ -320,7 +322,15 @@ data class Poll(
 
 // ---------- ARS cash-out (swaps.ts / alias.ts) ----------
 /** A failed provider still answers, with null numbers and [error]. */
-@Serializable data class SwapQuote(val provider: String, val sats: Long? = null, val arsPerBtc: Double? = null, val minArs: Double? = null, val error: String? = null)
+@Serializable data class SwapQuote(
+    val provider: String, val sats: Long? = null, val arsPerBtc: Double? = null, val minArs: Double? = null, val error: String? = null,
+    /** A USDT pay-in's quote (from [UsdtQuote]): fee-included USDT, and pesos per USDT. */
+    val usdt: Double? = null, val arsPerUsdt: Double? = null,
+)
+/** `GET /api/wallet/swaps/usdt/quote`: fee-included USDT Wapu takes for the pesos; the order's own amount is binding. */
+@Serializable data class UsdtQuote(val usdt: Double, val arsPerUsdt: Double, val minArs: Double? = null)
+/** A USDT order's deposit as the server saw it land on chain, before Wapu confirms it. */
+@Serializable data class UsdtPayinTx(val hash: String, val amountUsdt: Double = 0.0, val confirmations: Int = 0, val explorerUrl: String? = null)
 /** [type] F = person, J = company. */
 @Serializable data class BankOwner(val type: String? = null, val cuit: String? = null, val name: String = "")
 @Serializable data class BankAccount(val cvu: String, val alias: String? = null, val bank: String? = null, val icon: String? = null, val owners: List<BankOwner> = emptyList())
@@ -344,12 +354,22 @@ data class Swap(
     val paidAt: String? = null,
     val createdAt: String? = null,
     val updatedAt: String? = null,
-    /** "lightning" (pays [bolt11]) or "bitcoin" (Bull Bitcoin onchain: send [amountSats] to [payinAddress]). */
+    /**
+     * "lightning" (pays [bolt11]), "bitcoin" (Bull Bitcoin onchain: send [amountSats] to [payinAddress]) or a USDT
+     * network such as "polygon" (Wapu: send [amountUsdt] to [payinAddress]).
+     */
     val network: String = "lightning",
     val payinAddress: String? = null,
     /** The deposit as a `bitcoin:` URI; Bull Bitcoin's own, with a BIP-77 `pj=` when the order asked for payjoin. */
     val bip21: String? = null,
+    /** USDT orders: the exact USDT to deposit, Wapu's fee included. */
+    val amountUsdt: Double? = null,
+    val payinTx: UsdtPayinTx? = null,
 ) {
+    /** Paid with bitcoin onchain (Bull Bitcoin). */
     val onchain get() = network == "bitcoin"
+    /** Paid with USDT on this network (Wapu); null for Lightning and bitcoin orders. */
+    val usdtNetwork get() = io.lawallet.wallet.core.token.TokenNetwork.entries.firstOrNull { it.name.equals(network, ignoreCase = true) }
+    val usdt get() = usdtNetwork != null
 }
 @Serializable data class SwapPage(val items: List<Swap> = emptyList(), val total: Int = 0)

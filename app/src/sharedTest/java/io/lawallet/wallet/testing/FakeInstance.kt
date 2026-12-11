@@ -7,6 +7,7 @@ import io.lawallet.wallet.core.api.NostrProfile
 import io.lawallet.wallet.core.api.RemoteWallet
 import io.lawallet.wallet.core.api.Swap
 import io.lawallet.wallet.core.api.SwapQuote
+import io.lawallet.wallet.core.api.UsdtQuote
 import io.lawallet.wallet.core.api.WalletAddress
 import io.lawallet.wallet.core.apiJson
 import io.lawallet.wallet.core.nostr.Bech32
@@ -87,6 +88,8 @@ class FakeInstance(nip44: Boolean = true) : Closeable {
     @Volatile var swaps: List<Swap> = emptyList()
     /** Exchanges that quote, at the same rate. */
     @Volatile var quoteProviders: List<String> = listOf("bullbitcoin")
+    /** Wapu's USDT price, fee included: pesos per USDT. Quoted only while "wapu" is in [quoteProviders]. */
+    @Volatile var arsPerUsdt = 1_500.0
     /** False: `/paid` only records the payment (PENDING, transferring) and the test completes the order itself. */
     @Volatile var completeOnPaid = true
     private val swapIds = AtomicInteger()
@@ -142,6 +145,23 @@ class FakeInstance(nip44: Boolean = true) : Closeable {
                 val ars = Regex("amountArs=([0-9.]+)").find(req.query.orEmpty())?.groupValues?.get(1)?.toDouble() ?: 0.0
                 ok(apiJson.encodeToString(ListSerializer(SwapQuote.serializer()), quoteProviders.map { SwapQuote(it, sats = satsFor(ars), arsPerBtc = arsPerBtc, minArs = minArs) }))
             }
+            path == "/api/wallet/swaps/usdt/quote" -> if ("wapu" !in quoteProviders) error(404, "Wapu is not available") else {
+                val ars = Regex("amountArs=([0-9.]+)").find(req.query.orEmpty())?.groupValues?.get(1)?.toDouble() ?: 0.0
+                ok(apiJson.encodeToString(UsdtQuote.serializer(), UsdtQuote(usdtFor(ars), arsPerUsdt, minArs)))
+            }
+            path == "/api/wallet/swaps/usdt" && method == "POST" -> {
+                val b = apiJson.parseToJsonElement(req.body).jsonObject
+                val ars = b["amountArs"]!!.jsonPrimitive.double
+                val swap = Swap(
+                    id = "swap-${swapIds.incrementAndGet()}", provider = "wapu", destination = b["destination"]!!.jsonPrimitive.content,
+                    holderName = b["holderName"]?.jsonPrimitive?.content, amountArs = ars, network = b["network"]!!.jsonPrimitive.content,
+                    // Made up: a burn-style address, not a real deposit.
+                    payinAddress = "0x000000000000000000000000000000000000dEaD", amountUsdt = usdtFor(ars),
+                    createdAt = java.time.Instant.now().toString(), expiresAt = java.time.Instant.now().plusSeconds(900).toString(),
+                )
+                swaps = listOf(swap) + swaps
+                ok(apiJson.encodeToString(Swap.serializer(), swap))
+            }
             path == "/api/wallet/swaps/onchain" && method == "POST" -> {
                 val b = apiJson.parseToJsonElement(req.body).jsonObject
                 val ars = b["amountArs"]!!.jsonPrimitive.double
@@ -186,6 +206,8 @@ class FakeInstance(nip44: Boolean = true) : Closeable {
     }
 
     private fun satsFor(ars: Double) = Math.round(ars / arsPerBtc * 100_000_000)
+    /** USDT to 6 decimals, as Wapu prices it. */
+    private fun usdtFor(ars: Double) = java.math.BigDecimal(ars / arsPerUsdt).setScale(6, java.math.RoundingMode.UP).toDouble()
 
     private fun me() = CurrentUser(
         userId = "user-1", lightningAddress = "$username@${server.hostName}", nwcString = if (nwcInMe) wallet.connectionString else null,

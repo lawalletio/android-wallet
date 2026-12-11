@@ -35,7 +35,8 @@ object BankDestination {
 
     /**
      * The server only says PENDING; paid and the deadline split it (swap-shared.tsx). [sent]: this phone broadcast the
-     * onchain payin, which Bull Bitcoin may not have seen yet; a tx sent before the deadline still counts after it.
+     * onchain payin, which the exchange may not have seen yet; a tx sent before the deadline still counts after it. A
+     * USDT deposit the server saw land on chain ([Swap.payinTx]) counts the same, from whichever wallet it came.
      */
     fun phase(swap: Swap, nowMs: Long = System.currentTimeMillis(), sent: Boolean = false): Phase = when (swap.status) {
         "COMPLETED" -> Phase.Completed
@@ -43,7 +44,7 @@ object BankDestination {
         "EXPIRED" -> Phase.Expired
         "CANCELED" -> Phase.Canceled
         else -> when {
-            swap.paidAt != null || sent -> Phase.Transferring
+            swap.paidAt != null || sent || swap.payinTx != null -> Phase.Transferring
             epochMs(swap.expiresAt)?.let { it < nowMs } == true -> Phase.Expired
             else -> Phase.Awaiting
         }
@@ -81,6 +82,26 @@ object BankDestination {
         return swap.amountSats > 0 && sats == swap.amountSats && address == swap.payinAddress &&
             (uri == null || uri.address.equals(address, ignoreCase = true) && (uri.sats == null || uri.sats == swap.amountSats))
     }
+
+    /**
+     * The micro-USDT a USDT order asks for, rounded up to the token's 6 decimals: Wapu matches the deposit to its
+     * order and never wires for less. Null when the order has no amount.
+     */
+    fun usdtMicro(swap: Swap): Long? = usdtMicro(swap.amountUsdt)
+
+    /** [usdt] as micro-USDT, rounded up; null unless positive. */
+    fun usdtMicro(usdt: Double?): Long? = usdt?.takeIf { it > 0 && it.isFinite() }?.let {
+        java.math.BigDecimal(it.toString()).movePointRight(6).setScale(0, java.math.RoundingMode.UP).longValueExact()
+    }
+
+    /** A USDT order is paid only with exactly its amount, to its own deposit address (EVM addresses compare case-blind). */
+    fun exactUsdtPayin(swap: Swap, address: String, micro: Long): Boolean {
+        val want = usdtMicro(swap) ?: return false
+        return micro == want && swap.payinAddress?.equals(address, ignoreCase = true) == true
+    }
+
+    /** ARS per USDT the order actually costs, Wapu's fee included. */
+    fun arsPerUsdt(swap: Swap): Double? = swap.amountUsdt?.takeIf { it > 0 }?.let { swap.amountArs / it }
 
     fun epochMs(iso: String?): Long? = iso?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() }
 }

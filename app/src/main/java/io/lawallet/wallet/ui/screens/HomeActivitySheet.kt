@@ -240,8 +240,8 @@ internal fun ActivitySheetContent(sheet: ActivitySheet, all: List<Tx>, hasNwc: B
     val c = io.lawallet.wallet.ui.LocalContainer.current
     val nav = io.lawallet.wallet.ui.LocalNav.current
     val swaps by c.swaps.swaps.collectAsState()
-    // Onchain cash-outs pin on the Bitcoin page's activity instead.
-    val pinned = remember(swaps) { swaps.filter { it.status == "PENDING" && it.paidAt != null && !it.onchain } }
+    // Onchain and USDT cash-outs pin on their own page's activity instead.
+    val pinned = remember(swaps) { swaps.filter { it.status == "PENDING" && it.paidAt != null && it.network == "lightning" } }
     val recent = remember(all, swaps) {
         val hidden = pinned.mapNotNull { it.paymentHash }.toSet()
         // A delivered cash-out sits at the time the pesos landed, not when its Lightning payment went out.

@@ -35,7 +35,10 @@ import java.util.concurrent.TimeUnit
 /** A bank account paid before, with the name the user confirmed for it. */
 @Serializable data class BankRecipient(val account: BankAccount, val holderName: String, val usedAt: Long)
 
-/** The transaction this phone sent to an onchain order's deposit address ([joined]: null when payjoin wasn't tried). */
+/**
+ * The transaction this phone sent to an onchain order's deposit address: bitcoin from an onchain wallet, or USDT from
+ * a USDT wallet ([walletId] says which). [joined]: null when payjoin wasn't tried.
+ */
 @Serializable data class OnchainPayin(val txid: String, val walletId: String, val joined: Boolean? = null)
 
 /**
@@ -123,6 +126,14 @@ class SwapRepository(
 
     suspend fun quote(amountArs: Double): List<SwapQuote> = api.swapQuote(amountArs)
 
+    /** Wapu's USDT quote as a provider row; empty when Wapu is off (404). */
+    suspend fun quoteUsdt(amountArs: Double, network: io.lawallet.wallet.core.token.TokenNetwork): List<SwapQuote> = try {
+        val q = api.usdtSwapQuote(amountArs, network.name.lowercase())
+        listOf(SwapQuote(WAPU, usdt = q.usdt, arsPerUsdt = q.arsPerUsdt, minArs = q.minArs))
+    } catch (e: ApiException) {
+        if (e.status == 404) emptyList() else listOf(SwapQuote(WAPU, error = e.message))
+    }
+
     /**
      * Owner and bank of a CBU/CVU or alias; null when unknown or the lookup is off. Answers (misses too) are kept for
      * the session: the upstream allows 30 lookups a minute for the whole server.
@@ -155,15 +166,26 @@ class SwapRepository(
 
     /** Locks a rate with [provider]: the order's invoice to pay. The recipient is saved for next time. */
     suspend fun create(provider: String, amountArs: Double, account: BankAccount, holderName: String?): Swap {
-        val swap = api.createSwap(provider, amountArs, account.cvu.takeIf { it.length == 22 } ?: account.alias ?: account.cvu, holderName)
-        remember(BankRecipient(account, holderName ?: swap.holderName.orEmpty(), System.currentTimeMillis()))
-        put(swap, notify = false)
-        return swap
+        return placed(api.createSwap(provider, amountArs, destination(account), holderName), account, holderName)
     }
 
     /** An onchain order: Bull Bitcoin's deposit address to pay from an onchain wallet. */
     suspend fun createOnchain(amountArs: Double, account: BankAccount, holderName: String?, payjoin: Boolean): Swap {
-        val swap = api.createOnchainSwap(amountArs, account.cvu.takeIf { it.length == 22 } ?: account.alias ?: account.cvu, holderName, payjoin)
+        return placed(api.createOnchainSwap(amountArs, destination(account), holderName, payjoin), account, holderName)
+    }
+
+    /** A USDT order: Wapu's deposit address on [network] and the exact USDT to send there from a USDT wallet. */
+    suspend fun createUsdt(amountArs: Double, account: BankAccount, holderName: String?, network: io.lawallet.wallet.core.token.TokenNetwork): Swap {
+        val swap = api.createUsdtSwap(amountArs, destination(account), holderName, network.name.lowercase())
+        // Never shown half-built: without its address and amount there's nothing to pay.
+        if (swap.payinAddress == null || BankDestination.usdtMicro(swap) == null) throw ApiException(503, "Wapu returned no deposit")
+        return placed(swap, account, holderName)
+    }
+
+    private fun destination(account: BankAccount) = account.cvu.takeIf { it.length == 22 } ?: account.alias ?: account.cvu
+
+    /** A new order: kept, and its recipient saved for next time. */
+    private fun placed(swap: Swap, account: BankAccount, holderName: String?): Swap {
         remember(BankRecipient(account, holderName ?: swap.holderName.orEmpty(), System.currentTimeMillis()))
         put(swap, notify = false)
         return swap
@@ -217,7 +239,7 @@ class SwapRepository(
 
     private fun put(s: Swap, notify: Boolean = true) {
         val old = byId(s.id)
-        if (notify && old?.status == "PENDING" && s.status in DONE && (s.paidAt != null || old.paidAt != null)) _notices.tryEmit(s)
+        if (notify && old?.status == "PENDING" && s.status in DONE && (s.paidAt != null || old.paidAt != null || s.id in _payins.value)) _notices.tryEmit(s)
         save(listOf(s) + _swaps.value.filter { it.id != s.id })
     }
 
@@ -247,6 +269,7 @@ class SwapRepository(
         val SWAP_LIST = ListSerializer(Swap.serializer())
         val RECIPIENT_LIST = ListSerializer(BankRecipient.serializer())
         val DONE = setOf("COMPLETED", "FAILED")
+        const val WAPU = "wapu"
     }
 }
 
