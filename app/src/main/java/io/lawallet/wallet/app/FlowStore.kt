@@ -64,6 +64,8 @@ class FlowStore {
         val onchainWallet: String? = null,
         /** Ask Bull Bitcoin for a payjoin (BIP-77) deposit. */
         val payjoin: Boolean = true,
+        /** Paid in USDT from this USDT wallet (Wapu's USDT order, on the wallet's network) instead of Lightning. */
+        val usdtWallet: String? = null,
     )
     var cashOut = CashOut()
 

@@ -719,6 +719,19 @@
     <string name="swap_viewOrder">Ver orden</string>
     <string name="swap_txOrder">Pesos para %1$s · ver la orden</string>
     <string name="swap_amountMismatch">El monto no coincide con la orden de Bull Bitcoin, así que no se envió nada. Volvé y creala de nuevo.</string>
+    <string name="swap_approxUsdt">≈ %1$s USDT</string>
+    <string name="swap_rateUsdt">1 USDT = ARS %1$s</string>
+    <string name="swap_chooseProviderBodyUsdt">Pagás en USDT por %1$s y la cuenta recibe pesos. La cotización incluye la comisión del exchange.</string>
+    <string name="swap_step_usdt">Depósito de USDT por %1$s</string>
+    <string name="swap_usdtSent">Enviado · esperando que llegue a la red</string>
+    <string name="swap_usdtSeen">esperando a %1$s</string>
+    <string name="swap_usdtReceived">Recibido por %1$s</string>
+    <string name="swap_usdtExact">Envía exactamente los USDT de la orden a la dirección de depósito de %1$s. La comisión de red sale de tu moneda de comisiones.</string>
+    <string name="swap_amountMismatchUsdt">El monto no coincide con la orden de Wapu, así que no se envió nada. Volvé y creala de nuevo.</string>
+    <string name="swap_payNowUsdt">Pagar desde mi billetera USDT</string>
+    <string name="swap_payUsdt">Pagar %1$s USDT</string>
+    <string name="swap_awaitingBodyUsdt">Enviá los USDT de la orden antes de que venza la cotización. Avanza apenas llegan a la red.</string>
+    <string name="swap_pendingBodyUsdt">Tus USDT se enviaron. La transferencia bancaria suele llegar en minutos.</string>
 
     <!-- Billeteras onchain: pantallas con el motor -->
     <string name="onchain_signet">Signet</string>

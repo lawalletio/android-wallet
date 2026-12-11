@@ -56,6 +56,8 @@ import io.lawallet.wallet.app.FlowStore
 import io.lawallet.wallet.app.TokenState
 import io.lawallet.wallet.app.TokenWallet
 import io.lawallet.wallet.core.fx.Currencies
+import io.lawallet.wallet.core.api.BankAccount
+import io.lawallet.wallet.core.ln.BankDestination
 import io.lawallet.wallet.core.ln.Destination
 import io.lawallet.wallet.core.ln.DestinationParser
 import io.lawallet.wallet.core.ln.LnurlException
@@ -235,6 +237,7 @@ fun UsdtSendScreen(from: String?) {
     val c = LocalContainer.current
     val nav = LocalNav.current
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val wallets by c.tokens.wallets.collectAsState()
     var text by rememberSaveable { mutableStateOf(c.flow.usdtSend?.let { it.handle ?: it.address }.orEmpty()) }
     var scanning by remember { mutableStateOf(false) }
@@ -261,7 +264,19 @@ fun UsdtSendScreen(from: String?) {
     val other = target != null && target.network != current.network
     val self = target != null && !other && target.address.equals(current.address, ignoreCase = true)
     val payer = if (other) wallets.firstOrNull { it.network == target!!.network && it.isPrimary } ?: wallets.firstOrNull { it.network == target!!.network } else null
+    // Pesos to a bank account, paid in USDT through Wapu: Polygon wallets only. Not while an address is being typed.
+    val settings by c.session.settings.collectAsState()
+    val bank = settings?.usdtSwapsEnabled == true && current.network == TokenNetwork.POLYGON && target == null && handle == null && !text.startsWith("0x", ignoreCase = true)
+    val bankKind = if (bank) BankDestination.kind(text) else null
+    var resolving by remember { mutableStateOf(false) }
+    fun cashOut(account: BankAccount, holder: String?) { nav.navigate(startCashOut(c, account, holder, usdtWallet = current.id)) }
     fun go(walletId: String) {
+        if (bankKind == BankDestination.Kind.Cbu) {
+            // A CBU typed in full: its holder when the lookup knows it, else typed on the review.
+            resolving = true
+            scope.launch { cashOut(runCatching { c.swaps.lookup(text) }.getOrNull() ?: BankAccount(text), null); resolving = false }
+            return
+        }
         val t = target ?: return
         c.flow.usdtSend = FlowStore.UsdtSend(walletId, t.address, t.amount, handle = handle)
         nav.navigate(if (t.amount != null) R0.USDT_SEND_REVIEW else R0.USDT_SEND_AMOUNT)
@@ -315,12 +330,13 @@ fun UsdtSendScreen(from: String?) {
                     MutedText(stringResource(R.string.usdt_send_lookingUp, handle), size = 13.sp)
                 }
                 handle != null -> ErrorText(stringResource(if (resolved?.isSuccess == true) R.string.usdt_send_noUsdt else R.string.usdt_send_lookupFailed, handle))
-                text.length > 20 -> ErrorText(stringResource(R.string.usdt_send_invalid, current.network.label))
+                text.length > 20 && bankKind == null -> ErrorText(stringResource(R.string.usdt_send_invalid, current.network.label))
             }
             ErrorText(error)
+            if (bank && !scanning) BankSuggestions(text, enabled = !resolving, ::cashOut)
         }
         LwButton(stringResource(R.string.common_continue), { go(current.id) }, Modifier.fillMaxWidth().padding(16.dp).testTag("usdt-send-continue"), BtnVariant.Theme,
-            enabled = target != null && !other && !self)
+            enabled = (target != null && !other && !self) || bankKind == BankDestination.Kind.Cbu, loading = resolving)
     }
 }
 
@@ -596,6 +612,11 @@ fun UsdtTxScreen(walletId: String, txid: String) {
     Column(Modifier.fillMaxSize()) {
         ScreenHeader(null, { nav.popBackStack() })
         if (tx == null) { Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { Spinner() }; return@Column }
+        // A cash-out's deposit: its order says where the pesos are.
+        if (!tx.incoming) c.swaps.byHash(txid)?.let { sw ->
+            io.lawallet.wallet.ui.components.Callout(L.drawable.lucide_ic_landmark, stringResource(R.string.swap_txOrder, sw.holderName ?: stringResource(R.string.swap_bankAccount)), Lw.Tether,
+                { nav.navigate(R0.cashOutOrder(sw.id)) }, Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("usdt-tx-swap"))
+        }
         val statusText = stringResource(when (tx.state) { TxState.PENDING -> R.string.usdt_tx_pending; TxState.CONFIRMED -> R.string.usdt_tx_confirmed; TxState.FAILED -> R.string.usdt_tx_failed })
         val fee = tx.fee?.toBigIntegerOrNull()
         val native = tx.native?.toBigIntegerOrNull()

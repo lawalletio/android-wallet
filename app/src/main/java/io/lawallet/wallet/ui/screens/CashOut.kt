@@ -68,6 +68,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -93,6 +94,8 @@ import io.lawallet.wallet.core.api.SwapQuote
 import io.lawallet.wallet.core.fx.Currencies
 import io.lawallet.wallet.core.ln.BankDestination
 import io.lawallet.wallet.core.ln.BankDestination.Phase
+import io.lawallet.wallet.core.token.TokenNetwork
+import io.lawallet.wallet.core.token.Usdt
 import io.lawallet.wallet.ui.LocalContainer
 import io.lawallet.wallet.ui.LocalNav
 import io.lawallet.wallet.ui.R0
@@ -140,6 +143,29 @@ internal fun ars(v: Double) = Currencies.formatSats(Math.round(v))
 /** A BTC price as pesos per sat (≈ 1.06): 2 to 4 decimals, the way the rates differ. */
 internal fun arsPerSat(arsPerBtc: Double): String = java.text.DecimalFormat("#,##0.00##").format(arsPerBtc / 100_000_000)
 
+/** A dollar price as pesos per USDT, to the cent. */
+internal fun arsPerUsdtText(v: Double): String = java.text.DecimalFormat("#,##0.00").format(v)
+
+/** Pesos per dollar from per-BTC rates (Yadio's), or null without both. */
+internal fun arsPerUsd(rates: Map<String, Double>?): Double? {
+    val ars = rates?.get("ARS")?.takeIf { it > 0 } ?: return null
+    return rates["USD"]?.takeIf { it > 0 }?.let { ars / it }
+}
+
+/** What the order costs: "12.50 USDT" or "12,345 sats". */
+@Composable
+internal fun paidText(swap: Swap): String = BankDestination.usdtMicro(swap)?.takeIf { swap.usdt }?.let { Usdt.format(it) + " USDT" }
+    ?: stringResource(R.string.common_sats, Currencies.formatSats(swap.amountSats))
+
+/** A USDT order's deposit, as far as anyone has seen it: sent from here, landed on chain, or taken by the exchange. */
+@Composable
+private fun usdtStepNote(swap: Swap, sentHere: Boolean): String? = when {
+    swap.paidAt != null -> stringResource(R.string.swap_usdtReceived, providerName(swap.provider))
+    swap.payinTx != null -> pluralStringResource(R.plurals.onchain_confirmations, swap.payinTx.confirmations, swap.payinTx.confirmations) + " · " + stringResource(R.string.swap_usdtSeen, providerName(swap.provider))
+    sentHere -> stringResource(R.string.swap_usdtSent)
+    else -> null
+}
+
 private sealed interface Lookup {
     data object Idle : Lookup
     data object Loading : Lookup
@@ -151,10 +177,11 @@ private sealed interface Lookup {
 
 /**
  * Starts a cash-out to [account]; [name] is the holder the user saw (saved recipient or lookup). [onchainWallet]: paid
- * from that onchain wallet through Bull Bitcoin's onchain order, instead of the Lightning wallet in use.
+ * from that onchain wallet through Bull Bitcoin's onchain order; [usdtWallet]: paid in USDT from that wallet through
+ * Wapu's USDT order. Neither: the Lightning wallet in use.
  */
-internal fun startCashOut(c: io.lawallet.wallet.app.AppContainer, account: BankAccount, name: String?, onchainWallet: String? = null): String {
-    c.flow.cashOut = FlowStore.CashOut(account, holderName = name ?: account.owners.firstOrNull()?.name.orEmpty(), onchainWallet = onchainWallet)
+internal fun startCashOut(c: io.lawallet.wallet.app.AppContainer, account: BankAccount, name: String?, onchainWallet: String? = null, usdtWallet: String? = null): String {
+    c.flow.cashOut = FlowStore.CashOut(account, holderName = name ?: account.owners.firstOrNull()?.name.orEmpty(), onchainWallet = onchainWallet, usdtWallet = usdtWallet)
     return R0.CASHOUT_AMOUNT
 }
 
@@ -290,7 +317,15 @@ fun CashOutAmountScreen() {
     val onchainWallets by c.onchain.wallets.collectAsState()
     val onchainStates by c.onchainWallets.states.collectAsState()
     val payer = f.onchainWallet?.let { id -> onchainWallets.firstOrNull { it.id == id } }
-    val balance = if (f.onchainWallet != null) onchainStates[f.onchainWallet]?.balance?.total else lnBalance
+    // USDT: the paying USDT wallet's balance, in micro-USDT.
+    val tokenWallets by c.tokens.wallets.collectAsState()
+    val tokenStates by c.tokenWallets.states.collectAsState()
+    val usdtPayer = f.usdtWallet?.let { id -> tokenWallets.firstOrNull { it.id == id } }
+    val balance = when {
+        usdtPayer != null -> tokenStates[usdtPayer.id]?.usdt
+        f.onchainWallet != null -> onchainStates[f.onchainWallet]?.balance?.total
+        else -> lnBalance
+    }
     var payjoin by rememberSaveable { mutableStateOf(f.payjoin) }
     var raw by rememberSaveable { mutableStateOf(f.amountArs?.toLong()?.toString() ?: "0") }
     var picking by remember { mutableStateOf(false) }
@@ -299,8 +334,9 @@ fun CashOutAmountScreen() {
     val createFailed = stringResource(R.string.cashOut_createFailed)
     val scope = rememberCoroutineScope()
     val amount = raw.toLongOrNull()?.takeIf { it > 0 }
-    // Yadio's rate: close enough to warn before asking the exchanges, which quote their own.
-    val approx = amount?.let { a -> rates?.get("ARS")?.takeIf { it > 0 }?.let { ceil(a / it * 100_000_000).toLong() } }
+    // Yadio's rate: close enough to warn before asking the exchanges, which quote their own. USDT goes by pesos per
+    // dollar, from the same per-BTC rates.
+    val approx = amount?.let { a -> if (usdtPayer != null) arsPerUsd(rates)?.let { ceil(a / it * 100).toLong() * (Usdt.UNIT / 100) } else rates?.get("ARS")?.takeIf { it > 0 }?.let { ceil(a / it * 100_000_000).toLong() } }
     val over = approx != null && balance != null && approx > balance
     Column(Modifier.fillMaxSize().imePadding()) {
         ScreenHeader(stringResource(R.string.swap_amountTitle), { nav.popBackStack() })
@@ -308,12 +344,15 @@ fun CashOutAmountScreen() {
             RecipientStrip(account, f.holderName)
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 AmountDisplay(keypadDisplay(raw, "SAT"), "ARS", figureTag = "cashout-amount")
-                MutedText(if (approx != null) stringResource(R.string.swap_approxSats, Currencies.formatSats(approx)) else " ")
-                if (payer != null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.testTag("cashout-onchain-from")) {
+                MutedText(when { approx == null -> " "; usdtPayer != null -> stringResource(R.string.swap_approxUsdt, Usdt.format(approx)); else -> stringResource(R.string.swap_approxSats, Currencies.formatSats(approx)) })
+                if (usdtPayer != null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.testTag("cashout-usdt-from")) {
+                    UsdtMark(usdtPayer.network, 18)
+                    MutedText(usdtPayer.name + (balance?.let { " · ${stringResource(R.string.claim_available)}: ${Usdt.format(it)} USDT" } ?: ""), size = 13.sp)
+                } else if (payer != null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.testTag("cashout-onchain-from")) {
                     OnchainMark(payer, 18)
                     MutedText(payer.name + (balance?.let { " · ${stringResource(R.string.claim_available)}: ${stringResource(R.string.common_sats, Currencies.formatSats(it))}" } ?: ""), size = 13.sp)
                 } else if (balance != null) MutedText("${stringResource(R.string.claim_available)}: ${stringResource(R.string.common_sats, Currencies.formatSats(balance))}", size = 13.sp)
-                if (over) ErrorText(stringResource(R.string.send_preview_notEnoughBalance))
+                if (over) ErrorText(stringResource(if (usdtPayer != null) R.string.usdt_err_noUsdt else R.string.send_preview_notEnoughBalance))
             }
             AmountKeypad(raw, { raw = it }, Currencies.keypadMode("SAT"), Modifier.weight(1f).fillMaxWidth())
         }
@@ -324,12 +363,13 @@ fun CashOutAmountScreen() {
     val canJoin = payer != null && c.onchainWallets.canPayjoin(payer, "")
     if (picking && amount != null) ProviderSheet(
         amount.toDouble(), account, creating, createError, { if (creating == null) { picking = false; createError = null } },
-        onchain = payer != null, payjoin = payjoin.takeIf { canJoin }, onPayjoin = { payjoin = it },
+        onchain = payer != null, payjoin = payjoin.takeIf { canJoin }, onPayjoin = { payjoin = it }, usdt = usdtPayer?.network,
     ) { provider ->
         creating = provider; createError = null
         scope.launch {
             runCatching {
-                if (payer != null) c.swaps.createOnchain(amount.toDouble(), account, f.holderName.ifBlank { null }, payjoin && canJoin)
+                if (usdtPayer != null) c.swaps.createUsdt(amount.toDouble(), account, f.holderName.ifBlank { null }, usdtPayer.network)
+                else if (payer != null) c.swaps.createOnchain(amount.toDouble(), account, f.holderName.ifBlank { null }, payjoin && canJoin)
                 else c.swaps.create(provider, amount.toDouble(), account, f.holderName.ifBlank { null })
             }
                 .onSuccess {
@@ -346,7 +386,7 @@ fun CashOutAmountScreen() {
 /** Why [q] can't take this order, or null when it can. */
 @Composable
 private fun unusable(q: SwapQuote, amountArs: Double, account: BankAccount, onchain: Boolean): String? = when {
-    q.error != null || q.sats == null -> stringResource(R.string.cashOut_unavailable)
+    q.error != null || (q.sats == null && q.usdt == null) -> stringResource(R.string.cashOut_unavailable)
     q.minArs != null && amountArs < q.minArs -> stringResource(R.string.cashOut_minimum, ars(q.minArs))
     q.provider == "bullbitcoin" && account.cvu.length != 22 -> stringResource(R.string.cashOut_needsCbu)
     else -> null
@@ -359,21 +399,24 @@ private fun ProviderSheet(
     amountArs: Double, account: BankAccount, creating: String?, error: String?, onDismiss: () -> Unit,
     /** Paid onchain: Bull Bitcoin only; [payjoin] null when the wallet can't make one. */
     onchain: Boolean = false, payjoin: Boolean? = null, onPayjoin: (Boolean) -> Unit = {},
+    /** Paid in USDT on this network: Wapu only, quoted in USDT. */
+    usdt: TokenNetwork? = null,
     onPick: (String) -> Unit,
 ) {
     val c = LocalContainer.current
-    // Yadio's ARS rate: each exchange's markup over it.
-    val yadio = c.rates.rates.collectAsState().value?.get("ARS")
+    // Yadio's rate (per BTC, or per dollar for USDT): each exchange's markup over it.
+    val rates = c.rates.rates.collectAsState().value
+    val yadio = if (usdt != null) arsPerUsd(rates) else rates?.get("ARS")
     val quotes by produceState<List<SwapQuote>?>(null, amountArs) {
         while (true) {
-            value = runCatching { c.swaps.quote(amountArs) }.getOrElse { if (value == null) emptyList() else value }
+            value = runCatching { if (usdt != null) c.swaps.quoteUsdt(amountArs, usdt) else c.swaps.quote(amountArs) }.getOrElse { if (value == null) emptyList() else value }
             delay(30_000)
         }
     }
     LwBottomSheet(onDismiss, tag = "cashout-providers") {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Txt(stringResource(R.string.swap_chooseProvider), size = 20.sp, weight = FontWeight.SemiBold)
-            MutedText(stringResource(R.string.swap_chooseProviderBody), size = 13.sp)
+            MutedText(if (usdt != null) stringResource(R.string.swap_chooseProviderBodyUsdt, usdt.label) else stringResource(R.string.swap_chooseProviderBody), size = 13.sp)
             Row(verticalAlignment = Alignment.Bottom) {
                 Txt(ars(amountArs), size = 28.sp, weight = FontWeight.SemiBold)
                 Spacer(Modifier.width(6.dp))
@@ -382,15 +425,15 @@ private fun ProviderSheet(
             // Onchain: only the exchanges that take an onchain payment are offered at all.
             val list = quotes?.let { q -> if (onchain) q.filter { it.provider in ONCHAIN_PROVIDERS } else q }
             // Sized for its exchanges from the start (two on Lightning, one onchain): the sheet opens at its full height instead of growing under the fold.
-            Column(Modifier.fillMaxWidth().heightIn(min = if (onchain) 112.dp else 236.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) { when {
+            Column(Modifier.fillMaxWidth().heightIn(min = if (onchain || usdt != null) 112.dp else 236.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) { when {
                 list == null -> Row(Modifier.fillMaxWidth().padding(vertical = 24.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                     Spinner(18.dp, Lw.MutedFg); Spacer(Modifier.width(10.dp)); MutedText(stringResource(R.string.cashOut_quoting))
                 }
                 list.isEmpty() -> MutedText(stringResource(R.string.cashOut_noProviders), Modifier.padding(vertical = 24.dp))
                 else -> {
                     val reasons = list.map { unusable(it, amountArs, account, onchain) }
-                    val best = list.filterIndexed { i, _ -> reasons[i] == null }.minByOrNull { it.sats!! }?.provider
-                    list.forEachIndexed { i, q -> ProviderRow(q, reasons[i], q.provider == best && list.size > 1, i, creating, onchain, BankDestination.markupPct(q.arsPerBtc, yadio)) { onPick(q.provider) } }
+                    val best = list.filterIndexed { i, _ -> reasons[i] == null }.minByOrNull { it.sats ?: Long.MAX_VALUE }?.provider
+                    list.forEachIndexed { i, q -> ProviderRow(q, reasons[i], q.provider == best && list.size > 1, i, creating, onchain, BankDestination.markupPct(q.arsPerBtc ?: q.arsPerUsdt, yadio)) { onPick(q.provider) } }
                 }
             } }
             if (onchain && payjoin != null) Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(20.dp))) {
@@ -426,6 +469,7 @@ private fun ProviderRow(q: SwapQuote, reason: String?, best: Boolean, index: Int
                 if (best) { Spacer(Modifier.width(8.dp)); Pill(stringResource(R.string.swap_bestRate), Lw.Green) }
             }
             q.arsPerBtc?.let { Txt(stringResource(R.string.swap_rate, arsPerSat(it)), size = 12.sp, color = Lw.MutedFg) }
+            q.arsPerUsdt?.let { Txt(stringResource(R.string.swap_rateUsdt, arsPerUsdtText(it)), size = 12.sp, color = Lw.MutedFg) }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 LwIcon(L.drawable.lucide_ic_clock, size = 12.dp, tint = Lw.MutedFg)
                 Spacer(Modifier.width(4.dp))
@@ -437,6 +481,11 @@ private fun ProviderRow(q: SwapQuote, reason: String?, best: Boolean, index: Int
         else if (q.sats != null) Column(horizontalAlignment = Alignment.End) {
             Txt(Currencies.formatSats(q.sats), size = 17.sp, weight = FontWeight.SemiBold)
             Txt("sats", size = 12.sp, color = Lw.MutedFg)
+        } else BankDestination.usdtMicro(q.usdt)?.let { micro ->
+            Column(horizontalAlignment = Alignment.End) {
+                Txt(Usdt.format(micro), Modifier.testTag("provider-usdt"), size = 17.sp, weight = FontWeight.SemiBold)
+                Txt("USDT", size = 12.sp, color = Lw.MutedFg)
+            }
         }
     }
 }
@@ -467,7 +516,7 @@ private fun etaRes(provider: String, onchain: Boolean) = when {
 
 /** Who gets the pesos: bank logo, holder, bank and ID, CBU and alias. */
 @Composable
-private fun RecipientCard(account: BankAccount, name: String?) = Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(20.dp)).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+internal fun RecipientCard(account: BankAccount, name: String?) = Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(20.dp)).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
     val owner = account.owners.firstOrNull()
     Row(verticalAlignment = Alignment.CenterVertically) {
         BankAvatar(account.icon, 48.dp)
@@ -484,11 +533,12 @@ private fun RecipientCard(account: BankAccount, name: String?) = Column(Modifier
 }
 
 @Composable
-private fun ProviderInline(provider: String, onchain: Boolean = false) = Row(verticalAlignment = Alignment.CenterVertically) {
+internal fun ProviderInline(provider: String, onchain: Boolean = false, usdt: TokenNetwork? = null) = Row(verticalAlignment = Alignment.CenterVertically) {
     ProviderLogo(provider, 22.dp)
     Spacer(Modifier.width(6.dp))
     Txt(providerName(provider), size = 14.sp)
     if (onchain) { Spacer(Modifier.width(8.dp)); Pill(stringResource(R.string.swap_onchain), Lw.Bitcoin) }
+    if (usdt != null) { Spacer(Modifier.width(8.dp)); Pill("USDT · ${usdt.label}", Lw.Tether) }
 }
 
 // ---------- review ----------
@@ -503,6 +553,7 @@ fun CashOutReviewScreen() {
     val account = f.account
     if (order == null || account == null) { LaunchedEffect(Unit) { nav.goHome() }; return }
     if (order.onchain) { OnchainCashOutReview(f, order, account); return }
+    if (order.usdt) { UsdtCashOutReview(f, order, account); return }
     val slideToPay by c.prefs.slideToPay.collectAsState()
     val balance by c.wallet.balance.collectAsState()
     var paying by remember { mutableStateOf(false) }
@@ -698,13 +749,14 @@ private fun OnchainCashOutReview(f: FlowStore.CashOut, order: Swap, account: Ban
     }
 }
 
-/** Sats (Lightning, or onchain bitcoin) → exchange → bank, with chevrons drifting toward the bank while [active]. */
+/** Sats (Lightning, or onchain bitcoin) or USDT → exchange → bank, with chevrons drifting toward the bank while [active]. */
 @Composable
-private fun ExchangeFlow(provider: String, bankIcon: String?, active: Boolean, onchain: Boolean = false) {
+internal fun ExchangeFlow(provider: String, bankIcon: String?, active: Boolean, onchain: Boolean = false, usdt: TokenNetwork? = null) {
     val t = if (active) rememberInfiniteTransition(label = "flow").animateFloat(0f, 1f, infiniteRepeatable(tween(1300, easing = LinearEasing)), label = "drift") else null
     val tone = if (onchain) Lw.Bitcoin else Lw.Gold
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(44.dp).glass(CircleShape, GlassLevel.Strong, tint = tone.copy(alpha = 0.15f)), contentAlignment = Alignment.Center) {
+        if (usdt != null) UsdtMark(usdt, 44)
+        else Box(Modifier.size(44.dp).glass(CircleShape, GlassLevel.Strong, tint = tone.copy(alpha = 0.15f)), contentAlignment = Alignment.Center) {
             LwIcon(if (onchain) L.drawable.lucide_ic_bitcoin else L.drawable.lucide_ic_zap, size = 20.dp, tint = tone)
         }
         Chevrons(t)
@@ -753,18 +805,19 @@ fun CashOutOrderScreen(id: String) {
                 Spacer(Modifier.height(16.dp))
                 Txt(stringResource(phaseTitle(phase)), size = 22.sp, weight = FontWeight.SemiBold, align = TextAlign.Center, modifier = Modifier.testTag("cashout-status"))
                 Spacer(Modifier.height(6.dp))
-                MutedText(stringResource(phaseBody(phase)), align = TextAlign.Center, size = 13.sp)
+                MutedText(stringResource(phaseBody(phase, swap.usdt)), align = TextAlign.Center, size = 13.sp)
                 Spacer(Modifier.height(14.dp))
                 AmountDisplay(ars(swap.amountArs), "ARS")
-                MutedText(stringResource(R.string.common_sats, Currencies.formatSats(swap.amountSats)))
+                MutedText(paidText(swap))
             }
             Timeline(swap, phase, payin)
             RecipientCard(recipient?.account ?: BankAccount(swap.destination.takeIf { it.length == 22 }.orEmpty(), alias = swap.destination.takeIf { it.length != 22 }), swap.holderName ?: recipient?.holderName)
             Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(20.dp)).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Txt(stringResource(R.string.swap_details), size = 15.sp, weight = FontWeight.SemiBold)
-                KeyValueRow(stringResource(R.string.cashOut_via), providerName(swap.provider)) { ProviderInline(swap.provider, swap.onchain) }
+                KeyValueRow(stringResource(R.string.cashOut_via), providerName(swap.provider)) { ProviderInline(swap.provider, swap.onchain, swap.usdtNetwork) }
                 BankDestination.arsPerBtc(swap)?.let { KeyValueRow(stringResource(R.string.swap_rateLabel), stringResource(R.string.swap_rate, arsPerSat(it))) }
-                KeyValueRow(stringResource(R.string.cashOut_youPay), stringResource(R.string.common_sats, Currencies.formatSats(swap.amountSats)))
+                BankDestination.arsPerUsdt(swap)?.let { KeyValueRow(stringResource(R.string.swap_rateLabel), stringResource(R.string.swap_rateUsdt, arsPerUsdtText(it))) }
+                KeyValueRow(stringResource(R.string.cashOut_youPay), paidText(swap))
                 payin?.joined?.let { KeyValueRow(stringResource(R.string.onchain_payjoin), stringResource(if (it) R.string.onchain_payjoin_joined else R.string.onchain_payjoin_regular)) }
                 val fmt = remember { DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT) }
                 BankDestination.epochMs(swap.createdAt)?.let { KeyValueRow(stringResource(R.string.swap_created), fmt.format(Date(it))) }
@@ -774,14 +827,31 @@ fun CashOutOrderScreen(id: String) {
                 CopyRow(stringResource(R.string.swap_order), orderRef)
                 swap.paymentHash?.let { CopyRow(stringResource(R.string.swap_paymentHash), it) }
                 swap.payinAddress?.let { CopyRow(stringResource(R.string.swap_depositAddress), it) }
-                payin?.let { CopyRow(stringResource(R.string.onchain_tx_id), it.txid) }
+                (payin?.txid ?: swap.payinTx?.hash)?.let { CopyRow(stringResource(R.string.onchain_tx_id), it) }
             }
             // The payin, with its confirmations and Speed up.
+            val usdtNet = swap.usdtNetwork
+            val tokenWallets by c.tokens.wallets.collectAsState()
             if (payin != null && c.onchain.wallets.collectAsState().value.any { it.id == payin.walletId }) LwButton(
                 stringResource(R.string.swap_viewTx), { nav.navigate(R0.onchainTx(payin.walletId, payin.txid)) }, Modifier.fillMaxWidth().testTag("cashout-view-tx"),
                 BtnVariant.Secondary, leading = { LwIcon(L.drawable.lucide_ic_bitcoin, size = 18.dp, tint = Lw.Bitcoin) },
-            )
+            ) else if (usdtNet != null && payin != null && tokenWallets.any { it.id == payin.walletId }) LwButton(
+                stringResource(R.string.swap_viewTx), { nav.navigate(R0.usdtTx(payin.walletId, payin.txid)) }, Modifier.fillMaxWidth().testTag("cashout-view-tx"),
+                BtnVariant.Secondary, leading = { UsdtMark(usdtNet, 20) },
+            ) else swap.payinTx?.explorerUrl?.let { url ->
+                // Paid from another wallet: the deposit the server saw, on the network's explorer.
+                LwButton(stringResource(R.string.usdt_tx_explorer), { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } },
+                    Modifier.fillMaxWidth().testTag("cashout-explorer"), BtnVariant.Secondary, leading = { LwIcon(L.drawable.lucide_ic_external_link, size = 18.dp) })
+            }
             // An onchain order left unpaid (the app closed on its review): pay it from here while its rate holds.
+            // A USDT order left unpaid: pay it from a USDT wallet on its network.
+            if (phase == Phase.Awaiting && usdtNet != null && swap.payinAddress != null) usdtCashOutPayer(c, usdtNet)?.let { payer ->
+                LwButton(stringResource(R.string.swap_payNowUsdt), {
+                    c.flow.cashOut = FlowStore.CashOut(recipient?.account ?: BankAccount(swap.destination.takeIf { it.length == 22 }.orEmpty(), alias = swap.destination.takeIf { it.length != 22 }),
+                        swap.amountArs, swap.provider, swap.holderName ?: recipient?.holderName.orEmpty(), swap, usdtWallet = payer.id)
+                    nav.navigate(R0.CASHOUT_REVIEW)
+                }, Modifier.fillMaxWidth().testTag("cashout-pay-now"), BtnVariant.Theme)
+            }
             if (phase == Phase.Awaiting && swap.onchain && swap.payinAddress != null) cashOutPayer(c)?.let { payer ->
                 LwButton(stringResource(R.string.swap_payNow), {
                     c.flow.cashOut = FlowStore.CashOut(recipient?.account ?: BankAccount(swap.destination.takeIf { it.length == 22 }.orEmpty(), alias = swap.destination.takeIf { it.length != 22 }),
@@ -811,8 +881,9 @@ private fun phaseTitle(p: Phase) = when (p) {
     Phase.Canceled -> R.string.cashOut_status_CANCELED
 }
 
-private fun phaseBody(p: Phase) = when (p) {
-    Phase.Awaiting, Phase.Transferring -> R.string.cashOut_pendingBody
+private fun phaseBody(p: Phase, usdt: Boolean = false) = when (p) {
+    Phase.Awaiting -> if (usdt) R.string.swap_awaitingBodyUsdt else R.string.cashOut_pendingBody
+    Phase.Transferring -> if (usdt) R.string.swap_pendingBodyUsdt else R.string.cashOut_pendingBody
     Phase.Completed -> R.string.cashOut_completedBody
     Phase.Failed -> R.string.cashOut_failedBody
     Phase.Expired, Phase.Canceled -> R.string.cashOut_expiredBody
@@ -888,7 +959,7 @@ private fun StatusHero(phase: Phase, provider: String) {
 @Composable
 private fun Timeline(swap: Swap, phase: Phase, payin: io.lawallet.wallet.app.OnchainPayin?) {
     val brand = LocalBrand.current
-    val unseen = swap.onchain && swap.paidAt == null && payin != null
+    val unseen = (swap.onchain || swap.usdt) && swap.paidAt == null && swap.payinTx == null && payin != null
     // Steps done; the one after them is live (or where it stopped).
     val done = when (phase) {
         Phase.Awaiting -> 1
@@ -899,10 +970,14 @@ private fun Timeline(swap: Swap, phase: Phase, payin: io.lawallet.wallet.app.Onc
     }
     val stopped = phase == Phase.Failed || phase == Phase.Expired || phase == Phase.Canceled
     val fill by animateFloatAsState(done.toFloat(), tween(700, easing = FastOutSlowInEasing), label = "timeline")
+    val usdtNet = swap.usdtNetwork
     val steps = listOf(
         stringResource(R.string.swap_step_created) to null,
-        if (swap.onchain) stringResource(R.string.swap_step_onchain) to stringResource(if (unseen) R.string.swap_txWaiting else R.string.swap_txSeen).takeIf { payin != null || swap.paidAt != null }
-        else stringResource(R.string.swap_step_lightning) to null,
+        when {
+            swap.onchain -> stringResource(R.string.swap_step_onchain) to stringResource(if (unseen) R.string.swap_txWaiting else R.string.swap_txSeen).takeIf { payin != null || swap.paidAt != null }
+            usdtNet != null -> stringResource(R.string.swap_step_usdt, usdtNet.label) to usdtStepNote(swap, payin != null)
+            else -> stringResource(R.string.swap_step_lightning) to null
+        },
         stringResource(R.string.swap_step_bank, providerName(swap.provider)) to listOfNotNull(swap.providerStatus, stringResource(etaRes(swap.provider, swap.onchain)).takeIf { phase == Phase.Transferring }).joinToString(" · ").ifEmpty { null },
         stringResource(R.string.swap_step_delivered) to null,
     )
@@ -981,11 +1056,11 @@ internal fun PendingSwapCard(swap: Swap, onClick: () -> Unit) {
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Txt(swap.holderName ?: stringResource(R.string.swap_bankAccount), size = 14.sp, weight = FontWeight.Medium, maxLines = 1)
-                Txt(listOfNotNull(stringResource(R.string.cashOut_status_PENDING), providerName(swap.provider), stringResource(R.string.swap_onchain).takeIf { swap.onchain }).joinToString(" · "), size = 12.sp, color = Lw.MutedFg, maxLines = 1)
+                Txt(listOfNotNull(stringResource(R.string.cashOut_status_PENDING), providerName(swap.provider), stringResource(R.string.swap_onchain).takeIf { swap.onchain }, "USDT".takeIf { swap.usdt }).joinToString(" · "), size = 12.sp, color = Lw.MutedFg, maxLines = 1)
             }
             Column(horizontalAlignment = Alignment.End) {
                 Txt("ARS ${ars(swap.amountArs)}", size = 14.sp, weight = FontWeight.SemiBold)
-                Txt("−${Currencies.formatSats(swap.amountSats)} sats", size = 12.sp, color = Lw.MutedFg)
+                Txt("−" + paidText(swap), size = 12.sp, color = Lw.MutedFg)
             }
         }
         // A light sweeping along the bottom edge: still on its way.

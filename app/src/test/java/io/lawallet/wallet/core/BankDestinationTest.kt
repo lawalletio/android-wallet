@@ -89,4 +89,26 @@ class BankDestinationTest {
         assertNull(BankDestination.deliveredMs(s.copy(updatedAt = null)))
         assertNull(BankDestination.deliveredMs(s.copy(updatedAt = "yesterday")))
     }
+
+    @Test fun aUsdtOrderIsPaidWithItsAmountRoundedUpToTheToken() {
+        // Made up: a well-known burn-style address, not anyone's.
+        val addr = "0x000000000000000000000000000000000000dEaD"
+        val s = Swap("s", "wapu", amountArs = 15_000.0, network = "polygon", payinAddress = addr, amountUsdt = 11.2345675)
+        assertEquals(11_234_568L, BankDestination.usdtMicro(s)) // never a fraction of a cent short
+        assertEquals(7_130_000L, BankDestination.usdtMicro(s.copy(amountUsdt = 7.13)))
+        assertNull(BankDestination.usdtMicro(s.copy(amountUsdt = null)))
+        assertTrue(BankDestination.exactUsdtPayin(s, addr.lowercase(), 11_234_568))
+        assertFalse(BankDestination.exactUsdtPayin(s, addr, 11_234_567))
+        assertFalse(BankDestination.exactUsdtPayin(s, "0x0000000000000000000000000000000000000001", 11_234_568))
+        assertEquals(io.lawallet.wallet.core.token.TokenNetwork.POLYGON, s.usdtNetwork)
+        assertTrue(s.usdt && !s.onchain)
+        assertEquals(15_000 / 11.2345675, BankDestination.arsPerUsdt(s)!!, 1e-9)
+    }
+
+    @Test fun aUsdtDepositSeenOnChainIsOnItsWay() {
+        val now = java.time.Instant.parse("2026-11-23T12:00:00Z").toEpochMilli()
+        val s = Swap("s", "wapu", status = "PENDING", network = "polygon", expiresAt = "2026-11-23T11:59:00Z")
+        assertEquals(Phase.Expired, BankDestination.phase(s, now))
+        assertEquals(Phase.Transferring, BankDestination.phase(s.copy(payinTx = io.lawallet.wallet.core.api.UsdtPayinTx("0xabc", 7.13, 2)), now))
+    }
 }

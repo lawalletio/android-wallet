@@ -343,16 +343,29 @@ private fun UsdtActionsSheet(
     }
 }
 
-/** The primary wallet's transfers, newest first (pending ones on top, as the chain returns them). */
+/**
+ * The primary wallet's transfers, newest first (pending ones on top, as the chain returns them). ARS cash-outs paid
+ * from it are pinned on top until the pesos land, their transfer hidden meanwhile; once done, the transfer opens its order.
+ */
 @Composable
 private fun UsdtActivity(sheet: ActivitySheet, w: TokenWallet, txs: List<TokenTx>, pin: Modifier) {
     val nav = LocalNav.current
+    val c = io.lawallet.wallet.ui.LocalContainer.current
+    val swaps by c.swaps.swaps.collectAsState()
+    val payins by c.swaps.payins.collectAsState()
+    val pinned = remember(swaps, payins, w.id) { swaps.filter { it.usdt && it.status == "PENDING" && payins[it.id]?.walletId == w.id } }
+    val hidden = remember(pinned, payins) { pinned.mapNotNull { payins[it.id]?.txid }.toSet() }
+    val shown = remember(txs, hidden) { txs.filter { it.txid !in hidden } }
     Column(Modifier.fillMaxSize().padding(top = 16.dp)) {
         Box(Modifier.align(Alignment.CenterHorizontally).then(pin).size(36.dp, 4.dp).graphicsLayer { alpha = 0.16f + 0.24f * sheet.progress }.background(Color.White, CircleShape))
         SheetTitle(sheet, pin)
         Box(Modifier.weight(1f).sheetTailFade(sheet)) {
             LazyColumn(Modifier.fillMaxSize().padding(horizontal = 8.dp).testTag("usdt-activity"), contentPadding = PaddingValues(bottom = 260.dp)) {
-                items(txs.size, key = { txs[it].txid }) { i -> TokenTxRow(txs[i], w.network) { nav.navigate(R0.usdtTx(w.id, txs[i].txid)) } }
+                items(pinned.size, key = { "s:" + pinned[it].id }) { i -> PendingSwapCard(pinned[i]) { nav.navigate(R0.cashOutOrder(pinned[i].id)) } }
+                items(shown.size, key = { shown[it].txid }) { i ->
+                    val t = shown[i]
+                    TokenTxRow(t, w.network) { nav.navigate(c.swaps.byHash(t.txid)?.takeIf { !t.incoming }?.let { R0.cashOutOrder(it.id) } ?: R0.usdtTx(w.id, t.txid)) }
+                }
             }
         }
     }

@@ -252,6 +252,14 @@ class LaWalletApi(
         send("POST", "/api/wallet/swaps/onchain", buildJsonObject {
             put("amountArs", amountArs); put("destination", destination); put("payjoin", payjoin); if (holderName != null) put("holderName", holderName)
         }, Swap.serializer())
+    /** Wapu's fee-included USDT for [amountArs] from a [network] deposit; 404 when Wapu is off. */
+    suspend fun usdtSwapQuote(amountArs: Double, network: String) =
+        get("/api/wallet/swaps/usdt/quote?amountArs=${amountPlain(amountArs)}&network=${enc(network)}", UsdtQuote.serializer())
+    /** A Wapu USDT order: its deposit address and the exact USDT to send there on [network]. */
+    suspend fun createUsdtSwap(amountArs: Double, destination: String, holderName: String?, network: String) =
+        send("POST", "/api/wallet/swaps/usdt", buildJsonObject {
+            put("amountArs", amountArs); put("destination", destination); put("network", network); if (holderName != null) put("holderName", holderName)
+        }, Swap.serializer())
     /** Refreshes a PENDING order from the provider (at most once per 10 s server-side). */
     suspend fun swap(id: String) = get("/api/wallet/swaps/${enc(id)}", Swap.serializer())
     suspend fun swapPaid(id: String, preimage: String) =
@@ -344,7 +352,7 @@ class LaWalletApi(
             "account", "account-transfer", "activation-tokens", "addresses", "alias", "api", "auth", "balance", "cancel", "card-recovery", "cards",
             "check", "claim", "connection-string", "credentials", "currency-prefs", "dismiss", "email", "preview", "request", "grants", "invoices", "jwt",
             "lightning-addresses", "lncurl", "me", "nostr", "notifications", "oauth", "onchain", "options", "paid", "passkey", "polls", "quote", "receipt", "primary", "profiles",
-            "receive-action", "recovery-check", "registration", "remote-wallets", "response", "settings", "swaps", "users", "verify", "version", "wallet",
+            "receive-action", "recovery-check", "registration", "remote-wallets", "response", "settings", "swaps", "usdt", "users", "verify", "version", "wallet",
         )
 
         /** True when the JWT's `exp` is < 5 min away (jwt-expiry.ts). Unparseable tokens count as expired. */
