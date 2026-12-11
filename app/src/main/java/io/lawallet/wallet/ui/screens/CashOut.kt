@@ -186,6 +186,19 @@ internal fun startCashOut(c: io.lawallet.wallet.app.AppContainer, account: BankA
 }
 
 /**
+ * Who pays a CBU read on Scan: the wallet on Home's page [on] when it can cash out (null: the USDT page), else the
+ * first that can, Lightning, onchain, USDT. Null when none can: then Scan doesn't look for CBUs.
+ */
+internal fun scannedCbuCashOut(c: io.lawallet.wallet.app.AppContainer, on: PayNetwork?): ((BankAccount) -> String)? {
+    val s = c.session.settings.value ?: return null
+    val lightning = if (s.swapsEnabled && c.wallet.client.value != null) { a: BankAccount -> startCashOut(c, a, null) } else null
+    val onchain = if (s.onchainSwapsEnabled) cashOutPayer(c)?.let { w -> { a: BankAccount -> startCashOut(c, a, null, onchainWallet = w.id) } } else null
+    val usdt = if (s.usdtSwapsEnabled) c.tokens.wallets.value.filter { it.network == io.lawallet.wallet.core.token.TokenNetwork.POLYGON }
+        .let { w -> w.firstOrNull { it.isPrimary } ?: w.firstOrNull() }?.let { w -> { a: BankAccount -> startCashOut(c, a, null, usdtWallet = w.id) } } else null
+    return when (on) { PayNetwork.LIGHTNING -> lightning; PayNetwork.ONCHAIN -> onchain; null -> usdt } ?: lightning ?: onchain ?: usdt
+}
+
+/**
  * Bank accounts under Send's field: saved ones that match at once, and a CBU/CVU or alias resolved to its owner and
  * bank. A 22-digit CBU resolves right away; an alias waits until typing stops (it may still become `alias@domain`),
  * and never once there's an `@`.

@@ -208,6 +208,7 @@ dependencies {
     implementation(libs.androidx.camera.lifecycle)
     implementation(libs.androidx.camera.view)
     implementation(libs.mlkit.barcode)
+    implementation(libs.mlkit.text)
 
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)

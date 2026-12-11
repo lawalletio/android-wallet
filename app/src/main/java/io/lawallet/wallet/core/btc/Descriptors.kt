@@ -130,6 +130,26 @@ object Descriptors {
     fun chainOf(address: String): Chain? =
         Chain.entries.firstOrNull { c -> runCatching { Address(address, c.bdk) }.isSuccess } ?: SilentPayment.parse(address)?.chain
 
+    /** Shaped like an address: bech32(m) (`bc1`, `tb1`, `bcrt1`, silent payments `sp1`/`tsp1`) or base58. */
+    private val ADDRESSISH = Regex("^(?:(?:bc|tb|bcrt|sp|tsp)1[02-9ac-hj-np-z]{8,}|[13mn2][1-9A-HJ-NP-Za-km-z]{25,34})$", RegexOption.IGNORE_CASE)
+
+    /**
+     * The first Bitcoin address (any chain) in OCR'd text, checksum and all. Printed addresses wrap or come in
+     * groups of four, so neighbouring words are tried joined too (up to 90 characters); the checksum keeps misreads out.
+     */
+    fun findAddress(text: String): String? {
+        val words = text.split(Regex("\\s+")).map { it.trim(',', ';', ':', '.', '(', ')', '"', '\'') }.filter { it.isNotEmpty() }
+        for (i in words.indices) {
+            var s = ""
+            for (w in words.subList(i, words.size)) {
+                s += w
+                if (s.length > 90) break
+                if (ADDRESSISH.matches(s) && chainOf(s) != null) return if (s.first().isLetter() && s.none { it.isLowerCase() }) s.lowercase() else s
+            }
+        }
+        return null
+    }
+
     /** Electrum's id for an output script: sha256 of the script, byte-reversed, hex. */
     fun scripthash(script: ByteArray): String = sha256(script).reversedArray().joinToString("") { "%02x".format(it) }
 }

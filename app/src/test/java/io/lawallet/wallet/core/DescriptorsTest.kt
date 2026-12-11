@@ -202,4 +202,15 @@ class DescriptorsTest {
         w.applyUnconfirmedTxs(listOf(UnconfirmedTx(Transaction(raw), 1u)))
         assertEquals(sats.toULong(), w.balance().total.toSat())
     }
+
+    @Test fun findsAPrintedAddressInCameraText() {
+        val a = "bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu"
+        assertEquals(a, Descriptors.findAddress("Donations\nBTC: $a\nthanks"))
+        assertEquals(a, Descriptors.findAddress("bc1qcr8te4kr609gc\nawutmrza0j4xv80jy8z306fyu")) // wrapped
+        assertEquals(a, Descriptors.findAddress("To: " + a.chunked(4).joinToString(" "))) // in groups of four, as Receive shows it
+        assertEquals(a, Descriptors.findAddress(a.uppercase())) // as a QR prints it
+        assertEquals("tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx", Descriptors.findAddress("signet tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx"))
+        assertNull(Descriptors.findAddress(a.replace("306fyu", "306fyv"))) // a misread character fails the checksum
+        assertNull(Descriptors.findAddress("Total 0.001 BTC"))
+    }
 }

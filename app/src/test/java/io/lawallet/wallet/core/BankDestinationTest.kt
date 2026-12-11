@@ -24,6 +24,17 @@ class BankDestinationTest {
         assertNull(BankDestination.kind("a".repeat(21)))
     }
 
+    @Test fun findsAPrintedCbuInCameraText() {
+        assertTrue(BankDestination.validCbu("2850590940090418135201"))
+        assertFalse(BankDestination.validCbu("2850590940090418135202")) // a misread digit
+        assertEquals("2850590940090418135201", BankDestination.findCbu("Banco Macro\nCBU: 2850590940090418135201\nAlias: casa.perro"))
+        assertEquals("2850590940090418135201", BankDestination.findCbu("CBU 28505909\n40090418135201")) // wrapped after the first block
+        assertEquals("2850590940090418135201", BankDestination.findCbu("CBU 2850-5909 4009-0418-1352-01"))
+        assertNull(BankDestination.findCbu("CBU 2850590940090418135202")) // bad check digit
+        assertNull(BankDestination.findCbu("12850590940090418135201")) // part of a longer number
+        assertNull(BankDestination.findCbu("Total $ 1.234,56"))
+    }
+
     @Test fun personShowsDniCompanyShowsCuit() {
         assertEquals("DNI 12345678", BankDestination.ownerId(BankOwner("F", "27123456784", "Ana")))
         assertEquals("CUIT 30712345671", BankDestination.ownerId(BankOwner("J", "30712345671", "Acme SA")))

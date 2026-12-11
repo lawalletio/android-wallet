@@ -241,6 +241,7 @@ fun UsdtSendScreen(from: String?) {
     val wallets by c.tokens.wallets.collectAsState()
     var text by rememberSaveable { mutableStateOf(c.flow.usdtSend?.let { it.handle ?: it.address }.orEmpty()) }
     var scanning by remember { mutableStateOf(false) }
+    var seenCbu by remember { mutableStateOf<String?>(null) } // the last CBU the camera read, until scanning stops
     var error by remember { mutableStateOf<String?>(null) }
     val current = wallets.firstOrNull { it.id == from } ?: wallets.firstOrNull { it.isPrimary } ?: wallets.firstOrNull()
     if (current == null) { LeaveWhenGone(); return }
@@ -266,7 +267,8 @@ fun UsdtSendScreen(from: String?) {
     val payer = if (other) wallets.firstOrNull { it.network == target!!.network && it.isPrimary } ?: wallets.firstOrNull { it.network == target!!.network } else null
     // Pesos to a bank account, paid in USDT through Wapu: Polygon wallets only. Not while an address is being typed.
     val settings by c.session.settings.collectAsState()
-    val bank = settings?.usdtSwapsEnabled == true && current.network == TokenNetwork.POLYGON && target == null && handle == null && !text.startsWith("0x", ignoreCase = true)
+    val bankable = settings?.usdtSwapsEnabled == true && current.network == TokenNetwork.POLYGON
+    val bank = bankable && target == null && handle == null && !text.startsWith("0x", ignoreCase = true)
     val bankKind = if (bank) BankDestination.kind(text) else null
     var resolving by remember { mutableStateOf(false) }
     fun cashOut(account: BankAccount, holder: String?) { nav.navigate(startCashOut(c, account, holder, usdtWallet = current.id)) }
@@ -285,11 +287,13 @@ fun UsdtSendScreen(from: String?) {
         ScreenHeader(stringResource(R.string.usdt_send_title), { nav.popBackStack() }, close = true)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp).animateContentSize(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             WalletChip(current, false) {}
-            if (scanning) QrCamera({ error = it; scanning = false }) { raw ->
+            if (scanning) QrCamera({ error = it; scanning = false }, readText = if (bankable) BankDestination::findCbu else null, onRead = { seenCbu = it }) { raw ->
                 if (!scanning) return@QrCamera
                 scanning = false
                 text = raw.trim()
             }
+            LaunchedEffect(scanning) { if (!scanning) seenCbu = null }
+            if (scanning) seenCbu?.let { cbu -> SeenText(true, cbu) { scanning = false; text = cbu } }
             OutlinedTextField(
                 text, { text = it.trim(); error = null }, Modifier.fillMaxWidth().testTag("usdt-send-field"),
                 placeholder = { Txt(stringResource(R.string.usdt_send_field, current.network.label), color = Lw.MutedFg) },
