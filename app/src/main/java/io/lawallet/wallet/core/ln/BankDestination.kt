@@ -22,6 +22,22 @@ object BankDestination {
         }
     }
 
+    /** 22 digits, single spaces/dots/dashes allowed between them (how CBUs get printed), not part of a longer number. */
+    private val PRINTED_CBU = Regex("(?<!\\d)\\d(?:[ .-]?\\d){21}(?![ .-]?\\d)")
+
+    /**
+     * The first CBU/CVU in OCR'd text whose two check digits hold: a camera misread almost never passes both, so a
+     * shown match is worth offering. Lines are joined, since a CBU often wraps after its first block.
+     */
+    fun findCbu(text: String): String? = PRINTED_CBU.findAll(text.replace('\n', ' ')).map { m -> m.value.filter { it.isDigit() } }.firstOrNull(::validCbu)
+
+    /** BCRA's check digits: one closing the bank/branch block (8 digits), one closing the account block (14). */
+    fun validCbu(cbu: String): Boolean {
+        if (!CBU.matches(cbu)) return false
+        fun ok(block: String, weights: IntArray) = (10 - block.dropLast(1).mapIndexed { i, d -> (d - '0') * weights[i % weights.size] }.sum() % 10) % 10 == block.last() - '0'
+        return ok(cbu.take(8), intArrayOf(7, 1, 3, 9)) && ok(cbu.drop(8), intArrayOf(3, 9, 7, 1))
+    }
+
     /** Grouped the way banks print it: bank and branch block (8 digits), then the account block (14). */
     fun formatCbu(cbu: String) = if (cbu.length == 22) "${cbu.take(8)} ${cbu.drop(8)}" else cbu
 

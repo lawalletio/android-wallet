@@ -476,6 +476,9 @@
     <string name="usdt_send_lookingUp">Looking up %1$s…</string>
     <string name="usdt_send_noUsdt">%1$s doesn\'t take USDT on a network LaWallet supports</string>
     <string name="usdt_send_lookupFailed">Couldn\'t look up %1$s</string>
+    <string name="scan_seenCbu">CBU detected</string>
+    <string name="scan_seenAddress">Bitcoin address detected</string>
+    <string name="scan_use">Use</string>
     <string name="usdt_send_self">That\'s this wallet\'s own address</string>
     <string name="usdt_send_otherNetwork">That\'s a %1$s address. Send it from a USDT wallet on %1$s.</string>
     <string name="usdt_send_noWallet">Add a USDT wallet on %1$s to pay this address</string>

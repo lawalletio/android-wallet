@@ -92,6 +92,8 @@ import com.google.mlkit.vision.barcode.BarcodeScannerOptions
 import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import io.lawallet.wallet.R
 import io.lawallet.wallet.app.AppContainer
 import io.lawallet.wallet.core.ln.PluginLink
@@ -103,6 +105,8 @@ import io.lawallet.wallet.ui.R0
 import io.lawallet.wallet.ui.components.BtnVariant
 import io.lawallet.wallet.ui.components.ErrorText
 import io.lawallet.wallet.ui.components.LwButton
+import io.lawallet.wallet.ui.components.LwIcon
+import io.lawallet.wallet.core.ln.BankDestination
 import io.lawallet.wallet.ui.components.MutedText
 import io.lawallet.wallet.ui.components.ScreenHeader
 import io.lawallet.wallet.ui.components.Spinner
@@ -247,6 +251,10 @@ fun ScanScreen() {
     }
     val ur = remember { io.lawallet.wallet.core.btc.UrAssembler() }
     var urProgress by remember { mutableStateOf<Float?>(null) }
+    // Printed text the camera reads: a Bitcoin address, or a CBU when a wallet here can cash out to it.
+    val cashOut = remember { scannedCbuCashOut(c, PayNetwork.current()) }
+    var seen by remember { mutableStateOf<String?>(null) }
+    val readText = remember { { t: String -> cashOut?.let { BankDestination.findCbu(t) } ?: io.lawallet.wallet.core.btc.Descriptors.findAddress(t) } }
 
     fun handle(raw: String) {
         if (busy) return
@@ -286,7 +294,7 @@ fun ScanScreen() {
         val density = LocalDensity.current
         val cutout = remember(left, top, side) { with(density) { CutoutShape(Rect(Offset(left.toPx(), top.toPx()), Size(side.toPx(), side.toPx())), 28.dp.toPx()) } }
 
-        if (granted.value && settled) CameraFeed(busy, { error = it }, ::handle, textureView = CameraBlur, Modifier.fillMaxSize().then(if (CameraBlur) Modifier.hazeSource(haze) else Modifier))
+        if (granted.value && settled) CameraFeed(busy, { error = it }, ::handle, textureView = CameraBlur, Modifier.fillMaxSize().then(if (CameraBlur) Modifier.hazeSource(haze) else Modifier), readText) { seen = it }
         // Frosted glass everywhere but the window: one GPU blur pass over a downscaled frame. Without blur, a dense tint
         // over the cheaper SurfaceView feed.
         Box(Modifier.fillMaxSize().clip(cutout).then(if (CameraBlur) Modifier.hazeEffect(haze, ScanGlass) { inputScale = HazeInputScale.Fixed(0.25f) } else Modifier.background(ScanGlass.fallbackTint.color)))
@@ -307,6 +315,16 @@ fun ScanScreen() {
                 size = 14.sp, color = Color.White.copy(alpha = 0.85f), align = TextAlign.Center,
             )
             ErrorText(error, Modifier.fillMaxWidth())
+            if (!busy) seen?.let { v ->
+                val cbu = BankDestination.kind(v) == BankDestination.Kind.Cbu
+                SeenText(cbu, v) {
+                    seen = null
+                    if (!cbu) return@SeenText handle(v)
+                    busy = true; error = null
+                    // Its holder when the lookup knows it; else typed on the review, as Send does for a typed CBU.
+                    scope.launch { nav.navigate(cashOut!!(runCatching { c.swaps.lookup(v) }.getOrNull() ?: io.lawallet.wallet.core.api.BankAccount(v))) }
+                }
+            }
         }
         // The NavHost already consumed the insets, so pad with their raw values.
         Column(Modifier.fillMaxSize().padding(WindowInsets.safeDrawing.asPaddingValues())) {
@@ -364,21 +382,38 @@ fun QrReader(onError: (String?) -> Unit, onText: (String) -> Unit) {
     }
 }
 
+/** [readText]: also reads printed text a few times a second; what it picks out of it (off the main thread) goes to [onRead]. */
 @Composable
-fun QrCamera(onError: (String?) -> Unit, onCode: (String) -> Unit) {
+fun QrCamera(onError: (String?) -> Unit, readText: ((String) -> String?)? = null, onRead: (String) -> Unit = {}, onCode: (String) -> Unit) {
     val granted = rememberCameraPermission()
     // The camera (CameraX bind, ML Kit init) starts once the screen has landed: mid-slide it drops frames.
     val settled = rememberSettled()
     Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(24.dp)).background(Color.Black), contentAlignment = Alignment.Center) {
         if (granted.value && !settled) Spinner(32.dp)
         else if (granted.value) {
-            CameraFeed(false, onError, onCode, textureView = false, Modifier.fillMaxSize())
+            CameraFeed(false, onError, onCode, textureView = false, Modifier.fillMaxSize(), readText, onRead)
             Box(Modifier.fillMaxWidth(0.75f).aspectRatio(1f).border(2.dp, Color.White.copy(alpha = 0.8f), RoundedCornerShape(20.dp)))
         } else Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(24.dp)) {
             MutedText(stringResource(R.string.scan_camera_permission), align = TextAlign.Center)
             LwButton(stringResource(R.string.scan_grant), { granted.request() }, variant = BtnVariant.Secondary)
         }
     }
+}
+
+/** A CBU or Bitcoin address the camera read in printed text, with a button to pay it. */
+@Composable
+internal fun SeenText(cbu: Boolean, value: String, onUse: () -> Unit) = Row(
+    Modifier.fillMaxWidth().glass(RoundedCornerShape(16.dp), GlassLevel.Thin, tint = (if (cbu) Lw.Green else Lw.Bitcoin).copy(alpha = 0.12f))
+        .padding(start = 14.dp, end = 8.dp, top = 8.dp, bottom = 8.dp).testTag("scan-seen"),
+    verticalAlignment = Alignment.CenterVertically,
+) {
+    LwIcon(if (cbu) L.drawable.lucide_ic_landmark else L.drawable.lucide_ic_bitcoin, size = 18.dp, tint = if (cbu) Lw.Green else Lw.Bitcoin)
+    Spacer(Modifier.width(10.dp))
+    Column(Modifier.weight(1f)) {
+        MutedText(stringResource(if (cbu) R.string.scan_seenCbu else R.string.scan_seenAddress), size = 12.sp)
+        Txt(if (cbu) BankDestination.formatCbu(value) else short(value), size = 14.sp, mono = true, maxLines = 1)
+    }
+    LwButton(stringResource(R.string.scan_use), onUse, Modifier.testTag("scan-seen-use"), BtnVariant.Theme, height = 36.dp)
 }
 
 class CameraPermission(private val state: androidx.compose.runtime.MutableState<Boolean>, private val launch: () -> Unit) {
@@ -402,12 +437,15 @@ private fun rememberCameraPermission(): CameraPermission {
  */
 @androidx.annotation.OptIn(androidx.camera.core.ExperimentalGetImage::class)
 @Composable
-private fun CameraFeed(busy: Boolean, onError: (String?) -> Unit, onCode: (String) -> Unit, textureView: Boolean, modifier: Modifier) {
+private fun CameraFeed(busy: Boolean, onError: (String?) -> Unit, onCode: (String) -> Unit, textureView: Boolean, modifier: Modifier, readText: ((String) -> String?)? = null, onRead: (String) -> Unit = {}) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current
     val paused by rememberUpdatedState(busy)
     val failed by rememberUpdatedState(onError)
     val code by rememberUpdatedState(onCode)
+    val find by rememberUpdatedState(readText)
+    val read by rememberUpdatedState(onRead)
+    val reader = remember { if (readText == null) null else { initMlKit(context); TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS) } }
     val analyzerExecutor = remember { Executors.newSingleThreadExecutor() }
     val scanner = remember {
         initMlKit(context)
@@ -426,7 +464,7 @@ private fun CameraFeed(busy: Boolean, onError: (String?) -> Unit, onCode: (Strin
             // Only once bound: the provider is ready then, so get() doesn't block.
             bound.filterNotNull().takeIf { it.isNotEmpty() }?.let { cases -> runCatching { ProcessCameraProvider.getInstance(context.applicationContext).get().unbind(*cases.toTypedArray()) } }
             bound.fill(null)
-            analyzerExecutor.shutdown(); scanner.close()
+            analyzerExecutor.shutdown(); scanner.close(); reader?.close()
         }
     }
     AndroidView({ ctx ->
@@ -439,15 +477,25 @@ private fun CameraFeed(busy: Boolean, onError: (String?) -> Unit, onCode: (Strin
                 val provider = providerFuture.get()
                 val preview = Preview.Builder().build().also { it.surfaceProvider = view.surfaceProvider }
                 val analysis = ImageAnalysis.Builder().setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST).build()
+                var lastRead = 0L // analyzer thread only
                 analysis.setAnalyzer(analyzerExecutor) { proxy ->
                     val media = proxy.image
                     if (media == null || paused) { proxy.close(); return@setAnalyzer }
                     // Callbacks on the analyzer's thread, not Main (they'd wake it for every analysed frame). Once the
                     // screen is gone the executor is shut: drop them, the camera is unbound by then.
                     val bg = java.util.concurrent.Executor { r -> runCatching { analyzerExecutor.execute(r) } }
-                    scanner.process(InputImage.fromMediaImage(media, proxy.imageInfo.rotationDegrees))
+                    val image = InputImage.fromMediaImage(media, proxy.imageInfo.rotationDegrees)
+                    // Text recognition costs several QR passes, so it runs at most every 300 ms, after the QR pass.
+                    val now = android.os.SystemClock.elapsedRealtime()
+                    val ocr = reader?.takeIf { now - lastRead >= 300 }?.also { lastRead = now }
+                    scanner.process(image)
                         .addOnSuccessListener(bg) { codes -> codes.firstNotNullOfOrNull { payload(it) }?.let { v -> main.execute { if (!disposed) code(v) } } }
-                        .addOnCompleteListener(bg) { proxy.close() }
+                        .addOnCompleteListener(bg) {
+                            if (ocr == null) return@addOnCompleteListener proxy.close()
+                            ocr.process(image)
+                                .addOnSuccessListener(bg) { t -> find?.invoke(t.text)?.let { v -> main.execute { if (!disposed) read(v) } } }
+                                .addOnCompleteListener(bg) { proxy.close() }
+                        }
                 }
                 provider.unbindAll()
                 bound[0] = preview; bound[1] = analysis
