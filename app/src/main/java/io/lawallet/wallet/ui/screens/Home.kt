@@ -5,6 +5,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import io.lawallet.wallet.ui.theme.LocalHaze
+import io.lawallet.wallet.ui.theme.LiveBlur
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.animation.core.Spring
@@ -326,10 +327,10 @@ fun HomeScreen() {
     Box(Modifier.fillMaxSize().onGloballyPositioned { rootTop = it.positionInRoot().y; anchors.width = it.size.width.toFloat() }.testTag("home-root")) {
         // Home's pages are their own Haze source: the header layer (address drop-down, its backdrop) sits beside them,
         // and Haze never blurs a source an effect is inside of (the app-wide one wraps the header too).
-        val pagesHaze = rememberHazeState()
+        val pagesHaze = if (LiveBlur) rememberHazeState() else null
         HorizontalPager(
             // No edge stretch: it would drag the pinned switcher, grabber and figures off their spots.
-            pager, Modifier.fillMaxSize().hazeSource(pagesHaze), beyondViewportPageCount = 1, overscrollEffect = null,
+            pager, Modifier.fillMaxSize().then(if (pagesHaze != null) Modifier.hazeSource(pagesHaze) else Modifier), beyondViewportPageCount = 1, overscrollEffect = null,
             flingBehavior = PagerDefaults.flingBehavior(pager, snapAnimationSpec = spring(0.86f, Spring.StiffnessMediumLow)),
         ) { page ->
             Box(Modifier.fillMaxSize()) {

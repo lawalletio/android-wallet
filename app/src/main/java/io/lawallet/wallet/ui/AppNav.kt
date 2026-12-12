@@ -100,6 +100,7 @@ import io.lawallet.wallet.ui.theme.glass
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
+import io.lawallet.wallet.ui.theme.LiveBlur
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.receiveAsFlow
@@ -340,7 +341,7 @@ private fun AnimatedContentScope.TrackTab(route: String, into: MutableMap<String
  * gesture seek (Receive went back to sitting opaque over Home).
  */
 @Composable
-private fun TabBar(route: String?, shown: Map<String, State<Float>>, nav: NavHostController, haze: HazeState, modifier: Modifier) {
+private fun TabBar(route: String?, shown: Map<String, State<Float>>, nav: NavHostController, haze: HazeState?, modifier: Modifier) {
     if (shown.isEmpty()) return
     val c = LocalContainer.current
     val client by c.wallet.client.collectAsState()
@@ -463,13 +464,13 @@ private fun AppNavHost(container: AppContainer, loggedIn: Boolean) {
         if (loggedIn) container.wallet.notices.collect { n -> notice = n; delay(2660); if (notice?.id == n.id) notice = null }
     }
 
-    val haze = rememberHazeState()
+    val haze = if (LiveBlur) rememberHazeState() else null
     val tabShown = remember { mutableStateMapOf<String, State<Float>>() }
     val brand = LocalBrand.current
     CompositionLocalProvider(LocalNav provides nav, LocalHaze provides haze) {
         Box(Modifier.fillMaxSize()) {
           // Everything the floating glass (tab bar, notices) frosts over: the prism + the current screen.
-          Box(Modifier.fillMaxSize().hazeSource(haze)) {
+          Box(Modifier.fillMaxSize().then(if (haze != null) Modifier.hazeSource(haze) else Modifier)) {
             PrismBackground(brand)
             // Read at draw time only: recomposing AppNavHost mid-transition breaks NavHost's gesture seek (see TabBar).
             // Receive pages Onchain / Lightning like Home does, in the same light.

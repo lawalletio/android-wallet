@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import dev.chrisbanes.haze.HazeInputScale
+import io.lawallet.wallet.ui.theme.LiveBlur
 import dev.chrisbanes.haze.HazeStyle
 import dev.chrisbanes.haze.HazeTint
 import dev.chrisbanes.haze.hazeEffect
@@ -507,10 +508,10 @@ private fun CameraFeed(busy: Boolean, onError: (String?) -> Unit, onCode: (Strin
 
 /**
  * Whether the scanner blurs the camera. A live blur needs the feed in a TextureView (a GPU copy of every camera frame)
- * plus a blur pass per frame: Sentry had 100% slow frames on Scan on mid-range phones (6% on flagships). Only phones
- * that declare a media performance class (S or later) get it; the rest get the SurfaceView under [ScanGlass]'s scrim.
+ * plus a blur pass per frame: Sentry had 100% slow frames on Scan on mid-range phones (6% on flagships), so only
+ * [LiveBlur] phones get it; the rest get the SurfaceView under [ScanGlass]'s scrim.
  */
-private val CameraBlur = android.os.Build.VERSION.SDK_INT >= 31 && android.os.Build.VERSION.MEDIA_PERFORMANCE_CLASS >= android.os.Build.VERSION_CODES.S
+private val CameraBlur = LiveBlur
 
 /** The scanner's glass: soft blur under a dark tint, no grain. Below API 31 (no blur) a dense scrim. */
 private val ScanGlass = HazeStyle(

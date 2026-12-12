@@ -72,7 +72,15 @@ private val FrostedStyle = HazeStyle(
     fallbackTint = HazeTint(Color(0xF2141618)),
 )
 
-/** Haze source for overlays that float over scrolling content (tab bar, notices). */
+/**
+ * Whether this phone gets live backdrop blur (tab bar, notices, Home's address panel, the scanner). Each blur source
+ * re-records its whole screen into a layer and each panel blurs it every frame: Sentry had 55–76% slow frames on Home
+ * (20–60% on every other screen) on moto g52 / Redmi Note 14 class GPUs, 2–7% on flagships. Only phones that declare a
+ * media performance class (S or later) get it; the rest get [frosted]'s dense tint, which reads the same at a glance.
+ */
+val LiveBlur = android.os.Build.VERSION.SDK_INT >= 31 && android.os.Build.VERSION.MEDIA_PERFORMANCE_CLASS >= android.os.Build.VERSION_CODES.S
+
+/** Haze source for overlays that float over scrolling content (tab bar, notices); null without [LiveBlur]. */
 val LocalHaze = staticCompositionLocalOf<HazeState?> { null }
 
 /** A floating panel's glass: a heavier blur under a lighter tint, so what's behind melts into colour, not detail. */
