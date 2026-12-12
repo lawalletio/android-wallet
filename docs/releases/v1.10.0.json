@@ -1,0 +1,57 @@
+{
+  "headline": [
+    "Dollars.",
+    "Pesos.",
+    "Prices."
+  ],
+  "accent": 0,
+  "tagline": "USDT, bank cash-outs and live prices, next to your bitcoin.",
+  "flagship": {
+    "label": "Flagship",
+    "icon": "dollar",
+    "title": "USDT wallets",
+    "text": "Self-custody dollars on Tron and Polygon, signed on your phone.",
+    "code": "user@domain",
+    "tags": [
+      "TRC-20",
+      "ERC-20",
+      "Pay by name"
+    ]
+  },
+  "cards": [
+    {
+      "icon": "landmark",
+      "dot": "green",
+      "title": "Pesos out",
+      "text": "Pay any CBU or alias from Bitcoin or USDT"
+    },
+    {
+      "icon": "trending",
+      "dot": "yellow",
+      "title": "Live prices",
+      "text": "A ticker on Home, with a chart you can scrub"
+    },
+    {
+      "icon": "scan",
+      "dot": "red",
+      "title": "Scan paper",
+      "text": "Read printed addresses and CBUs with the camera"
+    }
+  ],
+  "screens": {
+    "front": "app/src/test/screenshots/usdt_home_en.png",
+    "back": "app/src/test/screenshots/cashout_usdt_review_en.png"
+  },
+  "float": {
+    "icon": "dollar",
+    "title": "Savings",
+    "subtitle": "USDT · Tron",
+    "amount": "125.50",
+    "unit": "USDT"
+  },
+  "chip": {
+    "icon": "landmark",
+    "text": "15,000 ARS to a CBU",
+    "badge": "Wapu"
+  }
+}
