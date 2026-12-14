@@ -141,6 +141,10 @@ android {
         unitTests.isReturnDefaultValues = true
         // Robolectric (Prefs, Session, Compose screens + Roborazzi screenshots) needs the merged resources.
         unitTests.isIncludeAndroidResources = true
+        // Host builds of libshrincs_ffi (scripts/build-shrincs-ffi.sh) for JNA: AGP drops .so files from Java
+        // resources, so the classpath can't carry the Linux one.
+        val hostLibs = listOf("darwin-aarch64", "linux-x86-64").joinToString(File.pathSeparator) { file("src/test/resources/$it").path }
+        unitTests.all { it.systemProperty("jna.library.path", hostLibs) }
     }
     // Fakes both JVM and on-device tests use: FakeNwcWallet, FakeInstance (docs/testing.md).
     sourceSets {
@@ -243,6 +247,8 @@ dependencies {
     testImplementation(libs.junit)
     testImplementation(libs.secp256k1.jvm)
     testImplementation(libs.bdk.jvm)
+    // JNA's desktop jar (its own native dispatcher) for the host shrincs-ffi build in src/test/resources.
+    testImplementation(libs.jna)
     testImplementation(libs.okhttp.mockwebserver)
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.robolectric)

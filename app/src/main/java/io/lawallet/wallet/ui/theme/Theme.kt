@@ -35,6 +35,8 @@ object Lw {
     val Bitcoin = Color(0xFFF7931A)
     /** Signet (test coins): violet, so a test wallet never reads as real bitcoin. */
     val Signet = Color(0xFFA78BFA)
+    /** SHRINCSnet (post-quantum test coins): teal, apart from both real bitcoin and signet. */
+    val Shrincs = Color(0xFF2DD4BF)
     val Lightning = Color(0xFF4C8DFF)
     val Tether = Color(0xFF009393) // Tether brand green (tether.to brand guidelines)
     val Neutral400 = Color(0xFFA3A3A3)

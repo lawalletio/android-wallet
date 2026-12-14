@@ -5,6 +5,7 @@ import io.lawallet.wallet.BuildConfig
 import io.lawallet.wallet.core.btc.BtcImport
 import io.lawallet.wallet.core.btc.Chain
 import io.lawallet.wallet.core.btc.FeeMarket
+import io.lawallet.wallet.core.btc.P2mr
 import io.lawallet.wallet.core.btc.MempoolSpace
 import io.lawallet.wallet.core.btc.DescriptorPair
 import io.lawallet.wallet.core.btc.Descriptors
@@ -183,6 +184,7 @@ class OnchainRepository(context: Context, private val store: OnchainStore, priva
         received = { w, tx -> _received.tryEmit(w to tx) }, confirmed = { w, tx -> _confirmed.tryEmit(w to tx) },
         paidSp = { cache.getString("sp:$it", null) },
     )
+    private val p2mr = ShrincsRepository(ShrincsRepository.Counters(context.getSharedPreferences("shrincs-state", Context.MODE_PRIVATE)), store, ::electrum)
 
     init {
         cache.getString("seen", null)?.split(';')?.forEach { e -> e.split('=').takeIf { it.size == 2 }?.let { seen[it[0]] = it[1] } }
@@ -204,6 +206,12 @@ class OnchainRepository(context: Context, private val store: OnchainStore, priva
     fun silentConnected(chain: Chain): StateFlow<Boolean> = silent.connected(chain)
     /** A silent payment wallet's `spscan…` key (scan key + spend public key), for watching it elsewhere. */
     fun watchKey(id: String): String? = silent.watchKey(id)
+    /** A P2MR wallet's small (stateful) SHRINCS signatures left on this phone; null: it signs statelessly only. */
+    fun quantumSignaturesLeft(w: OnchainWallet): Int? = p2mr.signaturesLeft(w)
+    /** Blocking. A SHRINCSnet quantum-resistant wallet from [words]; [fresh] when the phrase was just made here. */
+    fun quantumFromPhrase(name: String, words: List<String>, passphrase: String?, fresh: Boolean, kind: P2mr.Kind) = p2mr.fromPhrase(name, words, passphrase, fresh, kind)
+    /** Blocking. The wallet in a wallet.shrincsnet.com backup and the secret to keep for it, or null if they don't match. */
+    fun quantumFromWeb(name: String, backup: io.lawallet.wallet.core.btc.ShrincsBackup, secrets: io.lawallet.wallet.core.btc.ShrincsBackup.Secrets) = p2mr.fromWeb(name, backup, secrets)
 
     // ---- lifecycle ----------------------------------------------------------------------------------------------
 
@@ -273,7 +281,7 @@ class OnchainRepository(context: Context, private val store: OnchainStore, priva
     private suspend fun load(w0: OnchainWallet) {
         var w = w0
         val h = Handle(w)
-        if (w.descriptors == null && w.watch != WatchKind.ADDRESS) {
+        if (w.descriptors == null && w.single == null) {
             val d = derive(w) ?: error("no descriptors")
             store.update(w.id) { it.copy(descriptors = d) }
             w = w.copy(descriptors = d)
@@ -281,7 +289,7 @@ class OnchainRepository(context: Context, private val store: OnchainStore, priva
         }
         val d = w.descriptors
         if (d == null) {
-            val script = Address(w.source!!, w.chain.bdk).scriptPubkey().toBytes()
+            val script = Address(w.single!!, w.chain.bdk).scriptPubkey().toBytes()
             h.hashes = mapOf(Descriptors.scripthash(script) to false)
             h.full = true
         } else {
@@ -371,12 +379,13 @@ class OnchainRepository(context: Context, private val store: OnchainStore, priva
         }
     }
 
-    /** A single watched address has no descriptor: its balance and history come from Electrum directly. */
+    /** A single address (watched, or a P2MR wallet's) has no descriptor: its balance and history come from Electrum directly. */
     private suspend fun syncAddress(h: Handle) {
         val w = h.w
         val e = electrum(w.chain)
         val hash = h.hashes.keys.first()
-        val script = Address(w.source!!, w.chain.bdk).scriptPubkey().toBytes()
+        val address = w.single!!
+        val script = Address(address, w.chain.bdk).scriptPubkey().toBytes()
         val bal = e.call("blockchain.scripthash.get_balance", JsonArray(listOf(JsonPrimitive(hash)))).jsonObject
         val confirmed = bal["confirmed"]!!.jsonPrimitive.long
         val unconfirmed = bal["unconfirmed"]!!.jsonPrimitive.long
@@ -395,11 +404,11 @@ class OnchainRepository(context: Context, private val store: OnchainStore, priva
             val received = tx.output().filter { it.scriptPubkey.toBytes().contentEquals(script) }.sumOf { it.value.toSat().toLong() }
             val sent = tx.input().sumOf { ours["${it.previousOutput.txid}:${it.previousOutput.vout}"] ?: 0L }
             val others = tx.output().filter { !it.scriptPubkey.toBytes().contentEquals(script) }
-            OnchainTx(id, received - sent, null, null, height, now, if (sent > 0) others.firstOrNull()?.let { addressOf(it.scriptPubkey.toBytes(), w.chain) } else w.source, tx.isExplicitlyRbf(),
+            OnchainTx(id, received - sent, null, null, height, now, if (sent > 0) others.firstOrNull()?.let { addressOf(it.scriptPubkey.toBytes(), w.chain) } else address, tx.isExplicitlyRbf(),
                 others.sumOf { it.value.toSat().toLong() }.takeIf { sent > 0 && it > 0 })
         }.sortedWith(compareBy<OnchainTx> { !it.pending }.thenByDescending { it.height ?: Int.MAX_VALUE })
         setBalance(w.id, OnchainBalance(confirmed + unconfirmed, confirmed, unconfirmed))
-        setState(w.id) { it.copy(txs = txs, receive = w.source) }
+        setState(w.id) { it.copy(txs = txs, receive = address) }
     }
 
     private fun addressOf(script: ByteArray, chain: Chain) = runCatching { Address.fromScript(org.bitcoindevkit.Script(script), chain.bdk).toString() }.getOrNull()
@@ -501,6 +510,7 @@ class OnchainRepository(context: Context, private val store: OnchainStore, priva
      */
     suspend fun draft(id: String, address: String, sats: Long?, satVb: Double): OnchainDraft = withContext(Dispatchers.IO) {
         wallet(id)?.takeIf { it.silent }?.let { return@withContext silent.draft(it, address, sats, satVb) }
+        wallet(id)?.takeIf { it.p2mr }?.let { return@withContext p2mr.draft(it, address, sats, satVb) }
         val h = handle(id)
         val sp = SilentPayment.parse(address)
         val root = if (sp != null) root(h.w) ?: throw OnchainException(OnchainException.Reason.NO_KEY) else null
@@ -529,6 +539,8 @@ class OnchainRepository(context: Context, private val store: OnchainStore, priva
     /** Speeds up an unconfirmed send of ours: the same payment at [satVb], replacing [txid] (BIP-125). */
     suspend fun bump(id: String, txid: String, satVb: Double): OnchainDraft = withContext(Dispatchers.IO) {
         wallet(id)?.takeIf { it.silent }?.let { return@withContext silent.bump(it, txid, satVb) }
+        // ponytail: P2MR sends aren't replaceable (a replacement needs fresh SHRINCS counters); add a rebuild-and-resign bump when wanted.
+        if (wallet(id)?.p2mr == true) throw OnchainException(OnchainException.Reason.NOT_READY)
         val h = handle(id)
         h.lock.withLock {
             val bdk = h.bdk ?: throw OnchainException(OnchainException.Reason.NO_KEY)
@@ -572,6 +584,11 @@ class OnchainRepository(context: Context, private val store: OnchainStore, priva
         wallet(draft.walletId)?.takeIf { it.silent }?.let { w ->
             val txid = silent.send(w, draft)
             if (SilentPayment.isAddress(draft.address)) cache.edit().putString("sp:$txid", draft.address).apply()
+            return@withContext SendOutcome.Sent(txid)
+        }
+        wallet(draft.walletId)?.takeIf { it.p2mr }?.let { w ->
+            val txid = p2mr.send(w, draft)
+            handles[w.id]?.let(::schedule)
             return@withContext SendOutcome.Sent(txid)
         }
         val h = handle(draft.walletId)
@@ -649,7 +666,7 @@ class OnchainRepository(context: Context, private val store: OnchainStore, priva
     /** The silent payment address (`sp1…`) a send of ours paid, or null when it was a plain one. */
     fun silentPayment(txid: String): String? = cache.getString("sp:$txid", null)
 
-    fun canPayjoin(w: OnchainWallet, address: String) = !w.watchOnly && !w.multisig && !w.silent && !SilentPayment.isAddress(address)
+    fun canPayjoin(w: OnchainWallet, address: String) = !w.watchOnly && !w.multisig && !w.silent && !w.p2mr && !SilentPayment.isAddress(address)
 
     private fun wallet(id: String) = store.wallets.value.firstOrNull { it.id == id }
 

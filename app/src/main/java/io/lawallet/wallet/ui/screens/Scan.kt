@@ -153,8 +153,8 @@ suspend fun routeScan(c: AppContainer, nav: NavHostController, raw: String, viaN
         ?: ScanOutcome.Failed(c.text(R.string.onchain_send_noWallet, "No onchain wallet here can pay this address"))
     // Always from the selected wallet: one on another chain asks before switching to a wallet that can pay it.
     fun onchain(b: io.lawallet.wallet.core.btc.Bip21): ScanOutcome {
-        val chain = io.lawallet.wallet.core.btc.Descriptors.chainOf(b.address)
         val selected = c.onchain.wallets.value.firstOrNull { it.isPrimary }
+        val chain = io.lawallet.wallet.core.btc.Descriptors.chainOf(b.address, selected?.chain)
         if (chain == null || selected == null || selected.chain == chain) return send(b)
         val payer = chainPayer(c, b)
         return ScanOutcome.OtherWallet(chain, selected, payer) {
@@ -163,7 +163,7 @@ suspend fun routeScan(c: AppContainer, nav: NavHostController, raw: String, viaN
         }
     }
     if (on == PayNetwork.ONCHAIN) io.lawallet.wallet.core.btc.Bip21.parse(raw.trim())?.takeIf { it.lightning != null && io.lawallet.wallet.core.btc.Descriptors.chainOf(it.address) != null }?.let { b ->
-        if (c.onchain.wallets.value.any { it.chain == io.lawallet.wallet.core.btc.Descriptors.chainOf(b.address) }) return onchain(b)
+        if (c.onchain.wallets.value.let { ws -> ws.any { it.chain == io.lawallet.wallet.core.btc.Descriptors.chainOf(b.address, ws.firstOrNull { p -> p.isPrimary }?.chain) } }) return onchain(b)
     }
     // A USDT address or payment link: pay it from a wallet on its network (the primary first).
     io.lawallet.wallet.core.token.parseTokenTarget(raw)?.let { t ->
@@ -220,7 +220,7 @@ suspend fun handleScanPayload(c: AppContainer, nav: NavHostController, raw: Stri
         is ScanOutcome.OtherNetwork -> o.go() // not asked for: no network given here
         // No dialog here: say why, and leave the switch to the user.
         is ScanOutcome.OtherWallet -> c.activityBridge.activity?.let { a ->
-            val name = { ch: io.lawallet.wallet.core.btc.Chain -> a.getString(if (ch == io.lawallet.wallet.core.btc.Chain.SIGNET) R.string.onchain_signet else R.string.onchain_settings_mainnet) }
+            val name = { ch: io.lawallet.wallet.core.btc.Chain -> a.getString(chainNameRes(ch)) }
             android.widget.Toast.makeText(a, a.getString(R.string.onchain_send_otherChain_body, o.current.name, name(o.current.chain), name(o.chain)), android.widget.Toast.LENGTH_LONG).show()
         }
     }

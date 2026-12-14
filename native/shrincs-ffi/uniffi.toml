@@ -1,0 +1,4 @@
+[bindings.kotlin]
+package_name = "org.shrincs"
+# Android's cleaner (JNA's), not java.lang.ref.Cleaner: that one is API 33+ and minSdk is 28.
+android_cleaner = true

@@ -736,6 +736,24 @@
     <string name="onchain_signet">Signet</string>
     <string name="onchain_signet_note">Signet is a test network: its coins have no value. Never send real bitcoin to a signet address.</string>
     <string name="onchain_network">Network</string>
+    <string name="onchain_shrincsnet">SHRINCSnet</string>
+    <string name="onchain_shrincsnet_note">SHRINCSnet is a post-quantum test network: its coins have no value. Wallets here use quantum-resistant P2MR addresses (tb1z…) signed with SHRINCS.</string>
+    <string name="onchain_shrincs_restored">Restored keys may have signed elsewhere, so this phone signs them only with large stateless signatures (higher fees).</string>
+    <string name="onchain_faucet">Get 1,000,000 test sats from the faucet</string>
+    <string name="onchain_faucet_failed">The faucet didn\'t send coins.</string>
+    <string name="onchain_shrincs_kind">Proposal</string>
+    <string name="onchain_shrincs_hashcover" translatable="false">HashCover</string>
+    <string name="onchain_shrincs_delving" translatable="false">Delving</string>
+    <string name="onchain_shrincs_hashcover_note">HashCover: SHRINCS checked by OP_CHECKSHRINCS in a tapscript leaf, beside a secp256k1 key. No P-521.</string>
+    <string name="onchain_shrincs_delving_note">Delving Bitcoin design: SHRINCS in a PQC leaf, beside a P-521 + secp256k1 key in an ECC leaf (the one the Tripwire turns off), like wallet.shrincsnet.com.</string>
+    <string name="onchain_shrincs_kind_restore">A phrase restores the proposal it was made with: pick the same one.</string>
+    <string name="onchain_shrincs_signatures">Quantum signatures left</string>
+    <string name="onchain_shrincs_signatures_value">%1$d of %2$d</string>
+    <string name="onchain_shrincs_stateless">Stateless only</string>
+    <string name="onchain_shrincs_backup_detected">SHRINCSnet web wallet backup</string>
+    <string name="onchain_shrincs_backup_password">Backup passphrase</string>
+    <string name="onchain_shrincs_backup_wrong">Wrong passphrase, or the file is damaged.</string>
+    <string name="onchain_shrincs_backup_unsupported">This backup uses hybrid P-521 keys, which LaWallet doesn\'t sign with yet.</string>
     <string name="onchain_multisig_label">%1$d-of-%2$d multisig</string>
     <string name="onchain_kind_multisig">Multisig descriptor</string>
     <string name="onchain_detect_multisig">A multisig vault. If one of its keys is a wallet on this phone, it signs with it; the rest sign by PSBT.</string>
@@ -760,6 +778,7 @@
     <string name="onchain_receive_newAddress">New address</string>
     <string name="onchain_receive_hint">Send only bitcoin (onchain) to this address. A fresh one shows once it\'s used.</string>
     <string name="onchain_receive_signetHint">Signet address, for testing only. Never send real bitcoin to it.</string>
+    <string name="onchain_receive_shrincsHint">Quantum-resistant SHRINCSnet address, for testing only. Send it SHRINCSnet test coins only.</string>
     <string name="onchain_receive_gap">Use an address you already have first: a restored wallet stops looking after 20 unused in a row.</string>
 
     <string name="onchain_send_title">Send bitcoin</string>
@@ -901,6 +920,8 @@
     <string name="onchain_settings_invalidUrlDebug">Use ssl://host:port (or tcp:// in debug builds)</string>
     <string name="onchain_settings_signet">Signet test network</string>
     <string name="onchain_settings_signetBody">Offers signet when adding a wallet, for trying things with worthless test coins.</string>
+    <string name="onchain_settings_shrincsnet">SHRINCSnet (post-quantum)</string>
+    <string name="onchain_settings_shrincsnetBody">Offers SHRINCSnet when adding a wallet: a test network for quantum-resistant addresses and signatures.</string>
     <string name="receive_tab_onchain">Onchain</string>
     <string name="receive_tab_lightning">Lightning</string>
     <string name="receive_action_amount">Amount</string>
