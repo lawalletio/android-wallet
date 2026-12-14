@@ -162,6 +162,7 @@ object Keystores {
         ScriptType.P2SH_P2WPKH -> "sh(wpkh($key))"
         ScriptType.P2PKH -> "pkh($key)"
         ScriptType.SILENT -> "sp($key)"
+        ScriptType.P2MR -> throw IllegalArgumentException("P2MR keys aren't BIP-32 keys")
     }
 
     private fun multi(wrapper: String, m: Int, keys: List<String>): String {
@@ -172,7 +173,7 @@ object Keystores {
     /** One account key: its script from the path's purpose (84', 49'…), else from its SLIP-132 prefix (zpub, ypub…). */
     private fun single(source: String, key: String, fp: String?, path: String?): KeystoreExport? {
         val purpose = path?.let { Regex("^/?(\\d+)").find(it.removePrefix("m"))?.groupValues?.get(1)?.toIntOrNull() }
-        val script = ScriptType.entries.firstOrNull { it.purpose == purpose } ?: BtcImport.extendedKey(key)?.script ?: ScriptType.P2WPKH
+        val script = ScriptType.on(Chain.MAINNET).firstOrNull { it.purpose == purpose } ?: BtcImport.extendedKey(key)?.script ?: ScriptType.P2WPKH
         val k = keyOf(key, fp, path) ?: return null
         return KeystoreExport(source, mapOf(script to wrap(script, "$k/<0;1>/*")))
     }
@@ -188,7 +189,7 @@ object Keystores {
             when {
                 "multi(" in body -> multisig = multisig ?: d
                 body.startsWith("cosigner(") -> cos = cos ?: body.removePrefix("cosigner(").removeSuffix(")")
-                else -> ScriptType.entries.firstOrNull { body.startsWith(wrap(it, "").removeSuffix(")").removeSuffix(")")) }?.let { accounts.putIfAbsent(it, d) }
+                else -> ScriptType.on(Chain.MAINNET).firstOrNull { body.startsWith(wrap(it, "").removeSuffix(")").removeSuffix(")")) }?.let { accounts.putIfAbsent(it, d) }
             }
         }
         return KeystoreExport(source, accounts, multisig, cos).takeIf { it.accounts.isNotEmpty() || it.multisig != null || it.cosigner != null }

@@ -44,8 +44,12 @@ data class OnchainWallet(
 ) {
     /** BIP-352: no descriptor; payments found by a silent payments server ([OnchainStore.frigate]). */
     val silent get() = script == ScriptType.SILENT
+    /** SHRINCSnet's quantum-resistant wallet: one `tb1z…` [address]; [source] is its public descriptor ([P2mr]). */
+    val p2mr get() = script == ScriptType.P2MR
+    /** The one address a single-address wallet (a watched address, a P2MR wallet) is followed by. */
+    val single get() = if (p2mr) address else source.takeIf { watch == WatchKind.ADDRESS }
     /** This phone can build and sign a payment from it, alone or as a PSBT for other signers. */
-    val canSend get() = descriptors != null || (silent && !watchOnly)
+    val canSend get() = descriptors != null || (silent && !watchOnly) || (p2mr && !watchOnly)
     val multisig get() = watch == WatchKind.MULTISIG
     /** No key on this phone: spending goes out as a PSBT for other signers. */
     val watchOnly get() = watch != null && signer == null
@@ -54,7 +58,7 @@ data class OnchainWallet(
     val keyOnly get() = seed && words == 0
     val path get() = when {
         // A single address, or a silent payment watch key: neither says where it was derived.
-        watch == WatchKind.ADDRESS || watch == WatchKind.SILENT -> null
+        watch == WatchKind.ADDRESS || watch == WatchKind.SILENT || p2mr -> null
         multisig -> Descriptors.cosignerPath(chain)
         else -> script?.path(chain)
     }
@@ -131,4 +135,9 @@ class OnchainStore(context: Context) {
     /** Signet is offered when creating or importing (wallets already on signet show regardless). */
     val signet: StateFlow<Boolean> = _signet
     fun setSignet(v: Boolean) { _signet.value = v; sp.edit { putBoolean("signet", v) } }
+
+    private val _shrincsnet = MutableStateFlow(sp.getBoolean("shrincsnet", false))
+    /** SHRINCSnet (quantum-resistant test wallets) is offered when creating or importing; existing wallets show regardless. */
+    val shrincsnet: StateFlow<Boolean> = _shrincsnet
+    fun setShrincsnet(v: Boolean) { _shrincsnet.value = v; sp.edit { putBoolean("shrincsnet", v) } }
 }

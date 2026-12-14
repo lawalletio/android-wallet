@@ -243,6 +243,8 @@ dependencies {
     testImplementation(libs.junit)
     testImplementation(libs.secp256k1.jvm)
     testImplementation(libs.bdk.jvm)
+    // JNA's desktop jar (its own native dispatcher) for the host shrincs-ffi build in src/test/resources.
+    testImplementation(libs.jna)
     testImplementation(libs.okhttp.mockwebserver)
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.robolectric)

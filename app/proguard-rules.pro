@@ -15,6 +15,8 @@
 -keep class org.bitcoindevkit.** { *; }
 # The Payjoin Dev Kit bindings: the same uniffi-over-JNA shape as BDK's.
 -keep class org.payjoindevkit.** { *; }
+# SHRINCS signatures (native/shrincs-ffi): uniffi over JNA as well.
+-keep class org.shrincs.** { *; }
 -dontwarn java.awt.**
 -dontwarn org.slf4j.**
 

@@ -113,7 +113,8 @@ fun CreateMultisigScreen() {
         SettingsHeader(stringResource(R.string.onchain_ms_title), { nav.popBackStack() })
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp).animateContentSize(), verticalArrangement = Arrangement.spacedBy(20.dp)) {
             NameField(name, { name = it }, defaultName)
-            NetworkPicker(chain) { if (it != chain) { chain = it; keys.clear() } }
+            // A vault is wsh(sortedmulti): not a SHRINCSnet (P2MR-only) wallet.
+            NetworkPicker(chain, quantum = false) { if (it != chain) { chain = it; keys.clear() } }
             SettingsGroup(stringResource(R.string.onchain_ms_cosigners)) {
                 keys.forEachIndexed { i, k ->
                     if (i > 0) GroupDivider()
@@ -228,10 +229,11 @@ fun OnchainSettingsScreen() {
     val context = LocalContext.current
     val wallets by c.onchain.wallets.collectAsState()
     val signet by c.onchain.signet.collectAsState()
+    val shrincsnet by c.onchain.shrincsnet.collectAsState()
     var editing by remember { mutableStateOf<Chain?>(null) }
     var editingSp by remember { mutableStateOf<Chain?>(null) }
     val badUrl = stringResource(if (BuildConfig.DEBUG) R.string.onchain_settings_invalidUrlDebug else R.string.onchain_settings_invalidUrl)
-    val chains = Chain.entries.filter { it == Chain.MAINNET || signet || wallets.any { w -> w.chain == it } }
+    val chains = Chain.entries.filter { it == Chain.MAINNET || (it == Chain.SIGNET && signet) || (it == Chain.SHRINCSNET && shrincsnet) || wallets.any { w -> w.chain == it } }
     SettingsPage(stringResource(R.string.onchain_settings_title)) {
         SettingsGroup(stringResource(R.string.onchain_settings_server)) {
             chains.forEachIndexed { i, chain ->
@@ -240,7 +242,7 @@ fun OnchainSettingsScreen() {
                 val online by c.onchainWallets.connected(chain).collectAsState()
                 val tip by c.onchainWallets.tip(chain).collectAsState()
                 SettingsRow(
-                    stringResource(if (chain == Chain.MAINNET) R.string.onchain_settings_mainnet else R.string.onchain_signet), { editing = chain }, Modifier.testTag("electrum-${chain.name}"),
+                    chainName(chain), { editing = chain }, Modifier.testTag("electrum-${chain.name}"),
                     icon = L.drawable.lucide_ic_server, subtitle = url.removePrefix("ssl://") + " · " + (if (online && tip != null) stringResource(R.string.onchain_settings_ok, tip!!) else stringResource(R.string.onchain_server_offline)),
                 )
                 if (url != chain.electrum) {
@@ -250,14 +252,15 @@ fun OnchainSettingsScreen() {
             }
         }
         MutedText(stringResource(R.string.onchain_settings_serverBody), Modifier.padding(horizontal = 6.dp), size = 12.sp)
+        // No silent payments on SHRINCSnet: its wallets are P2MR only.
         SettingsGroup(stringResource(R.string.onchain_sp_server)) {
-            chains.forEachIndexed { i, chain ->
+            chains.filter { it != Chain.SHRINCSNET }.forEachIndexed { i, chain ->
                 if (i > 0) GroupDivider()
                 val url by c.onchain.frigate(chain).collectAsState()
                 val online by c.onchainWallets.silentConnected(chain).collectAsState()
                 val used = wallets.any { it.silent && it.chain == chain }
                 SettingsRow(
-                    stringResource(if (chain == Chain.MAINNET) R.string.onchain_settings_mainnet else R.string.onchain_signet), { editingSp = chain }, Modifier.testTag("frigate-${chain.name}"),
+                    chainName(chain), { editingSp = chain }, Modifier.testTag("frigate-${chain.name}"),
                     icon = L.drawable.lucide_ic_eye_off,
                     subtitle = url?.let { u -> u.removePrefix("ssl://") + if (used) " · " + stringResource(if (online) R.string.onchain_server_online else R.string.onchain_server_offline) else "" }
                         ?: stringResource(R.string.onchain_sp_server_none),
@@ -276,6 +279,10 @@ fun OnchainSettingsScreen() {
             SettingsSwitchRow(stringResource(R.string.onchain_settings_signet), signet, { c.onchain.setSignet(it) }, Modifier.testTag("onchain-signet-toggle"), icon = L.drawable.lucide_ic_flask_conical)
         }
         MutedText(stringResource(R.string.onchain_settings_signetBody), Modifier.padding(horizontal = 6.dp), size = 12.sp)
+        SettingsGroup {
+            SettingsSwitchRow(stringResource(R.string.onchain_settings_shrincsnet), shrincsnet, { c.onchain.setShrincsnet(it) }, Modifier.testTag("onchain-shrincsnet-toggle"), icon = L.drawable.lucide_ic_atom)
+        }
+        MutedText(stringResource(R.string.onchain_settings_shrincsnetBody), Modifier.padding(horizontal = 6.dp), size = 12.sp)
     }
     editingSp?.let { chain ->
         val current by c.onchain.frigate(chain).collectAsState()

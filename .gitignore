@@ -17,3 +17,6 @@ keystore.properties
 
 # Local plugin development (scripts/plugins-dev.py): a checkout of the plugins repo, never committed here
 /plugins-dev/
+
+# Rust build output of native/shrincs-ffi (scripts/build-shrincs-ffi.sh)
+/native/shrincs-ffi/target/

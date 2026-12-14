@@ -72,6 +72,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -87,9 +88,12 @@ import io.lawallet.wallet.core.fx.Asset
 import io.lawallet.wallet.app.OnchainWallet
 import io.lawallet.wallet.app.OnchainTx
 import io.lawallet.wallet.core.btc.Chain
+import io.lawallet.wallet.core.btc.Faucet
 import io.lawallet.wallet.core.fx.Currencies
 import io.lawallet.wallet.core.fx.Rates
+import io.lawallet.wallet.app.Diagnostics
 import io.lawallet.wallet.ui.LocalContainer
+import io.lawallet.wallet.ui.components.toast
 import io.lawallet.wallet.ui.LocalNav
 import io.lawallet.wallet.ui.R0
 import io.lawallet.wallet.ui.awaitSettled
@@ -124,24 +128,24 @@ internal fun onchainSubtitle(w: OnchainWallet, chain: Boolean = true): String {
         w.watchOnly -> stringResource(R.string.onchain_watchOnly) + " · " + (w.script?.label ?: stringResource(R.string.onchain_address))
         else -> w.script?.label.orEmpty()
     }
-    return if (chain && w.chain == Chain.SIGNET) stringResource(R.string.onchain_signet) + " · " + kind else kind
+    return if (chain && w.chain.test) chainName(w.chain) + " · " + kind else kind
 }
 
 /** "Signet": says a wallet's coins are test coins, wherever it shows. */
 @Composable
-internal fun SignetBadge(modifier: Modifier = Modifier) = Box(modifier.testTag("signet-badge")) { Pill(stringResource(R.string.onchain_signet), Lw.Signet) }
+internal fun SignetBadge(chain: Chain, modifier: Modifier = Modifier) = Box(modifier.testTag("signet-badge")) { Pill(chainName(chain), chainTone(chain)) }
 
 /** The wallet's tile: the ₿ for keys held here, an eye for watch-only, a mask for silent payments (either). */
 @Composable
 internal fun OnchainMark(w: OnchainWallet, size: Int, sel: Float = 1f) {
-    val accent = lerp(Lw.MutedFg, if (w.chain == Chain.SIGNET) Lw.Signet else Lw.Bitcoin, sel)
+    val accent = lerp(Lw.MutedFg, chainTone(w.chain), sel)
     Box(
         Modifier.size(size.dp).clip(RoundedCornerShape((size * 0.32f).dp))
             .background(Brush.linearGradient(listOf(accent.copy(alpha = 0.16f + 0.2f * sel), accent.copy(alpha = 0.06f + 0.04f * sel)))),
         contentAlignment = Alignment.Center,
     ) {
-        val icon = when { w.silent -> L.drawable.lucide_ic_venetian_mask; w.multisig -> L.drawable.lucide_ic_users; w.watchOnly -> L.drawable.lucide_ic_eye; else -> L.drawable.lucide_ic_bitcoin }
-        LwIcon(icon, size = (size * 0.5f).dp, tint = lerp(Lw.MutedFg, if (w.chain == Chain.SIGNET) Lw.Signet else Lw.Bitcoin, 0.4f + 0.6f * sel))
+        val icon = when { w.silent -> L.drawable.lucide_ic_venetian_mask; w.multisig -> L.drawable.lucide_ic_users; w.watchOnly -> L.drawable.lucide_ic_eye; w.p2mr -> L.drawable.lucide_ic_atom; else -> L.drawable.lucide_ic_bitcoin }
+        LwIcon(icon, size = (size * 0.5f).dp, tint = lerp(Lw.MutedFg, chainTone(w.chain), 0.4f + 0.6f * sel))
     }
 }
 
@@ -211,8 +215,8 @@ internal fun OnchainPage(current: Boolean, anchors: HomePages) {
             header = {
                 StatusHeader(
                     reveal, market?.let { m -> { FeeMarketBadge(m, code, rates, current && !open) { marketSheet = true } } },
-                    // Signet coins have no price: its badge holds that corner instead.
-                    ticker = if (primary?.chain == Chain.SIGNET) null else { { TickerBadge(Asset.BTC, code, currencies.active, rates, current && !open) } },
+                    // Test coins have no price: its badge holds that corner instead.
+                    ticker = if (primary?.chain?.test == true) null else { { TickerBadge(Asset.BTC, code, currencies.active, rates, current && !open) } },
                 )
             },
             floor = anchors.floorFor(ONCHAIN), onNeed = { anchors.need[ONCHAIN] = it },
@@ -223,7 +227,7 @@ internal fun OnchainPage(current: Boolean, anchors: HomePages) {
                         .graphicsLayer { translationY = reveal.progress * reveal.range }
                         .padding(start = 16.dp, end = 16.dp, top = BALANCE_TOP),
                 ) {
-                    if (primary?.chain == Chain.SIGNET) SignetBadge(
+                    if (primary?.chain?.test == true) SignetBadge(primary.chain, 
                         Modifier.align(Alignment.TopEnd).padding(top = 26.dp).graphicsLayer { alpha = 1f - (reveal.progress * 2f).coerceIn(0f, 1f) },
                     )
                     Column(Modifier.fillMaxWidth().padding(start = 2.dp, end = 2.dp, top = 22.dp, bottom = 18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -288,6 +292,11 @@ internal fun OnchainPage(current: Boolean, anchors: HomePages) {
                         Modifier.revealAside(reveal).padding(start = 16.dp, end = 16.dp, top = 12.dp).testTag("onchain-backup-nudge"),
                     )
                 }
+                // A SHRINCSnet wallet that has never received anything: test coins, one tap away.
+                val state = primary?.let { states[it.id] }
+                if (primary?.chain == Chain.SHRINCSNET && primary.address != null && state?.balance?.total == 0L && state.txs.isEmpty()) {
+                    FaucetButton(primary, Modifier.revealAside(reveal).padding(start = 16.dp, end = 16.dp, top = 12.dp))
+                }
             },
             sheetContent = {
                 Box(Modifier.graphicsLayer {
@@ -325,6 +334,38 @@ internal fun OnchainPage(current: Boolean, anchors: HomePages) {
  * No wallets yet: the two ways in. Compact, so it fits above the activity line Lightning docks at (both pages
  * share that line, so a taller card would push Lightning's activity down too).
  */
+/** Claims [Faucet.SATS] test sats for [w] from SHRINCSnet's faucet (a proof of work first, a few seconds). */
+@Composable
+private fun FaucetButton(w: OnchainWallet, modifier: Modifier) {
+    val c = LocalContainer.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var busy by remember(w.id) { mutableStateOf(false) }
+    // Claimed: hidden until the payment shows up (then the wallet has activity and this never shows again).
+    var claimed by remember(w.id) { mutableStateOf(false) }
+    if (claimed) return
+    val failed = stringResource(R.string.onchain_faucet_failed)
+    LwButton(
+        stringResource(R.string.onchain_faucet), {
+            busy = true
+            scope.launch {
+                try {
+                    Faucet.claim(c.http, w.address!!)
+                    claimed = true
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    if (e !is java.io.IOException) Diagnostics.nonFatal(e)
+                    context.toast(if (e is Faucet.Refused) "$failed ${e.message}" else failed)
+                } finally {
+                    busy = false
+                }
+            }
+        },
+        modifier.fillMaxWidth().testTag("onchain-faucet"), BtnVariant.Secondary, loading = busy, height = 44.dp, icon = L.drawable.lucide_ic_droplet,
+    )
+}
+
 @Composable
 private fun OnchainCta(modifier: Modifier, onCreate: () -> Unit, onImport: () -> Unit) {
     Column(
@@ -388,7 +429,7 @@ private fun OnchainRevealCard(
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Txt(w.name, Modifier.weight(1f, fill = false), size = 16.sp, weight = FontWeight.SemiBold, maxLines = 1, color = lerp(Lw.MutedFg, Lw.Foreground, sel))
-                    if (w.chain == Chain.SIGNET) { Spacer(Modifier.width(8.dp)); SignetBadge() }
+                    if (w.chain.test) { Spacer(Modifier.width(8.dp)); SignetBadge(w.chain) }
                 }
                 Spacer(Modifier.height(4.dp))
                 Txt(onchainSubtitle(w, chain = false), size = 12.sp, weight = FontWeight.Medium, color = if (!w.backedUp) Lw.Orange else lerp(Lw.MutedFg, Lw.Bitcoin, sel), maxLines = 1)

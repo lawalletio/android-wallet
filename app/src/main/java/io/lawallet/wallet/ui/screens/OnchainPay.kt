@@ -152,7 +152,8 @@ internal fun chainPayer(c: AppContainer, b: Bip21) = Descriptors.chainOf(b.addre
  * there; the route to go to, or null if no wallet can pay it.
  */
 fun startOnchainSend(c: AppContainer, b: Bip21, preferred: String? = null): String? {
-    val chain = Descriptors.chainOf(b.address) ?: return null
+    val ref = c.onchain.wallets.value.let { ws -> ws.firstOrNull { it.id == preferred } ?: ws.firstOrNull { it.isPrimary } }
+    val chain = Descriptors.chainOf(b.address, ref?.chain) ?: return null
     // A silent payment is derived from the spending keys: only a wallet whose keys are on this phone can make one.
     val wallets = payingWallets(c, chain).filter { it.seed || !SilentPayment.isAddress(b.address) }
     val from = wallets.firstOrNull { it.id == preferred } ?: wallets.firstOrNull { it.isPrimary } ?: wallets.firstOrNull() ?: return null
@@ -254,11 +255,11 @@ private fun ColumnScope.OnchainReceiveBody(id: String, onPick: ((String) -> Unit
         ) {
             OnchainMark(w, 28)
             Txt(w.name, size = 15.sp, weight = FontWeight.SemiBold, maxLines = 1)
-            if (w.chain == Chain.SIGNET) Pill(stringResource(R.string.onchain_signet), Lw.Signet)
+            if (w.chain.test) Pill(chainName(w.chain), chainTone(w.chain))
             if (choosable) LwIcon(L.drawable.lucide_ic_chevrons_up_down, size = 16.dp, tint = Lw.MutedFg)
         }
         // Upper-cased in the QR (alphanumeric mode, a smaller code); copied and shared as typed.
-        BigQr(request?.uri(qr = true), if (w.chain == Chain.SIGNET) Lw.Signet else Lw.Bitcoin, L.drawable.lucide_ic_bitcoin, credit?.let { "+" + Currencies.formatSats(it) + " sats" }) { copyValue?.let { context.copyToClipboard(it, copied) } }
+        BigQr(request?.uri(qr = true), chainTone(w.chain), L.drawable.lucide_ic_bitcoin, credit?.let { "+" + Currencies.formatSats(it) + " sats" }) { copyValue?.let { context.copyToClipboard(it, copied) } }
         if (address != null) Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Txt(
                 grouped(address), Modifier.clip(RoundedCornerShape(16.dp)).clickable { context.copyToClipboard(address, copied) }.padding(horizontal = 12.dp, vertical = 4.dp).testTag("onchain-address"),
@@ -285,7 +286,7 @@ private fun ColumnScope.OnchainReceiveBody(id: String, onPick: ((String) -> Unit
                 }
             })
         })
-        MutedText(stringResource(if (w.silent) R.string.onchain_receive_spHint else if (w.chain == Chain.SIGNET) R.string.onchain_receive_signetHint else R.string.onchain_receive_hint), Modifier.padding(horizontal = 12.dp), align = TextAlign.Center, size = 12.sp)
+        MutedText(stringResource(when { w.silent -> R.string.onchain_receive_spHint; w.chain == Chain.SIGNET -> R.string.onchain_receive_signetHint; w.chain == Chain.SHRINCSNET -> R.string.onchain_receive_shrincsHint; else -> R.string.onchain_receive_hint }), Modifier.padding(horizontal = 12.dp), align = TextAlign.Center, size = 12.sp)
         Spacer(Modifier.height(16.dp))
     }
     if (amountOpen) AmountSheet(sats, { amountOpen = false }) { sats = it; amountOpen = false }
@@ -346,7 +347,7 @@ fun OnchainSendScreen(from: String? = null) {
     val target = request ?: resolved
     // An address on another chain than the wallet this send started from: say so, and offer one that can pay it.
     val current = wallets.firstOrNull { it.id == from } ?: wallets.firstOrNull { it.isPrimary }
-    val chain = target?.let { Descriptors.chainOf(it.address) }
+    val chain = target?.let { Descriptors.chainOf(it.address, current?.chain) }
     val otherChain = chain != null && current != null && current.chain != chain
     val invalid = stringResource(R.string.onchain_send_invalid)
     val noWallet = stringResource(R.string.onchain_send_noWallet)
@@ -366,7 +367,7 @@ fun OnchainSendScreen(from: String? = null) {
     val bankKind = if (payer != null && !addressish && '@' !in text) BankDestination.kind(text) else null
     fun cashOut(account: BankAccount, holder: String?) { nav.navigate(startCashOut(c, account, holder, payer!!.id)) }
     fun go(b: Bip21, wallet: String? = from) { startOnchainSend(c, b, wallet)?.let { nav.navigate(it) } ?: run { error = noWallet } }
-    fun accept(b: Bip21) { resolved = b; if (current == null || Descriptors.chainOf(b.address) == current.chain) go(b) }
+    fun accept(b: Bip21) { resolved = b; if (current == null || Descriptors.chainOf(b.address, current.chain) == current.chain) go(b) }
     fun lookUp(n: Bip353.Name) {
         if (resolving) return
         resolving = true; error = null
@@ -407,7 +408,7 @@ fun OnchainSendScreen(from: String? = null) {
                 if (!scanning) return@QrCamera
                 scanning = false
                 text = raw.trim()
-                Bip21.parse(text)?.takeIf { Descriptors.chainOf(it.address) != null }?.let { b -> if (current == null || Descriptors.chainOf(b.address) == current.chain) go(b) }
+                Bip21.parse(text)?.takeIf { Descriptors.chainOf(it.address) != null }?.let { b -> if (current == null || Descriptors.chainOf(b.address, current.chain) == current.chain) go(b) }
                     ?: Bip353.parse(text)?.let(::lookUp)
             }
             OutlinedTextField(
@@ -453,7 +454,7 @@ fun OnchainSendScreen(from: String? = null) {
                             if (resolved != null) Txt(resolved!!.label.orEmpty(), size = 14.sp, weight = FontWeight.Medium, maxLines = 1)
                             Txt(short(target.address), size = 14.sp, mono = true, maxLines = 1)
                         }
-                        if (chain == Chain.SIGNET) Pill(stringResource(R.string.onchain_signet), Lw.Signet)
+                        if (chain?.test == true) Pill(chainName(chain), chainTone(chain))
                     }
                 }
                 name != null -> Row(Modifier.fillMaxWidth().glass(RoundedCornerShape(16.dp), GlassLevel.Thin, tint = Lw.Bitcoin.copy(alpha = 0.08f)).padding(14.dp).testTag("onchain-send-name"), verticalAlignment = Alignment.CenterVertically) {
@@ -596,14 +597,16 @@ fun OnchainSendReviewScreen() {
     val s0 = c.flow.onchainSend
     if (s0 == null) { LeaveWhenGone(); return }
     val wallets by c.onchain.wallets.collectAsState()
-    val chain = Descriptors.chainOf(s0.address) ?: Chain.MAINNET
+    val chain = Descriptors.chainOf(s0.address, wallets.find { it.id == s0.walletId }?.chain) ?: Chain.MAINNET
     var walletId by rememberSaveable { mutableStateOf(s0.walletId) }
     val w = wallets.find { it.id == walletId }
     val fees by produceState<Fees?>(null, chain) { value = runCatching { c.onchainWallets.fees(chain) }.getOrNull() }
     var tier by rememberSaveable { mutableStateOf(1) }
     var custom by rememberSaveable { mutableStateOf<Double?>(null) }
     val rate = when (tier) { 0 -> fees?.fast; 1 -> fees?.medium; 2 -> fees?.slow; else -> custom }
-    val draft by produceState<Result<OnchainDraft>?>(null, walletId, rate) {
+    // A failed send drafts again: what it signed (a quantum wallet's counters, our coins) may have moved on.
+    var attempt by remember { mutableStateOf(0) }
+    val draft by produceState<Result<OnchainDraft>?>(null, walletId, rate, attempt) {
         value = null
         val r = rate ?: return@produceState
         value = runCatching { c.onchainWallets.draft(walletId, s0.address, if (s0.max) null else s0.sats, r) }
@@ -656,7 +659,8 @@ fun OnchainSendReviewScreen() {
                 if (joinFee != null && joinFee > 0) KeyValueRow(stringResource(R.string.onchain_payjoin_fee), stringResource(R.string.onchain_payjoin_feeUpTo, Currencies.formatSats(joinFee)))
                 KeyValueRow(stringResource(R.string.onchain_send_total), d?.let { stringResource(R.string.common_sats, Currencies.formatSats(it.amount + it.fee)) } ?: "…")
             }
-            Row(Modifier.padding(horizontal = 6.dp)) {
+            // A P2MR send isn't replaceable (a replacement needs fresh SHRINCS counters): no speed-up to promise.
+            if (!w.p2mr) Row(Modifier.padding(horizontal = 6.dp)) {
                 LwIcon(L.drawable.lucide_ic_rocket, Modifier.padding(top = 2.dp), size = 15.dp, tint = Lw.MutedFg)
                 Spacer(Modifier.width(8.dp))
                 MutedText(stringResource(if (canSign && !w.multisig) R.string.onchain_send_rbf else R.string.onchain_send_psbtNote), size = 12.sp)
@@ -676,7 +680,7 @@ fun OnchainSendReviewScreen() {
                 }
                 sending = true; error = null
                 scope.launch {
-                    runCatching { c.onchainWallets.send(dr, s0.payjoin) }.onSuccess { onDone(it, dr) }.onFailure { error = it }
+                    runCatching { c.onchainWallets.send(dr, s0.payjoin) }.onSuccess { onDone(it, dr) }.onFailure { error = it; attempt++ }
                     sending = false
                 }
             }, loading = sending, done = sent, enabled = d != null)

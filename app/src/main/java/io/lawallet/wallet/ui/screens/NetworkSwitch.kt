@@ -65,10 +65,12 @@ enum class PayNetwork(val page: Int, val tone: Color, @DrawableRes val icon: Int
 /** Switches Home to [to]'s page, for when the user comes back from paying there. */
 fun switchHome(to: PayNetwork) = HomePager.show(to.page)
 
-internal fun chainTone(chain: Chain) = if (chain == Chain.SIGNET) Lw.Signet else Lw.Bitcoin
+internal fun chainTone(chain: Chain) = when (chain) { Chain.MAINNET -> Lw.Bitcoin; Chain.SIGNET -> Lw.Signet; Chain.SHRINCSNET -> Lw.Shrincs }
+
+internal fun chainNameRes(chain: Chain) = when (chain) { Chain.MAINNET -> R.string.onchain_settings_mainnet; Chain.SIGNET -> R.string.onchain_signet; Chain.SHRINCSNET -> R.string.onchain_shrincsnet }
 
 @Composable
-internal fun chainName(chain: Chain) = stringResource(if (chain == Chain.SIGNET) R.string.onchain_signet else R.string.onchain_settings_mainnet)
+internal fun chainName(chain: Chain) = stringResource(chainNameRes(chain))
 
 /** Buttons inside take [tone] as their brand colour. */
 @Composable

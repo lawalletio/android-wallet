@@ -740,6 +740,22 @@
     <string name="onchain_signet">Signet</string>
     <string name="onchain_signet_note">Signet es una red de prueba: sus monedas no tienen valor. Nunca mandes bitcoin real a una dirección de signet.</string>
     <string name="onchain_network">Red</string>
+    <string name="onchain_shrincsnet">SHRINCSnet</string>
+    <string name="onchain_shrincsnet_note">SHRINCSnet es una red de prueba poscuántica: sus monedas no tienen valor. Las billeteras acá usan direcciones P2MR resistentes a computadoras cuánticas (tb1z…) firmadas con SHRINCS.</string>
+    <string name="onchain_shrincs_restored">Las claves restauradas pueden haber firmado en otro lado, así que este teléfono solo firma con firmas sin estado grandes (comisiones más altas).</string>
+    <string name="onchain_faucet">Cargar 1.000.000 sats de prueba del faucet</string>
+    <string name="onchain_faucet_failed">El faucet no mandó las monedas.</string>
+    <string name="onchain_shrincs_kind">Propuesta</string>
+    <string name="onchain_shrincs_hashcover_note">HashCover: SHRINCS verificado por OP_CHECKSHRINCS en una hoja tapscript, junto a una clave secp256k1. Sin P-521.</string>
+    <string name="onchain_shrincs_delving_note">Diseño de Delving Bitcoin: SHRINCS en una hoja PQC, junto a una clave P-521 + secp256k1 en una hoja ECC (la que apaga el Tripwire), como wallet.shrincsnet.com.</string>
+    <string name="onchain_shrincs_kind_restore">Una frase restaura la propuesta con la que se creó: elegí la misma.</string>
+    <string name="onchain_shrincs_signatures">Firmas cuánticas restantes</string>
+    <string name="onchain_shrincs_signatures_value">%1$d de %2$d</string>
+    <string name="onchain_shrincs_stateless">Solo sin estado</string>
+    <string name="onchain_shrincs_backup_detected">Respaldo de la billetera web de SHRINCSnet</string>
+    <string name="onchain_shrincs_backup_password">Frase de contraseña del respaldo</string>
+    <string name="onchain_shrincs_backup_wrong">Contraseña incorrecta, o el archivo está dañado.</string>
+    <string name="onchain_shrincs_backup_unsupported">Este respaldo usa claves híbridas P-521, con las que LaWallet todavía no firma.</string>
     <string name="onchain_multisig_label">Multisig %1$d de %2$d</string>
     <string name="onchain_kind_multisig">Descriptor multisig</string>
     <string name="onchain_detect_multisig">Una bóveda multisig. Si una de sus claves es una billetera de este teléfono, firma con ella; el resto firma por PSBT.</string>
@@ -764,6 +780,7 @@
     <string name="onchain_receive_newAddress">Nueva dirección</string>
     <string name="onchain_receive_hint">Mandá solo bitcoin (onchain) a esta dirección. Cuando se usa, aparece una nueva.</string>
     <string name="onchain_receive_signetHint">Dirección de signet, solo para pruebas. Nunca le mandes bitcoin real.</string>
+    <string name="onchain_receive_shrincsHint">Dirección de SHRINCSnet resistente a computadoras cuánticas, solo para pruebas. Mandale solo monedas de prueba de SHRINCSnet.</string>
     <string name="onchain_receive_gap">Usá primero una dirección que ya tenés: una billetera restaurada deja de buscar después de 20 sin usar seguidas.</string>
 
     <string name="onchain_send_title">Enviar bitcoin</string>
@@ -906,6 +923,8 @@
     <string name="onchain_settings_invalidUrlDebug">Usá ssl://host:puerto (o tcp:// en builds de debug)</string>
     <string name="onchain_settings_signet">Red de prueba signet</string>
     <string name="onchain_settings_signetBody">Ofrece signet al agregar una billetera, para probar con monedas de prueba sin valor.</string>
+    <string name="onchain_settings_shrincsnet">SHRINCSnet (poscuántica)</string>
+    <string name="onchain_settings_shrincsnetBody">Ofrece SHRINCSnet al agregar una billetera: una red de prueba para direcciones y firmas resistentes a computadoras cuánticas.</string>
     <string name="receive_tab_onchain">Onchain</string>
     <string name="receive_tab_lightning">Lightning</string>
     <string name="receive_action_amount">Monto</string>

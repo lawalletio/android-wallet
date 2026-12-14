@@ -75,15 +75,21 @@ class RawTx(val version: Int, val inputs: List<In>, val outputs: List<Out>, val 
     }
 }
 
-/** BIP-341 key-path spending (no annex): the signature hash and a BIP-340 signature over it. */
+/**
+ * BIP-341 signature hashes (no annex): key path, or with [leaf] the BIP-342 script path extension, whose `key_version`
+ * SHRINCSnet's P2MR PQC leaves set to the key's type ([P2mr]). Plus BIP-340 key-path signing.
+ */
 object Taproot {
     const val DEFAULT = 0x00
     private const val SINGLE = 0x03
     private const val NONE = 0x02
     private const val ANYONECANPAY = 0x80
 
-    /** The signature hash of input [index] of [tx], spending [prevouts] (one per input, in order). */
-    fun sighash(tx: RawTx, index: Int, prevouts: List<RawTx.Out>, hashType: Int = DEFAULT): ByteArray {
+    /**
+     * The signature hash of input [index] of [tx], spending [prevouts] (one per input, in order). With [leaf] (a tapleaf
+     * hash) it's a script path spend: ext_flag 1, then the leaf, [keyVersion] and no code separator.
+     */
+    fun sighash(tx: RawTx, index: Int, prevouts: List<RawTx.Out>, hashType: Int = DEFAULT, leaf: ByteArray? = null, keyVersion: Int = 0): ByteArray {
         val out = hashType and 0x03
         val anyone = hashType and ANYONECANPAY != 0
         val m = ByteArrayOutputStream()
@@ -98,7 +104,7 @@ object Taproot {
             m.write(sha256(tx.inputs.fold(ByteArray(0)) { a, i -> a + RawTx.u32(i.sequence) }))
         }
         if (out != NONE && out != SINGLE) m.write(sha256(tx.outputs.fold(ByteArray(0)) { a, o -> a + RawTx.outputBytes(o) }))
-        m.write(0) // spend type: key path, no annex
+        m.write(if (leaf == null) 0 else 2) // spend type: ext_flag * 2, no annex
         if (anyone) {
             val i = tx.inputs[index]
             m.write(i.txid.hexToBytes().reversedArray() + RawTx.u32(i.vout.toLong()))
@@ -109,6 +115,7 @@ object Taproot {
             m.write(RawTx.u32(index.toLong()))
         }
         if (out == SINGLE) m.write(sha256(RawTx.outputBytes(tx.outputs[index])))
+        if (leaf != null) { m.write(leaf); m.write(keyVersion); m.write(RawTx.u32(0xffffffffL)) }
         val tag = sha256("TapSighash".toByteArray())
         return sha256(tag + tag + m.toByteArray())
     }

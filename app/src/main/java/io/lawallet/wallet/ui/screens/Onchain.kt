@@ -94,6 +94,7 @@ import io.lawallet.wallet.core.btc.BtcImport
 import io.lawallet.wallet.core.btc.BtcInput
 import io.lawallet.wallet.core.btc.Chain
 import io.lawallet.wallet.core.btc.Descriptors
+import io.lawallet.wallet.core.btc.P2mr
 import io.lawallet.wallet.core.btc.PhraseProblem
 import io.lawallet.wallet.core.btc.ScriptType
 import io.lawallet.wallet.core.btc.SilentPayment
@@ -175,7 +176,7 @@ internal fun OptionCard(icon: Int, title: String, body: String, tag: String, tin
 
 /** BIP44/49/84/86 as plain choices: name, address look, standard path. [locked] shows the one an import dictates. */
 @Composable
-private fun ScriptPicker(selected: ScriptType, onSelect: (ScriptType) -> Unit, locked: Boolean = false, chain: Chain = Chain.MAINNET, options: List<ScriptType> = ScriptType.entries) {
+private fun ScriptPicker(selected: ScriptType, onSelect: (ScriptType) -> Unit, locked: Boolean = false, chain: Chain = Chain.MAINNET, options: List<ScriptType> = ScriptType.on(chain)) {
     SettingsGroup(stringResource(R.string.onchain_script)) {
         (if (locked) listOf(selected) else options).forEachIndexed { i, t ->
             if (i > 0) GroupDivider(inset = 14.dp)
@@ -250,16 +251,22 @@ internal fun PassphraseSection(on: Boolean, onToggle: (Boolean) -> Unit, value: 
     }
 }
 
-/** Mainnet or signet, offered only once signet is on in Settings → Onchain. */
+/** Mainnet, or a test network once it's on in Settings → Onchain (signet; SHRINCSnet with [quantum], where P2MR wallets go). */
 @Composable
-internal fun NetworkPicker(chain: Chain, onChain: (Chain) -> Unit) {
+internal fun NetworkPicker(chain: Chain, quantum: Boolean = true, onChain: (Chain) -> Unit) {
     val c = LocalContainer.current
     val signet by c.onchain.signet.collectAsState()
-    if (!signet && chain == Chain.MAINNET) return
+    val shrincsnet by c.onchain.shrincsnet.collectAsState()
+    val offered = Chain.entries.filter { it == Chain.MAINNET || it == chain || (it == Chain.SIGNET && signet) || (it == Chain.SHRINCSNET && shrincsnet && quantum) }
+    if (offered.size < 2) return
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         FieldCaption(stringResource(R.string.onchain_network))
-        TabSwitch(listOf(stringResource(R.string.onchain_settings_mainnet), stringResource(R.string.onchain_signet)), chain.ordinal) { onChain(Chain.entries[it]) }
-        if (chain == Chain.SIGNET) MutedText(stringResource(R.string.onchain_signet_note), Modifier.padding(horizontal = 4.dp), size = 12.sp)
+        TabSwitch(offered.map { chainName(it) }, offered.indexOf(chain)) { onChain(offered[it]) }
+        when (chain) {
+            Chain.SIGNET -> MutedText(stringResource(R.string.onchain_signet_note), Modifier.padding(horizontal = 4.dp), size = 12.sp)
+            Chain.SHRINCSNET -> MutedText(stringResource(R.string.onchain_shrincsnet_note), Modifier.padding(horizontal = 4.dp).testTag("onchain-shrincsnet-note"), size = 12.sp)
+            Chain.MAINNET -> {}
+        }
     }
 }
 
@@ -272,6 +279,16 @@ internal fun NameField(name: String, onName: (String) -> Unit, placeholder: Stri
     )
 }
 
+/** Which SHRINCSnet proposal a quantum wallet's SHRINCS leaf follows ([P2mr.Kind]). */
+@Composable
+internal fun QuantumKindPicker(kind: P2mr.Kind, restoring: Boolean = false, onKind: (P2mr.Kind) -> Unit) = Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    val kinds = listOf(P2mr.Kind.HASHCOVER, P2mr.Kind.DELVING)
+    FieldCaption(stringResource(R.string.onchain_shrincs_kind))
+    TabSwitch(listOf(stringResource(R.string.onchain_shrincs_hashcover), stringResource(R.string.onchain_shrincs_delving)), kinds.indexOf(kind)) { onKind(kinds[it]) }
+    val note = stringResource(if (kind == P2mr.Kind.HASHCOVER) R.string.onchain_shrincs_hashcover_note else R.string.onchain_shrincs_delving_note)
+    MutedText(if (restoring) note + " " + stringResource(R.string.onchain_shrincs_kind_restore) else note, Modifier.padding(horizontal = 4.dp).testTag("onchain-kind-note"), size = 12.sp)
+}
+
 @Composable
 fun CreateOnchainWalletScreen() {
     val c = LocalContainer.current
@@ -281,6 +298,7 @@ fun CreateOnchainWalletScreen() {
     var name by rememberSaveable { mutableStateOf("") }
     var script by rememberSaveable { mutableStateOf(ScriptType.P2WPKH) }
     var chain by rememberSaveable { mutableStateOf(Chain.MAINNET) }
+    var kind by rememberSaveable { mutableStateOf(P2mr.Kind.HASHCOVER) }
     var words by rememberSaveable { mutableIntStateOf(12) }
     var usePass by rememberSaveable { mutableStateOf(false) }
     var pass by remember { mutableStateOf("") }
@@ -290,7 +308,10 @@ fun CreateOnchainWalletScreen() {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
             NameField(name, { name = it }, defaultName)
             NetworkPicker(chain) { chain = it }
-            ScriptPicker(script, { script = it }, chain = chain)
+            // SHRINCSnet holds quantum-resistant (P2MR) wallets only: the pick there is the proposal.
+            // New wallets are Native SegWit or Silent Payments; the older types are for importing existing wallets only.
+            if (chain == Chain.SHRINCSNET) QuantumKindPicker(kind) { kind = it }
+            else ScriptPicker(script, { script = it }, chain = chain, options = listOf(ScriptType.P2WPKH, ScriptType.SILENT))
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 FieldCaption(stringResource(R.string.onchain_words))
                 TabSwitch(listOf(12, 24).map { pluralStringResource(R.plurals.onchain_word_count, it, it) }, if (words == 12) 0 else 1) { words = if (it == 0) 12 else 24 }
@@ -303,17 +324,23 @@ fun CreateOnchainWalletScreen() {
                 scope.launch {
                     val phrase = withContext(Dispatchers.Default) { c.bip39.generate(words) }
                     val secret = phrase.joinToString(" ") + if (usePass) "\n$pass" else ""
+                    // A new wallet becomes the selected (primary) one: Home's deck then opens on it.
                     val w = withContext(Dispatchers.IO) {
+                        if (chain == Chain.SHRINCSNET) return@withContext c.onchain.add(
+                            c.onchainWallets.quantumFromPhrase(name.trim().ifBlank { defaultName }, phrase, pass.takeIf { usePass }, fresh = true, kind).copy(isPrimary = true), secret,
+                        )
                         val silent = script == ScriptType.SILENT
                         val d = if (silent) null else Descriptors.fromPhrase(phrase, pass.takeIf { usePass }, script, chain)
                         // A new silent payment wallet has no payments before now: its scan starts at the tip.
                         val address = if (silent) Descriptors.secretKey(phrase, pass.takeIf { usePass }, chain).use { SilentPayment.keys(it, chain) }.address() else null
                         c.onchain.add(OnchainWallet(
                             name = name.trim().ifBlank { defaultName }, script = script, words = words, passphrase = usePass, backedUp = false, chain = chain, descriptors = d,
-                            birthday = if (silent) c.onchainWallets.tip(chain).value else null, address = address,
+                            birthday = if (silent) c.onchainWallets.tip(chain).value else null, address = address, isPrimary = true,
                         ), secret)
                     }
-                    // Straight to the phrase: Add and Create leave the back stack, so Back from it lands on Home.
+                    // Straight to the phrase: Add and Create leave the back stack, so Back from it lands on Home, with the
+                    // deck open on the new wallet (as Later and the word check do).
+                    c.flow.revealOnchain = true
                     nav.navigate(R0.onchainBackup(w.id)) { popUpTo(R0.HOME) }
                 }
             },
@@ -492,8 +519,12 @@ fun ImportOnchainWalletScreen() {
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var phraseChain by rememberSaveable { mutableStateOf(Chain.MAINNET) }
+    var kind by rememberSaveable { mutableStateOf(P2mr.Kind.HASHCOVER) }
+    var webPass by remember { mutableStateOf("") }
     var birthday by rememberSaveable { mutableStateOf("") }
     val signet by c.onchain.signet.collectAsState()
+    val shrincsnet by c.onchain.shrincsnet.collectAsState()
+    fun offered(ch: Chain) = ch == Chain.MAINNET || (ch == Chain.SIGNET && signet) || (ch == Chain.SHRINCSNET && shrincsnet)
     val bip39 = c.bip39
     val detected = remember(text.text) { BtcImport.detect(text.text, bip39) }
     LaunchedEffect(detected?.javaClass, (detected as? BtcInput.WatchOnly)?.value) { script = null; error = null }
@@ -501,16 +532,19 @@ fun ImportOnchainWalletScreen() {
     val typing = text.text.isNotEmpty() && !text.text.last().isWhitespace()
     val phrase = detected as? BtcInput.Phrase
     // Signet material needs signet turned on (Settings → Onchain): until then it reads as unsupported.
-    val watch = (detected as? BtcInput.WatchOnly)?.takeIf { it.chain == Chain.MAINNET || signet }
-    val priv = (detected as? BtcInput.PrivateKey)?.takeIf { it.chain == Chain.MAINNET || signet }
+    val watch = (detected as? BtcInput.WatchOnly)?.takeIf { offered(it.chain) }
+    val priv = (detected as? BtcInput.PrivateKey)?.takeIf { offered(it.chain) }
     // A keystore export: its accounts (pick one), or its vault; a cosigner key alone belongs in a multisig vault.
-    val export = (detected as? BtcInput.Export)?.export?.takeIf { (it.chain == Chain.MAINNET || signet) && (it.accounts.isNotEmpty() || it.multisig != null) }
-    val ready = (phrase != null && phrase.problem == null) || watch != null || priv != null || export != null
-    val chain = watch?.chain ?: priv?.chain ?: export?.chain ?: phraseChain
+    val export = (detected as? BtcInput.Export)?.export?.takeIf { offered(it.chain) && (it.accounts.isNotEmpty() || it.multisig != null) }
+    // A wallet.shrincsnet.com backup: a SHRINCSnet wallet whatever the toggle says (the file says what it is).
+    val web = (detected as? BtcInput.ShrincsWeb)?.backup?.takeIf { it.supported }
+    val ready = (phrase != null && phrase.problem == null) || watch != null || priv != null || export != null || (web != null && webPass.isNotEmpty())
+    val chain = if (web != null) Chain.SHRINCSNET else watch?.chain ?: priv?.chain ?: export?.chain ?: phraseChain
     val effective = script?.takeIf { export == null || it in export.accounts } ?: watch?.script ?: priv?.script
         ?: export?.accounts?.keys?.let { k -> ScriptType.entries.firstOrNull { it in k } } ?: ScriptType.P2WPKH
     val exists = stringResource(R.string.onchain_import_exists)
     val unreadable = stringResource(R.string.onchain_import_invalid)
+    val wrongPass = stringResource(R.string.onchain_shrincs_backup_wrong)
     // Keystore files: Coldcard's SD card exports, Electrum/Sparrow/Specter wallet files, BSMS, Bitcoin Core dumps.
     val openFile = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) scope.launch {
@@ -579,7 +613,7 @@ fun ImportOnchainWalletScreen() {
                 is BtcInput.WatchOnly -> if (watch == null) Detected(L.drawable.lucide_ic_circle_alert, stringResource(R.string.onchain_reject_testnet), Lw.Red) else {
                     val kind = stringResource(when (d.kind) { WatchKind.XPUB -> R.string.onchain_kind_xpub; WatchKind.DESCRIPTOR -> R.string.onchain_kind_descriptor; WatchKind.ADDRESS -> R.string.onchain_kind_address; WatchKind.MULTISIG -> R.string.onchain_kind_multisig; WatchKind.SILENT -> R.string.onchain_kind_silent })
                     val what = if (d.kind == WatchKind.MULTISIG) Descriptors.quorum(BtcImport.normalizeKeys(d.value))?.let { (m, n) -> stringResource(R.string.onchain_multisig_label, m, n) } ?: "" else d.script?.label ?: stringResource(R.string.onchain_address)
-                    val net = if (d.chain == Chain.SIGNET) " · " + stringResource(R.string.onchain_signet) else ""
+                    val net = if (d.chain.test) " · " + chainName(d.chain) else ""
                     Detected(if (d.kind == WatchKind.MULTISIG) L.drawable.lucide_ic_users else L.drawable.lucide_ic_eye, "$kind · $what$net", Lw.Green)
                     MutedText(stringResource(when (d.kind) { WatchKind.MULTISIG -> R.string.onchain_detect_multisig; WatchKind.SILENT -> R.string.onchain_detect_silentWatch; else -> R.string.onchain_detect_watch }), Modifier.padding(horizontal = 4.dp), size = 13.sp)
                 }
@@ -590,15 +624,24 @@ fun ImportOnchainWalletScreen() {
                     else -> {
                         val what = if (export.multisig != null) Descriptors.quorum(BtcImport.normalizeKeys(export.multisig))?.let { (m, n) -> stringResource(R.string.onchain_multisig_label, m, n) }.orEmpty()
                             else pluralStringResource(R.plurals.onchain_export_accounts, export.accounts.size, export.accounts.size)
-                        val net = if (export.chain == Chain.SIGNET) " · " + stringResource(R.string.onchain_signet) else ""
+                        val net = if (export.chain.test) " · " + chainName(export.chain) else ""
                         Detected(if (export.multisig != null) L.drawable.lucide_ic_users else L.drawable.lucide_ic_file_check, stringResource(R.string.onchain_kind_export, export.source) + " · " + what + net, Lw.Green)
                         MutedText(stringResource(if (export.multisig != null) R.string.onchain_detect_multisig else R.string.onchain_detect_watch), Modifier.padding(horizontal = 4.dp), size = 13.sp)
                     }
                 }
                 is BtcInput.PrivateKey -> if (priv == null) Detected(L.drawable.lucide_ic_circle_alert, stringResource(R.string.onchain_reject_testnet), Lw.Red) else {
-                    val net = if (d.chain == Chain.SIGNET) " · " + stringResource(R.string.onchain_signet) else ""
+                    val net = if (d.chain.test) " · " + chainName(d.chain) else ""
                     Detected(L.drawable.lucide_ic_key_round, stringResource(if (d.script == ScriptType.SILENT) R.string.onchain_kind_silentSpend else R.string.onchain_kind_xprv) + " · " + effective.label + net, Lw.Green)
                     MutedText(stringResource(R.string.onchain_detect_private), Modifier.padding(horizontal = 4.dp), size = 13.sp)
+                }
+                is BtcInput.ShrincsWeb -> if (web == null) Detected(L.drawable.lucide_ic_circle_alert, stringResource(R.string.onchain_shrincs_backup_unsupported), Lw.Red) else {
+                    Detected(L.drawable.lucide_ic_atom, stringResource(R.string.onchain_shrincs_backup_detected) + " · " + web.address.take(10) + "…", Lw.Green)
+                    OutlinedTextField(
+                        webPass, { webPass = it }, Modifier.fillMaxWidth().testTag("onchain-shrincs-pass"), singleLine = true, colors = lwFieldColors(), shape = RoundedCornerShape(16.dp),
+                        placeholder = { Txt(stringResource(R.string.onchain_shrincs_backup_password), color = Lw.MutedFg) },
+                        visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
+                    )
+                    MutedText(stringResource(R.string.onchain_shrincs_restored), Modifier.padding(horizontal = 4.dp), size = 12.sp)
                 }
                 is BtcInput.Rejected -> Detected(
                     L.drawable.lucide_ic_circle_alert,
@@ -611,10 +654,15 @@ fun ImportOnchainWalletScreen() {
                 // ypub/zpub, descriptors and addresses do, so theirs is shown, not offered.
                 val pickable = phrase != null || (watch?.value ?: priv?.value)?.let { it.startsWith("xpub") || it.startsWith("tpub") || it.startsWith("xprv") || it.startsWith("tprv") } == true
                 if (phrase != null) NetworkPicker(phraseChain) { phraseChain = it }
-                if (export != null && export.multisig == null) ScriptPicker(effective, { script = it }, locked = export.accounts.size < 2, chain = chain, options = ScriptType.entries.filter { it in export.accounts })
+                if (phrase != null && chain == Chain.SHRINCSNET) {
+                    QuantumKindPicker(kind, restoring = true) { kind = it }
+                    MutedText(stringResource(R.string.onchain_shrincs_restored), Modifier.padding(horizontal = 4.dp), size = 12.sp)
+                }
+                else if (web != null) Unit
+                else if (export != null && export.multisig == null) ScriptPicker(effective, { script = it }, locked = export.accounts.size < 2, chain = chain, options = ScriptType.entries.filter { it in export.accounts })
                 else if (export == null && watch?.kind != WatchKind.MULTISIG && (watch?.kind != WatchKind.ADDRESS || watch.script != null)) {
                     // Silent payment keys derive from a phrase only: an xpub or xprv can't give them.
-                    ScriptPicker(effective, { script = it }, locked = !pickable, chain = chain, options = ScriptType.entries.filter { phrase != null || it != ScriptType.SILENT })
+                    ScriptPicker(effective, { script = it }, locked = !pickable, chain = chain, options = ScriptType.on(chain).filter { phrase != null || it != ScriptType.SILENT })
                     if (pickable) MutedText(stringResource(R.string.onchain_import_script_hint), Modifier.padding(horizontal = 4.dp), size = 12.sp)
                 }
                 if (effective == ScriptType.SILENT) BirthdayField(birthday, { birthday = it }, chain)
@@ -631,6 +679,19 @@ fun ImportOnchainWalletScreen() {
                     val result = withContext(Dispatchers.IO) {
                         runCatching {
                             val passphrase = pass.takeIf { usePass && it.isNotEmpty() }
+                            if (web != null) {
+                                if (wallets.any { it.address == web.address }) return@runCatching false
+                                val secrets = web.open(webPass) ?: throw WrongPassphrase()
+                                val (w, secret) = c.onchainWallets.quantumFromWeb(label, web, secrets) ?: throw WrongPassphrase()
+                                c.onchain.add(w, secret)
+                                return@runCatching true
+                            }
+                            if (phrase != null && chain == Chain.SHRINCSNET) {
+                                val w = c.onchainWallets.quantumFromPhrase(label, phrase.words, passphrase, fresh = false, kind)
+                                if (wallets.any { it.address == w.address }) return@runCatching false
+                                c.onchain.add(w, phrase.words.joinToString(" ") + if (passphrase != null) "\n$passphrase" else "")
+                                return@runCatching true
+                            }
                             if (effective == ScriptType.SILENT && export == null) {
                                 val keys = (if (phrase != null) Descriptors.secretKey(phrase.words, passphrase, chain).use { SilentPayment.keys(it, chain) } else SilentPayment.parseKeys((watch?.value ?: priv?.value)!!))!!
                                 val address = keys.address()
@@ -685,13 +746,15 @@ fun ImportOnchainWalletScreen() {
                         }
                     }
                     busy = false
-                    result.onSuccess { if (it) nav.backToOnchain(c) else error = exists }.onFailure { error = unreadable }
+                    result.onSuccess { if (it) nav.backToOnchain(c) else error = exists }.onFailure { error = if (it is WrongPassphrase) wrongPass else unreadable }
                 }
             },
             Modifier.fillMaxWidth().padding(16.dp).testTag("onchain-import"), BtnVariant.Theme, enabled = ready && !busy, loading = busy, icon = L.drawable.lucide_ic_import,
         )
     }
 }
+
+private class WrongPassphrase : Exception()
 
 @Composable
 private fun Detected(icon: Int, text: String, color: Color) =
@@ -724,7 +787,7 @@ fun OnchainWalletDetailScreen(id: String) {
     LaunchedEffect(id) { runCatching { c.onchainWallets.refresh(id) } }
     val state = states[id]
     val online by c.onchainWallets.connected(w).collectAsState()
-    val accent = if (w.chain == Chain.SIGNET) Lw.Signet else Lw.Bitcoin
+    val accent = chainTone(w.chain)
     val watchKeyTitle = stringResource(R.string.onchain_sp_watchKey)
     val cosignerTitle = stringResource(R.string.onchain_cosigner)
     val descriptorTitle = stringResource(R.string.onchain_descriptor)
@@ -745,7 +808,7 @@ fun OnchainWalletDetailScreen(id: String) {
                 Spacer(Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (w.isPrimary) Pill(stringResource(R.string.remoteWallets_list_primary), Lw.Bitcoin)
-                    if (w.chain == Chain.SIGNET) Pill(stringResource(R.string.onchain_signet), Lw.Signet)
+                    if (w.chain.test) Pill(chainName(w.chain), chainTone(w.chain))
                     if (w.multisig) w.quorum?.let { (m, n) -> Pill(stringResource(R.string.onchain_multisig_label, m, n), Lw.Bitcoin) }
                     if (w.watchOnly) Pill(stringResource(R.string.onchain_watchOnly), Lw.MutedFg)
                     if (!w.backedUp) Pill(stringResource(R.string.onchain_notBackedUp), Lw.Orange)
@@ -783,7 +846,7 @@ fun OnchainWalletDetailScreen(id: String) {
                 SettingsRow(stringResource(R.string.onchain_type), null, icon = L.drawable.lucide_ic_layers, value = if (w.multisig) "P2WSH" else w.script?.label ?: stringResource(R.string.onchain_address))
                 w.path?.let { GroupDivider(); SettingsRow(stringResource(R.string.onchain_path), null, icon = L.drawable.lucide_ic_hash, value = it) }
                 if (w.seed && !w.keyOnly) { GroupDivider(); SettingsRow(stringResource(R.string.onchain_backup_title), { nav.navigate(R0.onchainBackup(id)) }, icon = L.drawable.lucide_ic_key_round, value = phraseSummary(w)) }
-                if (w.keyOnly) {
+                if (w.keyOnly && !w.p2mr) {
                     GroupDivider()
                     SettingsRow(stringResource(R.string.onchain_privateKey), {
                         sensitiveGate {
@@ -807,6 +870,21 @@ fun OnchainWalletDetailScreen(id: String) {
                     SettingsRow(watchKeyTitle, { c.onchainWallets.watchKey(id)?.let { showing = watchKeyTitle to it } }, Modifier.testTag("onchain-sp-watch-key"),
                         icon = L.drawable.lucide_ic_eye, subtitle = stringResource(R.string.onchain_sp_watchKey_body))
                     w.birthday?.let { b -> GroupDivider(); SettingsRow(stringResource(R.string.onchain_sp_birthday), null, icon = L.drawable.lucide_ic_calendar, value = "%,d".format(b)) }
+                }
+                if (w.p2mr) {
+                    w.address?.let { a ->
+                        GroupDivider()
+                        SettingsRow(stringResource(R.string.onchain_address), { context.copyToClipboard(a, copied) }, Modifier.testTag("onchain-p2mr-address-row"), icon = L.drawable.lucide_ic_at_sign, value = a.take(8) + "…" + a.takeLast(6)) {
+                            LwIcon(R.drawable.ic_copy, size = 18.dp, tint = Lw.MutedFg)
+                        }
+                    }
+                    w.source?.let { d -> GroupDivider(); SettingsRow(descriptorTitle, { showing = descriptorTitle to d }, icon = L.drawable.lucide_ic_file_text, modifier = Modifier.testTag("onchain-p2mr-descriptor")) }
+                    if (!w.watchOnly) {
+                        val left = remember(state?.txs) { c.onchainWallets.quantumSignaturesLeft(w) }
+                        GroupDivider()
+                        SettingsRow(stringResource(R.string.onchain_shrincs_signatures), null, Modifier.testTag("onchain-p2mr-signatures"), icon = L.drawable.lucide_ic_atom,
+                            value = left?.let { stringResource(R.string.onchain_shrincs_signatures_value, it, io.lawallet.wallet.core.btc.P2mr.DEPTH + 1) } ?: stringResource(R.string.onchain_shrincs_stateless))
+                    }
                 }
                 if (w.watch == WatchKind.ADDRESS || w.watch == WatchKind.XPUB) w.source?.let { src ->
                     GroupDivider()

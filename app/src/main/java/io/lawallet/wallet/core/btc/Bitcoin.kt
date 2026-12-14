@@ -15,9 +15,13 @@ import java.security.SecureRandom
 /** [frigate]: the public silent payments server (Frigate, by 2140.dev) silent payment wallets scan with; none on signet. */
 enum class Chain(val bdk: org.bitcoindevkit.Network, val coin: Int, val explorer: String, val electrum: String, val frigate: String?) {
     MAINNET(org.bitcoindevkit.Network.BITCOIN, 0, "https://mempool.space", "ssl://electrum.blockstream.info:50002", "ssl://frigate.2140.dev:50002"),
-    SIGNET(org.bitcoindevkit.Network.SIGNET, 1, "https://mempool.space/signet", "ssl://mempool.space:60602", null);
+    SIGNET(org.bitcoindevkit.Network.SIGNET, 1, "https://mempool.space/signet", "ssl://mempool.space:60602", null),
+    /** SHRINCSnet: a custom signet with quantum-resistant P2MR outputs (SHRINCS signatures). Test coins only. [P2mr] */
+    SHRINCSNET(org.bitcoindevkit.Network.SIGNET, 1, "https://mempool.shrincsnet.com", "ssl://electrs.shrincsnet.com:50002", null);
 
     val kind get() = if (this == MAINNET) org.bitcoindevkit.NetworkKind.MAIN else org.bitcoindevkit.NetworkKind.TEST
+    /** Test coins: worthless, no price, a test badge. */
+    val test get() = this != MAINNET
     fun txUrl(txid: String) = "$explorer/tx/$txid"
 }
 
@@ -28,10 +32,17 @@ enum class ScriptType(val purpose: Int, val label: String, val short: String) {
     P2SH_P2WPKH(49, "Nested SegWit", "3…"),
     P2PKH(44, "Legacy", "1…"),
     /** BIP-352: one reusable `sp1…` address, each payment to it a new taproot output only this wallet finds. No descriptor. */
-    SILENT(352, "Silent Payments", "sp1…");
+    SILENT(352, "Silent Payments", "sp1…"),
+    /** SHRINCSnet's quantum-resistant output (BIP-360 Pay to Merkle Root, SHRINCS signatures): one `tb1z…` address. [P2mr] */
+    P2MR(360, "P2MR · SHRINCS", "bc1z…");
 
     /** How its addresses start on [chain]. */
-    fun prefix(chain: Chain) = if (chain == Chain.MAINNET) short else when (this) { P2WPKH -> "tb1q…"; P2TR -> "tb1p…"; P2SH_P2WPKH -> "2…"; P2PKH -> "m… n…"; SILENT -> "tsp1…" }
+    fun prefix(chain: Chain) = if (chain == Chain.MAINNET) short else when (this) { P2WPKH -> "tb1q…"; P2TR -> "tb1p…"; P2SH_P2WPKH -> "2…"; P2PKH -> "m… n…"; SILENT -> "tsp1…"; P2MR -> "tb1z…" }
+
+    companion object {
+        /** What a seed wallet can be created as on [chain]: SHRINCSnet holds quantum-resistant wallets only. */
+        fun on(chain: Chain) = if (chain == Chain.SHRINCSNET) listOf(P2MR) else entries - P2MR
+    }
 
     /** First account: m/84'/0'/0' on mainnet, m/84'/1'/0' on signet. */
     fun path(chain: Chain = Chain.MAINNET) = "m/$purpose'/${chain.coin}'/0'"
@@ -119,6 +130,8 @@ sealed interface BtcInput {
     data class Export(val export: KeystoreExport) : BtcInput
     /** A single-key extended private key (xprv/yprv/zprv, tprv/uprv/vprv): a spending wallet without a phrase. */
     data class PrivateKey(val value: String, val script: ScriptType?, val chain: Chain = Chain.MAINNET) : BtcInput
+    /** A wallet.shrincsnet.com backup file: a quantum-resistant SHRINCSnet wallet, opened with its passphrase. */
+    data class ShrincsWeb(val backup: ShrincsBackup) : BtcInput
 }
 
 /** An extended public key, decoded: re-encoded as xpub/tpub (what descriptors take), plus what its SLIP-132 prefix said. */
@@ -148,6 +161,7 @@ object BtcImport {
     fun detect(raw: String, bip39: Bip39): BtcInput? {
         val s = raw.trim().let { if (it.startsWith("bitcoin:", ignoreCase = true)) it.substring(8).substringBefore('?') else it }
         if (s.isEmpty()) return null
+        ShrincsBackup.parse(s)?.let { return BtcInput.ShrincsWeb(it) }
         Keystores.parse(s)?.let { return BtcInput.Export(it) }
         silent(s)?.let { return it }
         val words = s.lowercase().split(Regex("\\s+"))
@@ -233,7 +247,7 @@ object BtcImport {
     private fun address(s: String): BtcInput? {
         val lower = s.lowercase()
         if (lower.startsWith("bcrt1")) return BtcInput.Rejected(Unsupported.TESTNET)
-        val segwit = when { lower.startsWith("bc1") -> Chain.MAINNET; lower.startsWith("tb1") -> Chain.SIGNET; else -> null }
+        val segwit = when { lower.startsWith("bc1") -> Chain.MAINNET; lower.startsWith("tb1z") -> Chain.SHRINCSNET; lower.startsWith("tb1") -> Chain.SIGNET; else -> null }
         if (segwit != null) {
             // Witness v0 uses bech32, v1+ bech32m (BIP350).
             val data = runCatching { Bech32.decode(s) }.getOrNull()?.second?.takeIf { it.firstOrNull() == 0 }
@@ -244,6 +258,8 @@ object BtcImport {
                 data[0] == 0 && program.size == 20 -> ScriptType.P2WPKH
                 data[0] == 0 && program.size == 32 -> null // P2WSH
                 data[0] == 1 && program.size == 32 -> ScriptType.P2TR
+                // P2MR (witness v2): SHRINCSnet's quantum-resistant outputs, watched as a plain address.
+                data[0] == 2 && program.size == 32 && segwit == Chain.SHRINCSNET -> null
                 else -> return BtcInput.Rejected(Unsupported.INVALID)
             }
             return BtcInput.WatchOnly(WatchKind.ADDRESS, lower, script, segwit)

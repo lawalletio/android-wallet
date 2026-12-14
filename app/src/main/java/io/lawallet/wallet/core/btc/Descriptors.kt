@@ -30,7 +30,7 @@ object Descriptors {
         ScriptType.P2TR -> Descriptor.newBip86(key, keychain, chain.kind)
         ScriptType.P2SH_P2WPKH -> Descriptor.newBip49(key, keychain, chain.kind)
         ScriptType.P2PKH -> Descriptor.newBip44(key, keychain, chain.kind)
-        ScriptType.SILENT -> throw IllegalArgumentException("silent payments have no descriptor")
+        ScriptType.SILENT, ScriptType.P2MR -> throw IllegalArgumentException("$script has no BDK descriptor")
     }
 
     /** A seed wallet's signing descriptors (both chains). Hold them only while signing. */
@@ -45,7 +45,7 @@ object Descriptors {
         ScriptType.P2TR -> "tr($key)"
         ScriptType.P2SH_P2WPKH -> "sh(wpkh($key))"
         ScriptType.P2PKH -> "pkh($key)"
-        ScriptType.SILENT -> throw IllegalArgumentException("silent payments have no descriptor")
+        ScriptType.SILENT, ScriptType.P2MR -> throw IllegalArgumentException("$script has no BDK descriptor")
     }
 
     /** Watch-only from an account key (xpub/ypub/zpub/tpub/vpub…), with no origin info (the key doesn't carry it). */
@@ -126,9 +126,14 @@ object Descriptors {
 
     fun address(descriptor: String, index: Int, chain: Chain): String = Descriptor(descriptor, chain.kind).deriveAddress(index.toUInt(), chain.bdk).toString()
 
-    /** Which chain [address] (or silent payment address) belongs to, or null if it isn't a valid one. */
-    fun chainOf(address: String): Chain? =
-        Chain.entries.firstOrNull { c -> runCatching { Address(address, c.bdk) }.isSuccess } ?: SilentPayment.parse(address)?.chain
+    /**
+     * Which chain [address] (or silent payment address) belongs to, or null if it isn't a valid one. Paying [from] a
+     * SHRINCSnet wallet, any address of its (signet-shaped) kind stays on SHRINCSnet.
+     */
+    fun chainOf(address: String, from: Chain? = null): Chain? =
+        (if (from == Chain.SHRINCSNET || P2mr.isAddress(address)) Chain.SHRINCSNET.takeIf { runCatching { Address(address, it.bdk) }.isSuccess } else null)
+            // SHRINCSnet shares signet's addresses: anything but a P2MR one reads as signet (a SHRINCSnet wallet pays either).
+            ?: Chain.entries.firstOrNull { c -> c != Chain.SHRINCSNET && runCatching { Address(address, c.bdk) }.isSuccess } ?: SilentPayment.parse(address)?.chain
 
     /** Shaped like an address: bech32(m) (`bc1`, `tb1`, `bcrt1`, silent payments `sp1`/`tsp1`) or base58. */
     private val ADDRESSISH = Regex("^(?:(?:bc|tb|bcrt|sp|tsp)1[02-9ac-hj-np-z]{8,}|[13mn2][1-9A-HJ-NP-Za-km-z]{25,34})$", RegexOption.IGNORE_CASE)
