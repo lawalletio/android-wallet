@@ -51,7 +51,7 @@ object Notifications {
             .setAutoCancel(true)
             .setOnlyAlertOnce(true)
             .setContentIntent(openAppIntent(context, route))
-            .setColor(if (received) 0xFF22C55E.toInt() else 0xFFF97316.toInt())
+            .setColor(if (received) 0xFF4ADE80.toInt() else 0xFF4C8DFF.toInt())
             .build()
         NotificationManagerCompat.from(context).notify("payment", notice.id.hashCode(), n)
     }
@@ -111,7 +111,7 @@ object Notifications {
             .setContentText(swap.holderName?.let { context.getString(R.string.swap_notifTo, it) } ?: context.getString(if (ok) R.string.cashOut_completedBody else R.string.cashOut_failedBody))
             .setAutoCancel(true)
             .setContentIntent(openAppIntent(context, "cashout/order/${swap.id}"))
-            .setColor(if (ok) 0xFF22C55E.toInt() else 0xFFEF4444.toInt())
+            .setColor(if (ok) 0xFF4ADE80.toInt() else 0xFFEF4444.toInt())
             .build()
         NotificationManagerCompat.from(context).notify("swap", swap.id.hashCode(), n)
     }

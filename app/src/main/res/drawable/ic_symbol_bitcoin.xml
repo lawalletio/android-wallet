@@ -1,0 +1,10 @@
+<!-- The brand kit's Bitcoin symbol (symbols/svg/lawallet-symbol-bitcoin.svg): solid, already tilted 14°, tinted where it is drawn. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp" android:viewportWidth="100" android:viewportHeight="100">
+    <group android:pivotX="50" android:pivotY="50" android:rotation="14" android:translateX="4">
+        <path android:strokeColor="#FFFFFFFF" android:strokeWidth="13" android:pathData="M33,18V82" />
+        <path android:strokeColor="#FFFFFFFF" android:strokeWidth="13" android:pathData="M16,24.5H56a12,12 0,0 1,0 24H33" />
+        <path android:strokeColor="#FFFFFFFF" android:strokeWidth="13" android:pathData="M33,48.5H60a13.5,13.5 0,0 1,0 27H16" />
+        <path android:fillColor="#FFFFFFFF" android:pathData="M37,3h8v16h-8zM53,3h8v16h-8zM37,81h8v16h-8zM53,81h8v16h-8z" />
+    </group>
+</vector>

@@ -1,5 +1,16 @@
 package io.lawallet.wallet.ui.screens
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import io.lawallet.wallet.ui.theme.LwShape
+import io.lawallet.wallet.ui.theme.LwType
+import io.lawallet.wallet.ui.theme.LocalTone
+import io.lawallet.wallet.ui.theme.Motion
+import io.lawallet.wallet.ui.theme.Tone
+import io.lawallet.wallet.ui.components.BtnSize
+import io.lawallet.wallet.ui.components.BtnVariant
+import io.lawallet.wallet.ui.components.LwButton
+import io.lawallet.wallet.ui.components.MonoLabel
 import io.lawallet.wallet.ui.components.LoadingBox
 import io.lawallet.wallet.ui.components.TextPrompt
 import io.lawallet.wallet.ui.components.LwBottomSheet
@@ -21,7 +32,6 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import io.lawallet.wallet.ui.theme.Glass
 import androidx.compose.runtime.remember
-import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.animateFloat
@@ -71,15 +81,15 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.graphics.Path
@@ -123,7 +133,6 @@ import io.lawallet.wallet.ui.components.MutedText
 import io.lawallet.wallet.ui.components.Spinner
 import io.lawallet.wallet.ui.components.Txt
 import io.lawallet.wallet.ui.theme.GlassLevel
-import io.lawallet.wallet.ui.theme.LocalBrand
 import io.lawallet.wallet.ui.theme.Lw
 import io.lawallet.wallet.ui.theme.glass
 import kotlinx.coroutines.Job
@@ -338,8 +347,8 @@ internal fun WalletsReveal(
             AnimatedContent(
                 sweepFrom != null,
                 transitionSpec = {
-                    (fadeIn(tween(220, 60)) + slideInVertically(spring(0.85f, Spring.StiffnessMediumLow)) { -it / 2 })
-                        .togetherWith(fadeOut(tween(120)) + slideOutVertically(tween(180)) { it / 3 })
+                    (fadeIn(tween(Motion.Fast, 60)) + slideInVertically(Motion.touch()) { -it / 2 })
+                        .togetherWith(fadeOut(tween(Motion.Control)) + slideOutVertically(tween(Motion.Fast)) { it / 3 })
                 },
                 label = "sweepBanner",
             ) { picking ->
@@ -347,11 +356,11 @@ internal fun WalletsReveal(
                 else Column {
                     DeckTitle(reveal, stringResource(R.string.settings_remoteWallets), onManage, { adding = true }, addEnabled = placeholder == null)
                     // Where the other wallets would be: how to get them back.
-                    AnimatedVisibility(locked, enter = fadeIn(tween(220)) + expandVertically(), exit = fadeOut(tween(150)) + shrinkVertically()) {
+                    AnimatedVisibility(locked, enter = fadeIn(tween(Motion.Fast)) + expandVertically(), exit = fadeOut(tween(Motion.Control)) + shrinkVertically()) {
                         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 4.dp).testTag("home-wallets-locked"), verticalAlignment = Alignment.CenterVertically) {
-                            LwIcon(L.drawable.lucide_ic_lock, size = 14.dp, tint = Lw.MutedFg)
+                            LwIcon(L.drawable.lucide_ic_lock, size = 14.dp, tint = Lw.Text2)
                             Spacer(Modifier.width(8.dp))
-                            Txt(stringResource(R.string.rw_locked_note), size = 13.sp, color = Lw.MutedFg)
+                            Txt(stringResource(R.string.rw_locked_note), size = 13.sp, color = Lw.Text2)
                         }
                     }
                 }
@@ -370,7 +379,7 @@ internal fun WalletsReveal(
         },
     ) { w ->
         val adding = pending != null && keyOf(w) == pending.key
-        NewWalletEntrance(w.id == newWalletId || adding, RoundedCornerShape(24.dp), start = { snapshotFlow { reveal.progress >= 0.97f }.first { it }; delay(60) }, ready = w.status != PENDING) {
+        NewWalletEntrance(w.id == newWalletId || adding, LwShape.Panel, start = { snapshotFlow { reveal.progress >= 0.97f }.first { it }; delay(60) }, ready = w.status != PENDING) {
             WalletRevealCard(
                 w, if (w.isActive) balances[w.id] else null, w.status == PENDING || (w.isActive && !balances.containsKey(w.id)),
                 code, rates, hidden, reveal, { onOpen(w) }, { onSetPrimary(w) },
@@ -435,7 +444,7 @@ internal fun <T> RevealDeck(
                     snapshotFlow { reveal.open }.collect { if (!it) listState.scrollToItem(0) }
                 }
                 // Fades the bottom edge only while cards run past it; at the primary the bottom is just padding.
-                val fade by animateFloatAsState(if (listState.canScrollBackward) 1f else 0f, tween(180), label = "deck-fade")
+                val fade by animateFloatAsState(if (listState.canScrollBackward) 1f else 0f, tween(Motion.Fast), label = "deck-fade")
                 LazyColumn(
                     // Shrinks (and scrolls) before it pushes the total out of the room.
                     Modifier.weight(1f, fill = false).fillMaxWidth().nestedScroll(reveal.listConnection).pointerInput(reveal) {
@@ -518,24 +527,16 @@ internal fun DeckTitle(reveal: HomeReveal, title: String, onManage: (() -> Unit)
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Row(Modifier.weight(1f).clip(CircleShape).then(if (onManage != null) Modifier.clickable(onClick = onManage) else Modifier).padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Txt(title, size = 14.sp, weight = FontWeight.Medium, color = Lw.MutedFg)
-            if (onManage != null) LwIcon(L.drawable.lucide_ic_chevron_right, size = 16.dp, tint = Lw.MutedFg)
+            Txt(title, size = 14.sp, weight = FontWeight.Medium, color = Lw.Neutral400)
+            if (onManage != null) LwIcon(L.drawable.lucide_ic_chevron_right, size = 16.dp, tint = Lw.Neutral400)
         }
-        if (onAdd != null) Row(
-            Modifier.height(40.dp).graphicsLayer { alpha = if (addEnabled) 1f else 0.4f }.glass(CircleShape, GlassLevel.Regular)
-                .clickable(enabled = addEnabled, onClick = onAdd).padding(horizontal = 16.dp).testTag(addTag),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            LwIcon(L.drawable.lucide_ic_plus, size = 18.dp)
-            Spacer(Modifier.width(8.dp))
-            Txt(stringResource(R.string.rw_add), size = 15.sp, weight = FontWeight.SemiBold)
-        }
+        if (onAdd != null) LwButton(stringResource(R.string.rw_add), onAdd, Modifier.testTag(addTag), BtnVariant.Glass, enabled = addEnabled, size = BtnSize.Sm, icon = L.drawable.lucide_ic_plus)
     }
 }
 
 @Composable
 internal fun DeckEmpty(icon: Int, text: String) = Column(Modifier.fillMaxWidth().padding(top = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-    Box(Modifier.size(64.dp).glass(CircleShape), contentAlignment = Alignment.Center) { LwIcon(icon, size = 28.dp, tint = Lw.MutedFg) }
+    Box(Modifier.size(64.dp).glass(CircleShape), contentAlignment = Alignment.Center) { LwIcon(icon, size = 28.dp, tint = Lw.Text2) }
     Spacer(Modifier.height(12.dp))
     MutedText(text)
 }
@@ -548,13 +549,50 @@ internal fun walletAccent(w: RemoteWallet) = if (w.isLncurl) Lw.LncurlGreen else
  * tile's clip, so a click there ripples in its rounded shape.
  */
 @Composable
-internal fun WalletTile(w: RemoteWallet, size: Dp, selected: Float = 1f, modifier: Modifier = Modifier) {
-    val accent = lerp(Lw.MutedFg, walletAccent(w), selected)
+internal fun WalletTile(w: RemoteWallet, size: Dp, selected: Float = 1f, modifier: Modifier = Modifier) = WalletTile(w, size, modifier) { selected }
+
+/** [WalletTile] with [selected] read when drawing: a card changing state repaints its tile without recomposing. */
+@Composable
+private fun WalletTile(w: RemoteWallet, size: Dp, modifier: Modifier, selected: () -> Float) {
+    val own = walletAccent(w)
     Box(
-        Modifier.size(size).clip(RoundedCornerShape(size / 3.2f)).then(modifier)
-            .background(Brush.linearGradient(listOf(accent.copy(alpha = 0.16f + 0.2f * selected), accent.copy(alpha = 0.06f + 0.04f * selected)))),
+        Modifier.size(size).clip(RoundedCornerShape(size / 3.2f)).then(modifier).drawBehind {
+            val s = selected().coerceIn(0f, 1f)
+            val accent = lerp(Lw.Neutral400, own, s)
+            drawRect(Brush.linearGradient(listOf(accent.copy(alpha = 0.18f + 0.18f * s), accent.copy(alpha = 0.06f + 0.04f * s))))
+        },
         contentAlignment = Alignment.Center,
-    ) { DeckMark(w, size * 0.45f) }
+    ) { DeckMark(w, size * 0.45f, Modifier.graphicsLayer { alpha = 0.6f + 0.4f * selected().coerceIn(0f, 1f) }) }
+}
+
+/**
+ * A deck card's surface: glass at rest; lit (the wallet in use, a sweep's targets), [tone] washes it from the top left
+ * and rings it. [lit] (0..1) and [ring] (the ring's strength) are read when drawing, so a card changing state repaints
+ * without recomposing.
+ */
+internal fun Modifier.deckCard(tone: Tone, ring: () -> Float = { 0.55f }, lit: () -> Float) =
+    glass(LwShape.Panel, GlassLevel.Thin).drawWithCache {
+        val d = (size.width + size.height) / 4f
+        val wash = Brush.linearGradient(
+            0f to tone.base.copy(alpha = 0.30f), 0.45f to tone.base.copy(alpha = 0.10f), 1f to tone.base.copy(alpha = 0.03f),
+            start = Offset(size.width / 2 - d, size.height / 2 - d), end = Offset(size.width / 2 + d, size.height / 2 + d),
+        )
+        val w = 1.dp.toPx()
+        val corner = CornerRadius(24.dp.toPx() - w / 2)
+        val stroke = Stroke(w)
+        onDrawBehind {
+            val s = lit().coerceIn(0f, 1f)
+            if (s > 0f) {
+                drawRect(wash, alpha = s)
+                drawRoundRect(tone.base, Offset(w / 2, w / 2), Size(size.width - w, size.height - w), corner, style = stroke, alpha = (ring() * s).coerceIn(0f, 1f))
+            }
+        }
+    }
+
+/** A deck card's name and figure: the sub-text's grey at rest, white as [lit] (0..1, read in the layer) comes up. */
+internal fun Modifier.deckText(lit: () -> Float) = graphicsLayer {
+    alpha = 0.64f + 0.36f * lit().coerceIn(0f, 1f)
+    compositingStrategy = CompositingStrategy.ModulateAlpha // glyphs don't overlap: no offscreen buffer
 }
 
 /** Bottom right of the list: every active wallet's balance summed, rolling like the cards as figures arrive. */
@@ -576,16 +614,16 @@ internal fun WalletsTotal(figure: String, unit: String, hidden: Boolean, reveal:
         // The total keeps its width; the left gets what's left, on this one line (its labels ellipsize rather than wrap).
         if (start != null) Row(Modifier.weight(1f), verticalAlignment = Alignment.Bottom) { start() } else Spacer(Modifier.weight(1f))
         if (!total) return@Row
-        Txt(stringResource(R.string.send_preview_total), Modifier.padding(end = 8.dp, bottom = 2.dp), size = 13.sp, weight = FontWeight.Medium, color = Lw.MutedFg)
+        Txt(stringResource(R.string.send_preview_total), Modifier.padding(end = 8.dp, bottom = 2.dp), size = 13.sp, weight = FontWeight.Medium, color = Lw.Neutral400)
         if (hidden) Txt("•••••", size = CARD_FIGURE, weight = FontWeight.SemiBold)
-        else Odometer(figure, Modifier, CARD_FIGURE, 0.sp, Lw.Foreground, fromZero = false, lineHeight = 24.sp)
-        Txt(unit, Modifier.padding(start = 4.dp, bottom = 2.dp), size = 13.sp, color = Lw.MutedFg)
+        else Odometer(figure, Modifier, CARD_FIGURE, 0.sp, Lw.Text, fromZero = false, lineHeight = 24.sp)
+        Txt(unit, Modifier.padding(start = 4.dp, bottom = 2.dp), size = 13.sp, color = Lw.Neutral400)
     }
 }
 
 /**
- * The primary reads as selected (brand ring and wash, full colour). The rest sit back, desaturated and
- * dimmed; tapping one makes it primary, and the two cards cross-fade their states. Long press opens details.
+ * The primary reads as selected (the page tone's ring and wash, full colour). The rest sit back, their mark and
+ * figures greyed; tapping one makes it primary, and the two cards cross-fade their states. Long press opens details.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -593,7 +631,7 @@ private fun WalletRevealCard(
     w: RemoteWallet, balance: Long?, loading: Boolean, code: String, rates: Rates?, hidden: Boolean,
     reveal: HomeReveal, onOpen: () -> Unit, onSetPrimary: () -> Unit,
     sweepFrom: String?, onSweep: () -> Unit, onSweepTo: () -> Unit, onRename: (String) -> Unit, onTransfer: () -> Unit, onDelete: () -> Unit,
-    /** A transfer's change to this figure, shown beside it (red out, green in) while the figure rolls. */
+    /** A transfer's change to this figure, shown beside it (green in, white out) while the figure rolls. */
     delta: Long? = null,
     onWithdraw: (() -> Unit)? = null,
 ) {
@@ -604,18 +642,18 @@ private fun WalletRevealCard(
     LaunchedEffect(reveal.menuFor) { if (reveal.menuFor == w.id) { reveal.menuFor = null; menu = true } }
     val picking = sweepFrom != null
     val isSource = w.id == sweepFrom
-    val brand = LocalBrand.current
+    val tone = LocalTone.current
     val haptics = LocalHapticFeedback.current
     val lncurl = w.isLncurl
     val active = w.isActive
     // While picking a sweep destination, every eligible target lights up and the source steps back.
     val target = picking && !isSource && w.isActive
-    val sel by animateFloatAsState(if (if (picking) target else w.isDefault) 1f else 0f, spring(0.85f, Spring.StiffnessMediumLow), label = "selected")
-    val pulse = if (target) rememberInfiniteTransition(label = "pick").animateFloat(0.35f, 0.85f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "ring").value else 0.6f
-    val accent = lerp(Lw.MutedFg, walletAccent(w), sel)
-    val shape = RoundedCornerShape(24.dp)
+    // Read when drawing (the surface, the tile, the texts' layers): a card changing state never recomposes per frame.
+    val sel = animateFloatAsState(if (if (picking) target else w.isDefault) 1f else 0f, Motion.touch(), label = "selected")
+    val pulse = if (target) rememberInfiniteTransition(label = "pick").animateFloat(0.35f, 0.85f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "ring") else null
     val settingUp = w.status == PENDING
-    val rest by animateFloatAsState(if (isSource) 0.35f else if (active || settingUp) 0.7f else 0.35f, tween(400), label = "rest")
+    // A sweep's source and a wallet that isn't working fade a little; what they are is said in their second line.
+    val rest by animateFloatAsState(if (isSource) 0.8f else if (active || settingUp) 1f else 0.8f, tween(400), label = "rest")
     Box {
     // Where the mark and name sit inside the card (relative, so the card's own reveal motion doesn't skew them).
     val parts = remember { arrayOfNulls<LayoutCoordinates>(3) } // card, mark, name
@@ -629,9 +667,8 @@ private fun WalletRevealCard(
     Row(
         Modifier.fillMaxWidth()
             .onGloballyPositioned { parts[0] = it; measureParts() }
-            .graphicsLayer { alpha = rest + (1f - rest) * sel }
-            .glass(shape, if (sel > 0.5f) GlassLevel.Regular else GlassLevel.Thin, tint = brand.t400.copy(alpha = 0.10f * sel))
-            .border(1.dp, lerp(Color.White.copy(alpha = 0.05f), brand.t400.copy(alpha = if (target) pulse else 0.6f), sel), shape)
+            .graphicsLayer { alpha = (rest + (1f - rest) * sel.value).coerceAtMost(1f) }
+            .deckCard(tone, ring = { pulse?.value ?: 0.55f }) { sel.value }
             .combinedClickable(
                 enabled = !settingUp,
                 onClick = {
@@ -653,17 +690,17 @@ private fun WalletRevealCard(
         // picking a sweep destination: then the tap is the card's. Holding still opens the wallet's menu.
         val custodyLabel = stringResource(w.custody.title)
         WalletTile(
-            w, 44.dp, sel,
+            w, 44.dp,
             Modifier.onGloballyPositioned { parts[1] = it; measureParts() }
                 .combinedClickable(
                     enabled = !picking, onClickLabel = custodyLabel,
                     onLongClick = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); menu = true },
                 ) { custodySheet = true }
                 .testTag("home-wallet-mark-${w.name}"),
-        )
+        ) { sel.value }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
-            Crossfade(w.name, Modifier.onGloballyPositioned { parts[2] = it; measureParts() }, label = "name") { Txt(it, size = 16.sp, weight = FontWeight.SemiBold, maxLines = 1, color = lerp(Lw.MutedFg, Lw.Foreground, sel)) }
+            Crossfade(w.name, Modifier.onGloballyPositioned { parts[2] = it; measureParts() }, label = "name") { Txt(it, Modifier.deckText { sel.value }, size = 16.sp, weight = FontWeight.SemiBold, maxLines = 1) }
             Spacer(Modifier.height(4.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
             Crossfade(
@@ -676,13 +713,13 @@ private fun WalletRevealCard(
                     else -> if (lncurl) "LNCurl" else "NWC"
                 },
                 label = "kind",
-            ) { Txt(it, size = 12.sp, weight = FontWeight.Medium, color = if (w.status == "DEAD") Lw.Red.copy(alpha = 0.8f) else accent) }
+            ) { Txt(it, size = 12.sp, weight = FontWeight.Medium, color = if (w.status == "DEAD") Lw.Danger else Lw.Neutral400) }
             // Where its credentials are kept, right after its kind.
             Row(
                 // Just the icons are the target, so a tap beside them is still the card's.
                 Modifier.padding(start = 6.dp).clickable(enabled = !picking, onClickLabel = custodyLabel) { custodySheet = true },
                 horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically,
-            ) { CustodyIcons(w.custody, w.name, 12.dp, accent.copy(alpha = 0.85f)) }
+            ) { CustodyIcons(w.custody, w.name, 12.dp, Lw.Neutral400) }
             }
         }
         Spacer(Modifier.width(12.dp))
@@ -691,27 +728,26 @@ private fun WalletRevealCard(
         if (delta != null) lastDelta = delta
         AnimatedVisibility(
             delta != null && !hidden,
-            enter = fadeIn(tween(220)) + androidx.compose.animation.slideInHorizontally(spring(0.8f, Spring.StiffnessMediumLow)) { it / 2 },
+            enter = fadeIn(tween(Motion.Fast)) + androidx.compose.animation.slideInHorizontally(spring(0.8f, Spring.StiffnessMediumLow)) { it / 2 },
             exit = fadeOut(tween(400)) + slideOutVertically(tween(400)) { if (lastDelta < 0) it else -it },
         ) {
             Txt(
                 (if (lastDelta < 0) "−" else "+") + Currencies.formatBalance(kotlin.math.abs(lastDelta), code, rates),
                 Modifier.padding(end = 8.dp).testTag("home-wallet-delta-${w.name}"),
-                size = 13.sp, weight = FontWeight.SemiBold, maxLines = 1, color = if (lastDelta < 0) Lw.Red else Lw.Green,
+                size = 13.sp, weight = FontWeight.SemiBold, maxLines = 1, color = if (lastDelta < 0) Lw.Text else Lw.Success,
             )
         }
-        AnimatedContent(loading, contentAlignment = Alignment.CenterEnd, transitionSpec = { fadeIn(tween(300)).togetherWith(fadeOut(tween(200))) }, label = "figure") { loading ->
-            val figure = lerp(Lw.MutedFg, Lw.Foreground, sel)
+        AnimatedContent(loading, contentAlignment = Alignment.CenterEnd, transitionSpec = { fadeIn(tween(Motion.Base)).togetherWith(fadeOut(tween(Motion.Fast))) }, label = "figure") { loading ->
             when {
-                loading -> Spinner(16.dp, Lw.MutedFg)
+                loading -> Spinner(16.dp, Lw.Neutral400)
                 balance != null -> {
                     val m = Modifier
-                        .testTag("home-wallet-balance-${w.name}")
+                        .testTag("home-wallet-balance-${w.name}").deckText { sel.value }
                     // Live updates roll digit by digit, like the main balance.
-                    if (hidden) Txt("•••••", m, size = CARD_FIGURE, weight = FontWeight.SemiBold, color = figure)
-                    else Odometer(Currencies.formatBalance(balance, code, rates), m, CARD_FIGURE, 0.sp, figure, fromZero = false, lineHeight = 24.sp)
+                    if (hidden) Txt("•••••", m, size = CARD_FIGURE, weight = FontWeight.SemiBold)
+                    else Odometer(Currencies.formatBalance(balance, code, rates), m, CARD_FIGURE, 0.sp, Lw.Text, fromZero = false, lineHeight = 24.sp)
                 }
-                else -> Txt("—", size = CARD_FIGURE, color = Lw.MutedFg)
+                else -> Txt("—", size = CARD_FIGURE, color = Lw.Neutral400)
             }
         }
     }
@@ -745,7 +781,7 @@ private fun LockWalletButton(locked: Boolean, onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Crossfade(locked, label = "lock") { l ->
-            LwIcon(if (l) L.drawable.lucide_ic_lock_open else L.drawable.lucide_ic_lock, size = 14.dp, tint = Lw.Foreground.copy(alpha = 0.7f))
+            LwIcon(if (l) L.drawable.lucide_ic_lock_open else L.drawable.lucide_ic_lock, size = 14.dp, tint = Lw.Text.copy(alpha = 0.7f))
         }
         Spacer(Modifier.width(6.dp))
         Txt(stringResource(if (locked) R.string.rw_unlock else R.string.rw_lock), size = 13.sp, weight = FontWeight.SemiBold, maxLines = 1)
@@ -776,11 +812,11 @@ private fun CustodyIcons(custody: Custody, name: String, size: Dp, tint: Color) 
 internal fun CustodyBadges(custody: Custody, name: String, onClick: (() -> Unit)? = null) {
     val label = stringResource(custody.title)
     Row(
-        Modifier.height(32.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.06f)).border(1.dp, Color.White.copy(alpha = 0.12f), CircleShape)
+        Modifier.height(32.dp).glass(CircleShape)
             .then(if (onClick != null) Modifier.clickable(onClickLabel = label, onClick = onClick) else Modifier)
             .padding(horizontal = 10.dp).testTag("custody-badges-$name"),
         horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
-    ) { CustodyIcons(custody, name, 14.dp, Lw.Foreground.copy(alpha = 0.85f)) }
+    ) { CustodyIcons(custody, name, 14.dp, Lw.Text) }
 }
 
 /** What a wallet's custody means: where its credentials are kept (this phone, the LaWallet instance) and what follows. */
@@ -792,12 +828,12 @@ internal fun CustodySheet(w: RemoteWallet, onDismiss: () -> Unit) {
     LwBottomSheet(onDismiss, "home-wallet-custody-sheet") {
         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 8.dp, bottom = 16.dp).navigationBarsPadding(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(Lw.MutedFg.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(44.dp).glass(LwShape.Tile), contentAlignment = Alignment.Center) {
                     DeckMark(w, 20.dp)
                 }
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
-                    Txt(stringResource(R.string.custody_sheet_kicker, w.name), size = 13.sp, color = Lw.MutedFg, maxLines = 1)
+                    Txt(stringResource(R.string.custody_sheet_kicker, w.name), size = 13.sp, color = Lw.Text3, maxLines = 1)
                     Txt(stringResource(custody.title), size = 17.sp, weight = FontWeight.SemiBold)
                 }
                 Spacer(Modifier.width(12.dp))
@@ -805,7 +841,7 @@ internal fun CustodySheet(w: RemoteWallet, onDismiss: () -> Unit) {
             }
             MutedText(stringResource(custody.body))
             Spacer(Modifier.height(2.dp))
-            Txt(stringResource(R.string.custody_where), size = 13.sp, weight = FontWeight.Medium, color = Lw.MutedFg)
+            MonoLabel(stringResource(R.string.custody_where))
             CustodyPlace(L.drawable.lucide_ic_smartphone, stringResource(R.string.custody_place_phone), held = custody != Custody.BACKEND, "custody-phone")
             CustodyPlace(L.drawable.lucide_ic_cloud, stringResource(R.string.custody_place_instance, c.session.instanceHost), held = custody != Custody.LOCAL, "custody-instance")
         }
@@ -815,12 +851,12 @@ internal fun CustodySheet(w: RemoteWallet, onDismiss: () -> Unit) {
 @Composable
 private fun CustodyPlace(icon: Int, label: String, held: Boolean, tag: String) =
     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp).testTag(tag), verticalAlignment = Alignment.CenterVertically) {
-        LwIcon(icon, size = 18.dp, tint = Lw.MutedFg)
+        LwIcon(icon, size = 18.dp, tint = Lw.Text2)
         Spacer(Modifier.width(12.dp))
         Txt(label, Modifier.weight(1f), size = 15.sp, maxLines = 1)
-        LwIcon(if (held) L.drawable.lucide_ic_check else L.drawable.lucide_ic_x, size = 16.dp, tint = if (held) Lw.Green else Lw.MutedFg)
+        LwIcon(if (held) L.drawable.lucide_ic_check else L.drawable.lucide_ic_x, size = 16.dp, tint = if (held) Lw.Success else Lw.Text3)
         Spacer(Modifier.width(6.dp))
-        Txt(stringResource(if (held) R.string.custody_held else R.string.custody_not_held), size = 13.sp, color = if (held) Lw.Foreground else Lw.MutedFg)
+        Txt(stringResource(if (held) R.string.custody_held else R.string.custody_not_held), size = 13.sp, color = if (held) Lw.Text else Lw.Text3)
     }
 
 internal val CARD_FIGURE = 18.sp
@@ -896,28 +932,29 @@ private fun Modifier.pillGlass() = clip(PillShape).background(PillFill).border(1
 
 @Composable
 private fun PillMark(w: RemoteWallet, modifier: Modifier = Modifier) = Box(
-    modifier.size(24.dp).clip(CircleShape).background((if (w.isPlugin) Lw.Foreground else walletAccent(w)).copy(alpha = 0.12f)),
+    modifier.size(24.dp).clip(CircleShape).background((if (w.isPlugin) Lw.Text else walletAccent(w)).copy(alpha = 0.14f)),
     contentAlignment = Alignment.Center,
 ) { DeckMark(w, 13.dp, Modifier.alpha(0.8f)) }
 
 @Composable
 private fun PillName(name: String, modifier: Modifier = Modifier) =
-    Txt(name, modifier, size = PILL_TEXT, weight = FontWeight.Medium, color = Lw.Foreground.copy(alpha = 0.62f), maxLines = 1)
+    Txt(name, modifier, size = PILL_TEXT, weight = FontWeight.Medium, color = Lw.Text2, maxLines = 1)
 
 private val PILL_TEXT = 13.sp
 
 /**
  * The pill becoming the selected card as the list opens (a container transform, scrubbed by the swipe): one glass
- * shape grows from the pill to where the card lands, riding down with the list, while the pill's content fades and
- * the card fades in on arrival. Drawn, not laid out: no layout pass per frame.
+ * shape grows from the pill to where the card lands, taking the page tone on the way (the card it lands on is lit),
+ * riding down with the list, while the pill's content fades and the card fades in on arrival. Drawn, not laid out:
+ * no layout pass per frame.
  */
 @Composable
 internal fun WalletPillMorph(w: RemoteWallet, reveal: HomeReveal) {
     val from = reveal.pill
     val to = reveal.card
     if (from == Rect.Zero || to == Rect.Zero) return
-    val edge = Glass.edge(GlassLevel.Regular)
-    val fill = Glass.fill(GlassLevel.Regular)
+    val tone = LocalTone.current.base
+    val edge = Glass.edge(GlassLevel.Thin)
     val path = remember { Path() } // reused every frame
     // The shape: the pill growing into the card from the first pixel of the swipe, riding down with the list.
     Spacer(Modifier.fillMaxSize().drawBehind {
@@ -935,9 +972,12 @@ internal fun WalletPillMorph(w: RemoteWallet, reveal: HomeReveal) {
         val a = 1f - smooth(MORPH_LAND, MORPH_DONE, p)
         path.rewind()
         path.addRoundRect(RoundRect(l, t, r, b, corner, corner, corner, corner))
-        drawPath(path, lerp(PillFill, fill, e), alpha = a)
-        drawPath(path, Glass.Sheen, alpha = a * e)
-        drawPath(path, edge, alpha = a * (0.5f + 0.5f * e), style = Stroke(1.dp.toPx()))
+        val stroke = Stroke(1.dp.toPx())
+        // The pill's fill is the card's glass already; the tone comes up to the lit card's wash and ring.
+        drawPath(path, PillFill, alpha = a)
+        drawPath(path, tone, alpha = a * e * 0.12f)
+        drawPath(path, tone, alpha = a * e * 0.55f, style = stroke)
+        drawPath(path, edge, alpha = a * (0.8f + 0.2f * e), style = stroke) // the pill's hairline, up to the card's edge
     })
     // The pill's mark and name travel and grow into the card's, which takes over as they land.
     val lncurl = w.isLncurl
@@ -988,23 +1028,18 @@ internal fun Modifier.measureRoot(onRect: (Rect) -> Unit) = onGloballyPositioned
 /** Replaces the list title while picking a sweep destination: what to do, and a way out. */
 @Composable
 private fun SweepPickBanner(onCancel: () -> Unit) {
-    val brand = LocalBrand.current
+    val tone = LocalTone.current
     Row(
         Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 4.dp)
-            .glass(RoundedCornerShape(20.dp), GlassLevel.Thin, tint = brand.t400.copy(alpha = 0.10f))
+            .glass(LwShape.Control, GlassLevel.Thin, tint = tone.base.copy(alpha = 0.10f))
             .padding(start = 14.dp, end = 8.dp, top = 8.dp, bottom = 8.dp).testTag("sweep-pick"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        LwIcon(L.drawable.lucide_ic_arrow_right_left, size = 18.dp, tint = brand.t400)
+        LwIcon(L.drawable.lucide_ic_arrow_left_right, size = 18.dp, tint = tone.light)
         Spacer(Modifier.width(10.dp))
         Txt(stringResource(R.string.sweep_pick), Modifier.weight(1f), size = 14.sp, weight = FontWeight.Medium, lineHeight = 18.sp)
         Spacer(Modifier.width(8.dp))
-        Txt(
-            stringResource(R.string.common_cancel),
-            Modifier.height(36.dp).clip(CircleShape).border(1.dp, Lw.Foreground.copy(alpha = 0.18f), CircleShape).clickable(onClick = onCancel)
-                .padding(horizontal = 14.dp).wrapContentHeight().testTag("sweep-cancel"),
-            size = 14.sp, weight = FontWeight.SemiBold,
-        )
+        LwButton(stringResource(R.string.common_cancel), onCancel, Modifier.testTag("sweep-cancel"), BtnVariant.Glass, size = BtnSize.Sm)
     }
 }
 
@@ -1017,7 +1052,7 @@ private fun SweepPickBanner(onCancel: () -> Unit) {
 private fun WalletActionsSheet(w: RemoteWallet, balance: String?, canSweep: Boolean, onDismiss: () -> Unit, onDetails: () -> Unit, onSweep: () -> Unit, onCustody: () -> Unit, onRename: (() -> Unit)?, onTransfer: (() -> Unit)?, onWithdraw: (() -> Unit)?, onDelete: () -> Unit) {
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
-    val brand = LocalBrand.current
+    val tone = LocalTone.current
     val lncurl = w.isLncurl
     fun then(action: () -> Unit) { scope.launch { state.hide() }.invokeOnCompletion { onDismiss(); action() } }
     LwBottomSheet(onDismiss, "home-wallet-menu", state) {
@@ -1026,19 +1061,19 @@ private fun WalletActionsSheet(w: RemoteWallet, balance: String?, canSweep: Bool
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
                 Txt(w.name, size = 17.sp, weight = FontWeight.SemiBold, maxLines = 1)
-                Txt(listOfNotNull(if (w.isPlugin) stringResource(R.string.plugins_wallet_kind) else if (lncurl) "LNCurl" else "NWC", balance?.let { "$it sats" }).joinToString(" · "), size = 13.sp, color = Lw.MutedFg, maxLines = 1)
+                Txt(listOfNotNull(if (w.isPlugin) stringResource(R.string.plugins_wallet_kind) else if (lncurl) "LNCurl" else "NWC", balance?.let { "$it sats" }).joinToString(" · "), size = 13.sp, color = Lw.Text3, maxLines = 1)
             }
             Spacer(Modifier.width(12.dp))
             // Opens over the menu, so closing it comes back here.
             CustodyBadges(w.custody, w.name, onCustody)
         }
-        Box(Modifier.fillMaxWidth().padding(vertical = 8.dp).height(1.dp).background(Color.White.copy(alpha = 0.08f)))
-        SheetAction(L.drawable.lucide_ic_info, stringResource(R.string.sweep_menu_details), Lw.Foreground, "home-wallet-menu-details") { then(onDetails) }
-        if (onRename != null) SheetAction(L.drawable.lucide_ic_pencil, stringResource(R.string.rw_rename), Lw.Foreground, "home-wallet-menu-rename") { then(onRename) }
-        if (onTransfer != null) SheetAction(L.drawable.lucide_ic_arrow_down_left, stringResource(R.string.transfer_menu), brand.t400, "home-wallet-menu-transfer") { then(onTransfer) }
-        if (onWithdraw != null) SheetAction(L.drawable.lucide_ic_arrow_up_right, stringResource(R.string.withdraw_to_active_menu), brand.t400, "home-wallet-menu-withdraw") { then(onWithdraw) }
-        if (canSweep) SheetAction(L.drawable.lucide_ic_arrow_right_left, stringResource(R.string.sweep_menu), brand.t400, "home-wallet-menu-sweep") { then(onSweep) }
-        SheetAction(L.drawable.lucide_ic_trash_2, stringResource(R.string.rw_delete), Lw.Red, "home-wallet-menu-delete", Lw.Red) { then(onDelete) }
+        Box(Modifier.fillMaxWidth().padding(vertical = 8.dp).height(1.dp).background(Lw.RimSoft))
+        SheetAction(L.drawable.lucide_ic_info, stringResource(R.string.sweep_menu_details), Lw.Text, "home-wallet-menu-details") { then(onDetails) }
+        if (onRename != null) SheetAction(L.drawable.lucide_ic_pencil, stringResource(R.string.rw_rename), Lw.Text, "home-wallet-menu-rename") { then(onRename) }
+        if (onTransfer != null) SheetAction(L.drawable.lucide_ic_arrow_down_right, stringResource(R.string.transfer_menu), tone.light, "home-wallet-menu-transfer") { then(onTransfer) }
+        if (onWithdraw != null) SheetAction(L.drawable.lucide_ic_arrow_up_right, stringResource(R.string.withdraw_to_active_menu), tone.light, "home-wallet-menu-withdraw") { then(onWithdraw) }
+        if (canSweep) SheetAction(L.drawable.lucide_ic_arrow_left_right, stringResource(R.string.sweep_menu), tone.light, "home-wallet-menu-sweep") { then(onSweep) }
+        SheetAction(L.drawable.lucide_ic_trash_2, stringResource(R.string.rw_delete), Lw.Danger, "home-wallet-menu-delete", Lw.Danger) { then(onDelete) }
         Spacer(Modifier.height(16.dp).navigationBarsPadding())
     }
 }
@@ -1052,7 +1087,7 @@ private fun AddWalletSheet(onDismiss: () -> Unit, onPick: (String) -> Unit) {
     fun then(step: String) { scope.launch { state.hide() }.invokeOnCompletion { onDismiss(); onPick(step) } }
     LwBottomSheet(onDismiss, "home-wallets-add-sheet", state) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 8.dp, bottom = 16.dp).navigationBarsPadding(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Txt(stringResource(R.string.rw_add_title), size = 17.sp, weight = FontWeight.SemiBold)
+            Txt(stringResource(R.string.rw_add_title), style = LwType.Title)
             MutedText(stringResource(R.string.rw_add_subtitle))
             Spacer(Modifier.height(4.dp))
             AddWalletChoices(onNwc = { then("nwc") }, onLncurl = { then("lncurl") }, onPlugin = { then("plugin:${it.id}") })
@@ -1061,7 +1096,7 @@ private fun AddWalletSheet(onDismiss: () -> Unit, onPick: (String) -> Unit) {
 }
 
 @Composable
-internal fun SheetAction(icon: Int, label: String, tint: Color, tag: String, labelColor: Color = Lw.Foreground, onClick: () -> Unit) =
+internal fun SheetAction(icon: Int, label: String, tint: Color, tag: String, labelColor: Color = Lw.Text, onClick: () -> Unit) =
     Row(
         Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 24.dp, vertical = 16.dp).testTag(tag),
         verticalAlignment = Alignment.CenterVertically,

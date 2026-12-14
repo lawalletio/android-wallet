@@ -1,5 +1,9 @@
 package io.lawallet.wallet.ui.screens
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import io.lawallet.wallet.ui.theme.LwShape
+import io.lawallet.wallet.ui.theme.Motion
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animate
@@ -21,7 +25,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import io.lawallet.wallet.ui.components.providerName
@@ -33,7 +36,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Stable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -42,7 +44,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
@@ -228,7 +229,7 @@ internal fun SheetTitle(sheet: ActivitySheet, pin: Modifier) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Txt(
-            stringResource(R.string.home_activityTitle), size = 15.sp, weight = FontWeight.SemiBold,
+            stringResource(R.string.home_activityTitle), size = 15.sp, weight = FontWeight.Bold,
             modifier = Modifier.graphicsLayer { val s = 1f + 0.45f * sheet.progress; scaleX = s; scaleY = s; transformOrigin = TransformOrigin(0f, 0.5f) },
         )
     }
@@ -254,7 +255,8 @@ internal fun ActivitySheetContent(sheet: ActivitySheet, all: List<Tx>, hasNwc: B
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val paging = rememberActivityPaging(list, firstPage = false) { sheet.progress > 0.98f }
-    BackHandler(current && sheet.progress > 0f) { scope.launch { launch { list.animateScrollToItem(0) }; sheet.collapse() } }
+    val raised by remember(sheet) { derivedStateOf { sheet.progress > 0f } }
+    BackHandler(current && raised) { scope.launch { launch { list.animateScrollToItem(0) }; sheet.collapse() } }
     // Docked, the list always opens on the newest: keyed rows would keep the old top row in view when a payment
     // lands above it, and a returning app would keep wherever it was left.
     LaunchedEffect(recent.firstOrNull()) { if (sheet.progress == 0f) list.scrollToItem(0) }
@@ -285,7 +287,7 @@ internal fun ActivitySheetContent(sheet: ActivitySheet, all: List<Tx>, hasNwc: B
             recent.isEmpty() && !s.active -> stringResource(R.string.home_list_activity_empty)
             else -> null
         }
-        if (empty != null) Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth().glass(RoundedCornerShape(24.dp), GlassLevel.Thin).padding(vertical = 28.dp, horizontal = 16.dp), contentAlignment = Alignment.Center) {
+        if (empty != null) Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth().glass(LwShape.Panel, GlassLevel.Thin).padding(vertical = 28.dp, horizontal = 16.dp), contentAlignment = Alignment.Center) {
             MutedText(empty, align = TextAlign.Center)
         }
         else {
@@ -298,8 +300,8 @@ internal fun ActivitySheetContent(sheet: ActivitySheet, all: List<Tx>, hasNwc: B
                 LazyColumn(Modifier.fillMaxSize().testTag("home-activity"), state = list, contentPadding = PaddingValues(bottom = 260.dp)) {
                     activityList(rows, filtered, labels, paging, filtering = s.active, onOpen = onOpen)
                 }
-                androidx.compose.animation.AnimatedVisibility(filtered.isEmpty(), enter = fadeIn(tween(200)), exit = fadeOut(tween(120))) {
-                    Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth().glass(RoundedCornerShape(24.dp), GlassLevel.Thin).padding(vertical = 28.dp, horizontal = 16.dp), contentAlignment = Alignment.Center) {
+                androidx.compose.animation.AnimatedVisibility(filtered.isEmpty(), enter = fadeIn(tween(Motion.Fast)), exit = fadeOut(tween(Motion.Control))) {
+                    Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth().glass(LwShape.Panel, GlassLevel.Thin).padding(vertical = 28.dp, horizontal = 16.dp), contentAlignment = Alignment.Center) {
                         MutedText(stringResource(R.string.activity_search_noMatch), align = TextAlign.Center)
                     }
                 }

@@ -1,25 +1,28 @@
 package io.lawallet.wallet.ui.screens
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import io.lawallet.wallet.ui.components.BtnSize
+import io.lawallet.wallet.ui.theme.Geist
+import io.lawallet.wallet.ui.theme.LwShape
+import io.lawallet.wallet.ui.theme.LocalTone
 import io.lawallet.wallet.ui.components.LoadingBox
-import io.lawallet.wallet.ui.components.lwFieldColors
+import io.lawallet.wallet.ui.components.FieldCaption
+import io.lawallet.wallet.ui.components.LwField
+import io.lawallet.wallet.ui.theme.LwType
+import io.lawallet.wallet.ui.theme.Motion
 import android.provider.Settings
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
-import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Easing
-import androidx.compose.animation.core.FastOutLinearInEasing
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.border
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.draw.CacheDrawScope
 import androidx.compose.ui.draw.DrawResult
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -28,16 +31,13 @@ import androidx.compose.ui.graphics.PathMeasure
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.semantics
 import io.lawallet.wallet.ui.theme.GlassLevel
 import io.lawallet.wallet.ui.theme.Glass
-import io.lawallet.wallet.ui.theme.Inter
 import androidx.compose.foundation.Image
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
@@ -62,19 +62,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -102,7 +98,6 @@ import io.lawallet.wallet.ui.components.Spinner
 import io.lawallet.wallet.ui.components.Txt
 import io.lawallet.wallet.ui.goHome
 import io.lawallet.wallet.ui.R0
-import io.lawallet.wallet.ui.theme.LocalBrand
 import io.lawallet.wallet.ui.theme.Lw
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -187,21 +182,24 @@ fun ClaimUsernameScreen(from: String?, bonus: Boolean) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             when (step) {
                 "username" -> {
-                    Txt(stringResource(R.string.claim_heading), size = 24.sp, weight = FontWeight.SemiBold)
+                    Txt(stringResource(R.string.claim_heading), style = LwType.Headline)
                     MutedText(stringResource(when { fromActivate && bonus -> R.string.claim_introActivateFree; fromActivate -> R.string.claim_introActivate; else -> R.string.claim_intro }))
                     if (bonus && c.prefs.bonusSats > 0) MutedText(stringResource(R.string.claim_cardBonus, Currencies.formatSats(c.prefs.bonusSats)))
-                    Txt(stringResource(R.string.claim_username), size = 14.sp, weight = FontWeight.Medium)
-                    OutlinedTextField(
-                        username, { username = it.lowercase().trim(); error = null }, Modifier.fillMaxWidth().autoFocus().testTag("username-input"), enabled = !loading,
-                        singleLine = true, shape = RoundedCornerShape(12.dp), colors = lwFieldColors(),
-                        suffix = { Txt("@$domain", color = Lw.MutedFg) },
-                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, keyboardType = KeyboardType.Ascii, autoCorrectEnabled = false),
-                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FieldCaption(stringResource(R.string.claim_username))
+                        LwField(
+                            username, { username = it.lowercase().trim(); error = null }, Modifier.fillMaxWidth().autoFocus().testTag("username-input"), enabled = !loading,
+                            singleLine = true,
+                            suffix = { Txt("@$domain", size = 16.sp, color = Lw.Text2) },
+                            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, keyboardType = KeyboardType.Ascii, autoCorrectEnabled = false),
+                            label = stringResource(R.string.claim_username),
+                        )
+                    }
                     when {
                         validation != null -> ErrorText(validation)
                         checking -> MutedText(stringResource(R.string.claim_checkingAvailability), size = 12.sp)
                         available == false -> ErrorText(stringResource(R.string.claim_taken))
-                        available == true -> Txt(stringResource(R.string.claim_available), size = 12.sp, color = Lw.Green)
+                        available == true -> Txt(stringResource(R.string.claim_available), size = 12.sp, color = Lw.Success)
                         else -> MutedText(stringResource(R.string.claim_usernameHint), size = 12.sp)
                     }
                     ErrorText(error, Modifier.fillMaxWidth())
@@ -212,9 +210,9 @@ fun ClaimUsernameScreen(from: String?, bonus: Boolean) {
                     else {
                         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             MutedText(stringResource(R.string.claim_toClaim) + " $username@$domain")
-                            Txt(stringResource(R.string.claim_payAmount, Currencies.formatSats(inv.amountSats)), size = 24.sp, weight = FontWeight.SemiBold)
+                            Txt(stringResource(R.string.claim_payAmount, Currencies.formatSats(inv.amountSats)), style = LwType.Title)
                             QrDisplay("lightning:${inv.bolt11}".uppercase(), null, copyValue = inv.bolt11)
-                            Row(verticalAlignment = Alignment.CenterVertically) { Spinner(14.dp, Lw.MutedFg); Spacer(Modifier.width(8.dp)); MutedText(stringResource(R.string.claim_waitingPayment)) }
+                            Row(verticalAlignment = Alignment.CenterVertically) { Spinner(14.dp, Lw.Text2); Spacer(Modifier.width(8.dp)); MutedText(stringResource(R.string.claim_waitingPayment)) }
                             ErrorText(error, Modifier.fillMaxWidth())
                             LwButton(stringResource(R.string.claim_payWithWallet), {
                                 scope.launch {
@@ -225,13 +223,13 @@ fun ClaimUsernameScreen(from: String?, bonus: Boolean) {
                                         .onFailure { error = it.message }
                                     loading = false
                                 }
-                            }, Modifier.fillMaxWidth(), BtnVariant.Theme, loading = loading, enabled = c.wallet.hasWallet)
+                            }, Modifier.fillMaxWidth(), BtnVariant.Primary, loading = loading, enabled = c.wallet.hasWallet, size = BtnSize.Lg)
                             LwButton(stringResource(R.string.claim_checkNow), {
                                 scope.launch {
                                     val (settled, pre) = runCatching { c.lnurl.verifyOnce(inv.verify ?: "") }.getOrDefault(false to null)
                                     if (settled && pre != null) claimPaid(inv, pre) else error = noPayment
                                 }
-                            }, Modifier.fillMaxWidth(), BtnVariant.Secondary)
+                            }, Modifier.fillMaxWidth(), BtnVariant.Glass)
                         }
                     }
                 }
@@ -260,7 +258,7 @@ fun ClaimUsernameScreen(from: String?, bonus: Boolean) {
                         loading = false
                     }
                 },
-                Modifier.fillMaxWidth().padding(16.dp).testTag("claim-submit"), BtnVariant.Theme, enabled = username.isNotEmpty() && validation == null && available != false, loading = loading,
+                Modifier.fillMaxWidth().padding(16.dp).testTag("claim-submit"), BtnVariant.Primary, enabled = username.isNotEmpty() && validation == null && available != false, loading = loading, size = BtnSize.Lg,
             )
             "success" -> LwButton(
                 stringResource(if (fromAddresses) R.string.addresses_configure else R.string.claim_goToWallet),
@@ -275,7 +273,7 @@ fun ClaimUsernameScreen(from: String?, bonus: Boolean) {
                     val p = celebrate.phase(0.70f, 0.92f)
                     alpha = p; translationY = (1f - p) * 16.dp.toPx()
                 }.testTag("claim-done"),
-                BtnVariant.Theme, height = 58.dp, icon = L.drawable.lucide_ic_wallet,
+                BtnVariant.Primary, size = BtnSize.Lg, icon = L.drawable.lucide_ic_wallet,
             )
             else -> Spacer(Modifier.height(16.dp))
         }
@@ -292,9 +290,8 @@ fun ClaimUsernameScreen(from: String?, bonus: Boolean) {
 private const val CELEBRATION_MS = 1900
 private const val STRIKE = 0.46f // the moment the bolt hits the card
 private val BOLT_DROP = 116.dp
-private val Overshoot = CubicBezierEasing(0.34f, 1.56f, 0.64f, 1f)
 
-private fun Animatable<Float, *>.phase(from: Float, to: Float, easing: Easing = FastOutSlowInEasing) =
+private fun Animatable<Float, *>.phase(from: Float, to: Float, easing: Easing = Motion.Out) =
     easing.transform(((value - from) / (to - from)).coerceIn(0f, 1f))
 
 @Composable
@@ -314,17 +311,17 @@ private fun rememberCelebration(active: Boolean): Animatable<Float, AnimationVec
 
 @Composable
 private fun ClaimedHero(address: String, clock: Animatable<Float, AnimationVector1D>) {
-    val brand = LocalBrand.current
+    val tone = LocalTone.current
     val name = address.substringBefore('@')
     val host = address.substringAfter('@', "")
-    val cardShape = RoundedCornerShape(24.dp)
-    // Oversized "@" watermark behind the address, brand-tinted and fading out toward the bottom-left.
+    val cardShape = LwShape.Panel
+    // Oversized "@" watermark behind the address, in the page tone and fading out toward the bottom-left.
     val measurer = rememberTextMeasurer()
-    val at = remember(measurer) { measurer.measure("@", TextStyle(fontFamily = Inter, fontWeight = FontWeight.Bold, fontSize = 210.sp)) }
-    val atBrush = Brush.linearGradient(listOf(brand.t400.copy(alpha = 0.55f), brand.t400.copy(alpha = 0.12f), Color.Transparent))
+    val at = remember(measurer) { measurer.measure("@", TextStyle(fontFamily = Geist, fontWeight = FontWeight.Bold, fontSize = 210.sp)) }
+    val atBrush = Brush.linearGradient(listOf(tone.base.copy(alpha = 0.55f), tone.base.copy(alpha = 0.12f), Color.Transparent))
     Column(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Txt(
-            stringResource(R.string.claim_claimedTitle), size = 26.sp, weight = FontWeight.SemiBold, align = TextAlign.Center,
+            stringResource(R.string.claim_claimedTitle), style = LwType.Title, align = TextAlign.Center,
             modifier = Modifier.graphicsLayer { val p = clock.phase(0f, 0.18f); alpha = p; translationY = (1f - p) * 14.dp.toPx() },
         )
         Box(Modifier.fillMaxWidth()) {
@@ -333,14 +330,7 @@ private fun ClaimedHero(address: String, clock: Animatable<Float, AnimationVecto
                 Column(
                     Modifier.fillMaxWidth()
                         .graphicsLayer { val p = clock.phase(0.06f, 0.34f); alpha = p; scaleX = 0.92f + 0.08f * p; scaleY = scaleX; translationY = (1f - p) * 24.dp.toPx() }
-                        .drawBehind {
-                            // Brand glow under the glass: builds at the strike, flares with the flash, then holds.
-                            val glow = 0.55f * clock.phase(STRIKE, 0.8f) + 0.45f * impact(clock)
-                            if (glow > 0f) scale(1f, 0.6f) {
-                                drawCircle(Brush.radialGradient(listOf(brand.t400.copy(alpha = 0.6f * glow), Color.Transparent), center, size.width * 0.75f), size.width * 0.75f)
-                            }
-                        }
-                        .glass(cardShape, GlassLevel.Strong, tint = brand.t400.copy(alpha = 0.10f))
+                        .glass(cardShape, GlassLevel.Strong, tint = tone.base.copy(alpha = 0.10f))
                         .drawWithContent {
                             // Watermark drifts in and settles with the address reveal.
                             val w = clock.phase(STRIKE, 0.9f)
@@ -350,7 +340,7 @@ private fun ClaimedHero(address: String, clock: Animatable<Float, AnimationVecto
                             }
                             drawContent()
                             val flash = impact(clock)
-                            if (flash > 0f) drawRect(Brush.radialGradient(listOf(Color.White.copy(alpha = 0.35f * flash), brand.t400.copy(alpha = 0.25f * flash), Color.Transparent), Offset(size.width / 2, 0f), size.width * 0.8f))
+                            if (flash > 0f) drawRect(Brush.radialGradient(listOf(Color.White.copy(alpha = 0.35f * flash), Color.Transparent), Offset(size.width / 2, 0f), size.width * 0.8f))
                             val sweep = clock.phase(0.66f, 0.98f)
                             if (sweep > 0f && sweep < 1f) {
                                 val x = -0.5f * size.width + 2f * size.width * sweep
@@ -366,17 +356,16 @@ private fun ClaimedHero(address: String, clock: Animatable<Float, AnimationVecto
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         Txt(name, size = if (name.length <= 10) 42.sp else 34.sp, weight = FontWeight.SemiBold, maxLines = 1, letterSpacing = (-0.5).sp) // 16-char max still fits on one line
-                        if (host.isNotEmpty()) Txt("@$host", size = 22.sp, weight = FontWeight.Medium, color = lerp(brand.t400, Color.White, 0.35f), maxLines = 1)
+                        if (host.isNotEmpty()) Txt("@$host", size = 22.sp, weight = FontWeight.Medium, color = tone.light, maxLines = 1)
                     }
                 }
             }
-            Spacer(Modifier.matchParentSize().drawWithCache { lightning(clock, brand.t400, brand.t300) })
+            Spacer(Modifier.matchParentSize().drawWithCache { lightning(clock, tone.light) })
             Box(
                 Modifier.align(Alignment.TopCenter).padding(top = BOLT_DROP - 30.dp).size(60.dp)
-                    .graphicsLayer { val p = clock.phase(STRIKE - 0.02f, 0.64f, Overshoot); scaleX = p; scaleY = p; alpha = (p * 3f).coerceAtMost(1f) }
-                    .shadow(16.dp, CircleShape, ambientColor = brand.t400, spotColor = brand.t400)
+                    .graphicsLayer { val p = clock.phase(STRIKE - 0.02f, 0.64f, Motion.Pop); scaleX = p; scaleY = p; alpha = (p * 3f).coerceAtMost(1f) }
                     .background(Glass.Dialog, CircleShape)
-                    .border(1.5.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.45f), brand.t400.copy(alpha = 0.8f))), CircleShape),
+                    .border(1.5.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.45f), tone.base.copy(alpha = 0.8f))), CircleShape),
                 contentAlignment = Alignment.Center,
             ) { Image(painterResource(R.drawable.ic_isotype), stringResource(R.string.app_name), Modifier.height(32.dp)) }
         }
@@ -388,10 +377,10 @@ private fun ClaimedHero(address: String, clock: Animatable<Float, AnimationVecto
 }
 
 /** 1 at the strike, decaying to 0. */
-private fun impact(clock: Animatable<Float, *>) = if (clock.value < STRIKE) 0f else 1f - clock.phase(STRIKE, 0.66f, LinearOutSlowInEasing)
+private fun impact(clock: Animatable<Float, *>) = if (clock.value < STRIKE) 0f else 1f - clock.phase(STRIKE, 0.66f)
 
 /** The bolt: drawn progressively from above the card into the badge, then flickers out, plus the impact burst. */
-private fun CacheDrawScope.lightning(clock: Animatable<Float, *>, t400: Color, t300: Color): DrawResult {
+private fun CacheDrawScope.lightning(clock: Animatable<Float, *>, light: Color): DrawResult {
     val end = Offset(size.width / 2, BOLT_DROP.toPx())
     val top = 14.dp.toPx() // clear of the title above
     // Zigzag as (fraction of the drop, x offset in dp), ending dead centre on the badge.
@@ -403,25 +392,25 @@ private fun CacheDrawScope.lightning(clock: Animatable<Float, *>, t400: Color, t
     val forkM = PathMeasure().apply { setPath(fork, false) }
     val seg = Path()
     val forkSeg = Path()
-    val widths = listOf(16.dp.toPx(), 6.dp.toPx(), 2.2.dp.toPx())
+    val widths = listOf(6.dp.toPx(), 2.2.dp.toPx())
     return onDrawBehind {
-        val draw = clock.phase(0.26f, STRIKE, FastOutLinearInEasing)
+        val draw = clock.phase(0.26f, STRIKE, Motion.In)
         val fade = 1f - clock.phase(STRIKE + 0.04f, 0.72f, LinearEasing)
         if (draw > 0f && fade > 0f) {
             val a = fade * (if (fade < 1f) 0.8f + 0.2f * sin(clock.value * 260f) else 1f) // flicker on the way out
             seg.reset(); mainM.getSegment(0f, mainM.length * draw, seg, true)
             forkSeg.reset(); val fp = ((draw - 0.45f) / 0.55f).coerceIn(0f, 1f); if (fp > 0f) forkM.getSegment(0f, forkM.length * fp, forkSeg, true)
-            listOf(t400.copy(alpha = 0.28f * a), t300.copy(alpha = 0.7f * a), Color.White.copy(alpha = a)).forEachIndexed { i, c ->
+            listOf(light.copy(alpha = 0.7f * a), Color.White.copy(alpha = a)).forEachIndexed { i, c ->
                 drawPath(seg, c, style = Stroke(widths[i], cap = StrokeCap.Round, join = StrokeJoin.Round))
                 drawPath(forkSeg, c, style = Stroke(widths[i] * 0.6f, cap = StrokeCap.Round, join = StrokeJoin.Round))
             }
         }
-        val burst = clock.phase(STRIKE, 0.70f, LinearOutSlowInEasing)
+        val burst = clock.phase(STRIKE, 0.70f)
         if (clock.value >= STRIKE && burst < 1f) {
             val a = 1f - burst
             val r = 28.dp.toPx() + 70.dp.toPx() * burst
-            drawCircle(Brush.radialGradient(listOf(Color.White.copy(alpha = 0.8f * a), t400.copy(alpha = 0.35f * a), Color.Transparent), end, r), r, end)
-            drawCircle(t300.copy(alpha = 0.8f * a), 30.dp.toPx() + 90.dp.toPx() * burst, end, style = Stroke(2.5.dp.toPx() * a + 0.5.dp.toPx()))
+            drawCircle(Brush.radialGradient(listOf(Color.White.copy(alpha = 0.8f * a), Color.Transparent), end, r), r, end)
+            drawCircle(Color.White.copy(alpha = 0.5f * a), 30.dp.toPx() + 90.dp.toPx() * burst, end, style = Stroke(2.5.dp.toPx() * a + 0.5.dp.toPx()))
         }
     }
 }

@@ -2,17 +2,21 @@
 
 package io.lawallet.wallet.ui.screens
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import io.lawallet.wallet.ui.components.BtnSize
+import io.lawallet.wallet.ui.theme.LwShape
+import io.lawallet.wallet.ui.theme.Tone
+import io.lawallet.wallet.ui.theme.LocalTone
+import io.lawallet.wallet.ui.theme.LwType
+import io.lawallet.wallet.ui.theme.card
 import io.lawallet.wallet.ui.LeaveWhenGone
 import android.content.ClipboardManager
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -36,17 +40,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -106,7 +107,6 @@ import io.lawallet.wallet.ui.components.ModalAction
 import io.lawallet.wallet.ui.components.MutedText
 import io.lawallet.wallet.ui.components.PaymentReceipt
 import io.lawallet.wallet.ui.components.Pill
-import io.lawallet.wallet.ui.components.QrDisplay
 import io.lawallet.wallet.ui.components.ScreenHeader
 import io.lawallet.wallet.ui.components.SettingsGroup
 import io.lawallet.wallet.ui.components.SettingsRow
@@ -117,7 +117,9 @@ import io.lawallet.wallet.ui.components.Txt
 import io.lawallet.wallet.ui.components.CopyValue
 import io.lawallet.wallet.ui.components.copyToClipboard
 import io.lawallet.wallet.ui.components.keypadDisplay
-import io.lawallet.wallet.ui.components.lwFieldColors
+import io.lawallet.wallet.ui.components.LwField
+import io.lawallet.wallet.ui.components.IconDisc
+import io.lawallet.wallet.ui.components.FieldCaption
 import io.lawallet.wallet.ui.components.qrBitmap
 import io.lawallet.wallet.ui.components.shareText
 import io.lawallet.wallet.ui.components.toast
@@ -211,11 +213,11 @@ internal fun ColumnScope.OnchainReceivePage() {
     val w = wallets.firstOrNull { it.id == picked } ?: wallets.firstOrNull { it.isPrimary }
     if (w != null) { OnchainReceiveBody(w.id) { picked = it }; return }
     Column(Modifier.weight(1f).fillMaxWidth().padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.size(72.dp).glass(CircleShape, GlassLevel.Regular, tint = Lw.Bitcoin.copy(alpha = 0.18f)), contentAlignment = Alignment.Center) { LwIcon(L.drawable.lucide_ic_bitcoin, size = 34.dp, tint = Lw.Bitcoin) }
-        Txt(stringResource(R.string.onchain_cta_title), size = 18.sp, weight = FontWeight.SemiBold, align = TextAlign.Center)
+        IconDisc(L.drawable.lucide_ic_bitcoin, size = 72.dp, tint = Tone.Bitcoin.base)
+        Txt(stringResource(R.string.onchain_cta_title), align = TextAlign.Center, style = LwType.Title)
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            LwButton(stringResource(R.string.onchain_create), { nav.navigate(R0.ONCHAIN_CREATE) }, Modifier.weight(1f), BtnVariant.Secondary, icon = L.drawable.lucide_ic_plus)
-            LwButton(stringResource(R.string.onchain_import), { nav.navigate(R0.ONCHAIN_IMPORT) }, Modifier.weight(1f), BtnVariant.Secondary, icon = L.drawable.lucide_ic_import)
+            LwButton(stringResource(R.string.onchain_create), { nav.navigate(R0.ONCHAIN_CREATE) }, Modifier.weight(1f), BtnVariant.Glass, icon = L.drawable.lucide_ic_plus)
+            LwButton(stringResource(R.string.onchain_import), { nav.navigate(R0.ONCHAIN_IMPORT) }, Modifier.weight(1f), BtnVariant.Glass, icon = L.drawable.lucide_ic_import)
         }
     }
 }
@@ -255,23 +257,23 @@ private fun ColumnScope.OnchainReceiveBody(id: String, onPick: ((String) -> Unit
         ) {
             OnchainMark(w, 28)
             Txt(w.name, size = 15.sp, weight = FontWeight.SemiBold, maxLines = 1)
-            if (w.chain.test) Pill(chainName(w.chain), chainTone(w.chain))
-            if (choosable) LwIcon(L.drawable.lucide_ic_chevrons_up_down, size = 16.dp, tint = Lw.MutedFg)
+            if (w.chain.test) Pill(chainName(w.chain), chainTone(w.chain).light)
+            if (choosable) LwIcon(L.drawable.lucide_ic_chevrons_up_down, size = 16.dp, tint = Lw.Text2)
         }
         // Upper-cased in the QR (alphanumeric mode, a smaller code); copied and shared as typed.
-        BigQr(request?.uri(qr = true), chainTone(w.chain), L.drawable.lucide_ic_bitcoin, credit?.let { "+" + Currencies.formatSats(it) + " sats" }) { copyValue?.let { context.copyToClipboard(it, copied) } }
+        BigQr(request?.uri(qr = true), chainTone(w.chain).base, L.drawable.lucide_ic_bitcoin, credit?.let { "+" + Currencies.formatSats(it) + " sats" }) { copyValue?.let { context.copyToClipboard(it, copied) } }
         if (address != null) Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Txt(
-                grouped(address), Modifier.clip(RoundedCornerShape(16.dp)).clickable { context.copyToClipboard(address, copied) }.padding(horizontal = 12.dp, vertical = 4.dp).testTag("onchain-address"),
+                grouped(address), Modifier.clip(LwShape.Control).clickable { context.copyToClipboard(address, copied) }.padding(horizontal = 12.dp, vertical = 4.dp).testTag("onchain-address"),
                 size = 16.sp, mono = true, align = TextAlign.Center, lineHeight = 24.sp,
             )
             if (sats != null) Row(
-                Modifier.clip(CircleShape).background(Lw.Bitcoin.copy(alpha = 0.16f)).clickable { sats = null }.padding(start = 14.dp, end = 10.dp, top = 6.dp, bottom = 6.dp),
+                Modifier.clip(CircleShape).background(LocalTone.current.base.copy(alpha = 0.16f)).clickable { sats = null }.padding(start = 14.dp, end = 10.dp, top = 6.dp, bottom = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Txt(stringResource(R.string.common_sats, Currencies.formatSats(sats!!)), size = 15.sp, weight = FontWeight.SemiBold)
                 Spacer(Modifier.width(6.dp))
-                LwIcon(L.drawable.lucide_ic_x, size = 14.dp, tint = Lw.MutedFg)
+                LwIcon(L.drawable.lucide_ic_x, size = 14.dp, tint = Lw.Text2)
             }
         }
         ReceiveActions(buildList {
@@ -293,7 +295,7 @@ private fun ColumnScope.OnchainReceiveBody(id: String, onPick: ((String) -> Unit
     if (picking) LwBottomSheet({ picking = false }, "receive-wallet-sheet") {
         wallets.forEach { o ->
             SettingsRow(o.name, { picking = false; onPick?.invoke(o.id) }, leading = { OnchainMark(o, 36) }, subtitle = onchainSubtitle(o),
-                trailing = { if (o.id == id) LwIcon(L.drawable.lucide_ic_check, size = 18.dp, tint = Lw.Bitcoin) })
+                trailing = { if (o.id == id) LwIcon(L.drawable.lucide_ic_check, size = 18.dp, tint = LocalTone.current.light) })
         }
         Spacer(Modifier.height(16.dp).navigationBarsPadding())
     }
@@ -314,7 +316,7 @@ private fun AmountSheet(initial: Long?, onDismiss: () -> Unit, onDone: (Long?) -
             if (code != "SAT") MutedText(stringResource(R.string.common_sats, Currencies.formatSats(sats ?: 0)))
             CurrencyToggle(currencies.active, code, { next -> raw = Currencies.inputFromSats(sats, next, rates); code = next })
             AmountKeypad(raw, { raw = it }, Currencies.keypadMode(code), Modifier.fillMaxWidth().height(300.dp))
-            LwButton(stringResource(R.string.common_done), { onDone(sats?.takeIf { it > 0 }) }, Modifier.fillMaxWidth().padding(bottom = 16.dp), BtnVariant.Theme)
+            LwButton(stringResource(R.string.common_done), { onDone(sats?.takeIf { it > 0 }) }, Modifier.fillMaxWidth().padding(bottom = 16.dp), BtnVariant.Primary, size = BtnSize.Lg)
         }
     }
 }
@@ -403,7 +405,7 @@ fun OnchainSendScreen(from: String? = null) {
     }
     Column(Modifier.fillMaxSize().imePadding()) {
         ScreenHeader(stringResource(R.string.onchain_send_title), { nav.popBackStack() }, close = true)
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp).animateContentSize(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).animateContentSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             if (scanning) QrCamera({ error = it; scanning = false }) { raw ->
                 if (!scanning) return@QrCamera
                 scanning = false
@@ -411,19 +413,19 @@ fun OnchainSendScreen(from: String? = null) {
                 Bip21.parse(text)?.takeIf { Descriptors.chainOf(it.address) != null }?.let { b -> if (current == null || Descriptors.chainOf(b.address, current.chain) == current.chain) go(b) }
                     ?: Bip353.parse(text)?.let(::lookUp)
             }
-            OutlinedTextField(
+            LwField(
                 text, { text = it.trim(); error = null }, Modifier.fillMaxWidth().testTag("onchain-send-field"), enabled = !resolving,
-                placeholder = { Txt(stringResource(R.string.onchain_send_field), color = Lw.MutedFg) },
-                minLines = 2, maxLines = 4, colors = lwFieldColors(), shape = RoundedCornerShape(20.dp),
+                placeholder = { Txt(stringResource(R.string.onchain_send_field), size = 15.sp, color = Lw.Text3) },
+                minLines = 2, maxLines = 4,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
-                textStyle = androidx.compose.material3.LocalTextStyle.current.copy(fontSize = 15.sp, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace),
+                textStyle = LwType.Mono.copy(fontSize = 15.sp),
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 LwButton(stringResource(R.string.onchain_import_paste), {
                     context.getSystemService(ClipboardManager::class.java).primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()?.trim()?.let { text = it }
-                }, Modifier.weight(1f).testTag("onchain-send-paste"), BtnVariant.Secondary, height = 42.dp, icon = L.drawable.lucide_ic_clipboard_paste)
+                }, Modifier.weight(1f).testTag("onchain-send-paste"), BtnVariant.Glass, size = BtnSize.Md, icon = L.drawable.lucide_ic_clipboard_paste)
                 LwButton(stringResource(if (scanning) R.string.common_cancel else R.string.shared_nav_scan), { scanning = !scanning }, Modifier.weight(1f),
-                    BtnVariant.Secondary, height = 42.dp, icon = if (scanning) L.drawable.lucide_ic_x else L.drawable.lucide_ic_scan_qr_code)
+                    BtnVariant.Glass, size = BtnSize.Md, icon = if (scanning) L.drawable.lucide_ic_x else L.drawable.lucide_ic_scan_qr_code)
             }
             when {
                 lightning != null -> NetworkSwitchCard(PayNetwork.LIGHTNING, {
@@ -447,18 +449,18 @@ fun OnchainSendScreen(from: String? = null) {
                     )
                 }
                 target != null -> {
-                    Row(Modifier.fillMaxWidth().glass(RoundedCornerShape(16.dp), GlassLevel.Thin, tint = Lw.Green.copy(alpha = 0.10f)).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                        LwIcon(L.drawable.lucide_ic_circle_check, size = 18.dp, tint = Lw.Green)
+                    Row(Modifier.fillMaxWidth().glass(LwShape.Control, GlassLevel.Thin, tint = Lw.Success.copy(alpha = 0.10f)).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                        LwIcon(L.drawable.lucide_ic_circle_check, size = 18.dp, tint = Lw.Success)
                         Spacer(Modifier.width(10.dp))
                         Column(Modifier.weight(1f)) {
                             if (resolved != null) Txt(resolved!!.label.orEmpty(), size = 14.sp, weight = FontWeight.Medium, maxLines = 1)
                             Txt(short(target.address), size = 14.sp, mono = true, maxLines = 1)
                         }
-                        if (chain?.test == true) Pill(chainName(chain), chainTone(chain))
+                        if (chain?.test == true) Pill(chainName(chain), chainTone(chain).light)
                     }
                 }
-                name != null -> Row(Modifier.fillMaxWidth().glass(RoundedCornerShape(16.dp), GlassLevel.Thin, tint = Lw.Bitcoin.copy(alpha = 0.08f)).padding(14.dp).testTag("onchain-send-name"), verticalAlignment = Alignment.CenterVertically) {
-                    LwIcon(L.drawable.lucide_ic_shield_check, size = 18.dp, tint = Lw.Bitcoin)
+                name != null -> Row(Modifier.fillMaxWidth().glass(LwShape.Control, GlassLevel.Thin, tint = LocalTone.current.base.copy(alpha = 0.08f)).padding(14.dp).testTag("onchain-send-name"), verticalAlignment = Alignment.CenterVertically) {
+                    LwIcon(L.drawable.lucide_ic_shield_check, size = 18.dp, tint = LocalTone.current.light)
                     Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f)) {
                         Txt(name.display, size = 14.sp, weight = FontWeight.Medium, maxLines = 1)
@@ -470,8 +472,8 @@ fun OnchainSendScreen(from: String? = null) {
             ErrorText(error)
             if (payer != null && !addressish && !scanning) BankSuggestions(text, enabled = !resolving, ::cashOut)
         }
-        LwButton(stringResource(R.string.common_continue), ::next, Modifier.fillMaxWidth().padding(16.dp).testTag("onchain-send-continue"), BtnVariant.Theme,
-            enabled = ((target != null || name != null) && !otherChain && lightning == null) || bankKind == BankDestination.Kind.Cbu, loading = resolving)
+        LwButton(stringResource(R.string.common_continue), ::next, Modifier.fillMaxWidth().padding(16.dp).testTag("onchain-send-continue"), BtnVariant.Primary,
+            enabled = ((target != null || name != null) && !otherChain && lightning == null) || bankKind == BankDestination.Kind.Cbu, loading = resolving, size = BtnSize.Lg)
     }
     unsigned?.let { b ->
         ConfirmDialog(
@@ -489,21 +491,21 @@ internal fun lightningOnly(text: String): Destination? =
 /** Who's paid; [payjoin]: the request offers one, badged so it's noticed from the first screen. */
 @Composable
 private fun RecipientRow(address: String, label: String?, payjoin: Boolean = false) =
-    Row(Modifier.fillMaxWidth().glass(RoundedCornerShape(20.dp), GlassLevel.Thin).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(40.dp).glass(CircleShape, GlassLevel.Thin, tint = Lw.Bitcoin.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) { LwIcon(L.drawable.lucide_ic_bitcoin, size = 20.dp, tint = Lw.Bitcoin) }
+    Row(Modifier.fillMaxWidth().glass(LwShape.Control, GlassLevel.Thin).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+        IconDisc(L.drawable.lucide_ic_bitcoin, tint = LocalTone.current.light)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Txt(label ?: stringResource(R.string.send_to), size = 13.sp, color = Lw.MutedFg, maxLines = 1)
+            Txt(label ?: stringResource(R.string.send_to), size = 13.sp, color = Lw.Text2, maxLines = 1)
             Txt(short(address), size = 15.sp, mono = true, maxLines = 1)
         }
-        if (payjoin) Box(Modifier.testTag("onchain-payjoin-badge")) { Pill(stringResource(R.string.onchain_payjoin), Lw.Green) }
+        if (payjoin) Box(Modifier.testTag("onchain-payjoin-badge")) { Pill(stringResource(R.string.onchain_payjoin), Lw.Success) }
     }
 
 /** What a payjoin is, on a payment to a `pj=` request; [joins]: this wallet can make one, else it says why not. */
 @Composable
 internal fun PayjoinNote(joins: Boolean, body: String = stringResource(R.string.onchain_payjoin_body)) =
-    Row(Modifier.fillMaxWidth().glass(RoundedCornerShape(20.dp), GlassLevel.Thin, tint = Lw.Green.copy(alpha = if (joins) 0.10f else 0.04f)).padding(14.dp).testTag("onchain-payjoin")) {
-        Box(Modifier.size(40.dp).glass(CircleShape, GlassLevel.Thin, tint = Lw.Green.copy(alpha = 0.18f)), contentAlignment = Alignment.Center) { LwIcon(L.drawable.lucide_ic_users, size = 20.dp, tint = Lw.Green) }
+    Row(Modifier.fillMaxWidth().glass(LwShape.Control, GlassLevel.Thin, tint = Lw.Success.copy(alpha = if (joins) 0.10f else 0.04f)).padding(14.dp).testTag("onchain-payjoin")) {
+        IconDisc(L.drawable.lucide_ic_users, tint = Lw.Success)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Txt(stringResource(R.string.onchain_payjoin_title), size = 15.sp, weight = FontWeight.SemiBold)
@@ -535,12 +537,11 @@ fun OnchainSendAmountScreen() {
                 CurrencyToggle(currencies.active, code, { next -> raw = Currencies.inputFromSats(sats, next, rates); code = next })
                 if (balance != null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     MutedText("${stringResource(R.string.claim_available)}: ${stringResource(R.string.common_sats, Currencies.formatSats(balance))}", size = 13.sp)
-                    if (balance > 0) Txt(
+                    if (balance > 0) LwButton(
                         stringResource(R.string.send_amount_max),
                         // Max is "everything, minus whatever the fee turns out to be": decided on the next screen.
-                        Modifier.clip(CircleShape).background(Lw.Green.copy(alpha = 0.15f)).clickable { c.flow.onchainSend = s.copy(sats = null, max = true); nav.navigate(R0.ONCHAIN_SEND_REVIEW) }
-                            .padding(horizontal = 12.dp, vertical = 4.dp).testTag("amount-max"),
-                        size = 13.sp, weight = FontWeight.SemiBold, color = Lw.Green,
+                        { c.flow.onchainSend = s.copy(sats = null, max = true); nav.navigate(R0.ONCHAIN_SEND_REVIEW) },
+                        Modifier.testTag("amount-max"), BtnVariant.Outline, size = BtnSize.Sm,
                     )
                 }
                 if (over) ErrorText(stringResource(R.string.send_preview_notEnoughBalance))
@@ -550,7 +551,7 @@ fun OnchainSendAmountScreen() {
         LwButton(stringResource(R.string.common_continue), {
             c.flow.onchainSend = s.copy(sats = sats, max = false)
             nav.navigate(R0.ONCHAIN_SEND_REVIEW)
-        }, Modifier.fillMaxWidth().padding(16.dp).testTag("amount-continue"), BtnVariant.Theme, enabled = (sats ?: 0) > 0 && !over)
+        }, Modifier.fillMaxWidth().padding(16.dp).testTag("amount-continue"), BtnVariant.Primary, enabled = (sats ?: 0) > 0 && !over, size = BtnSize.Lg)
     }
 }
 
@@ -576,15 +577,16 @@ internal fun rateText(r: Double) = if (r >= 10) "%.0f".format(r) else "%.1f".for
 
 @Composable
 private fun FeeChip(name: String, eta: String?, rate: Double?, on: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(18.dp)
+    val shape = LwShape.Control
+    val tone = LocalTone.current
     Column(
-        modifier.glass(shape, if (on) GlassLevel.Strong else GlassLevel.Thin, tint = if (on) Lw.Bitcoin.copy(alpha = 0.16f) else null)
-            .border(1.dp, if (on) Lw.Bitcoin.copy(alpha = 0.6f) else Color.Transparent, shape).clickable(onClick = onClick).padding(vertical = 10.dp, horizontal = 6.dp),
+        modifier.glass(shape, if (on) GlassLevel.Strong else GlassLevel.Thin, tint = if (on) tone.base.copy(alpha = 0.16f) else null)
+            .border(1.dp, if (on) tone.base.copy(alpha = 0.6f) else Color.Transparent, shape).clickable(onClick = onClick).padding(vertical = 10.dp, horizontal = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         Txt(name, size = 13.sp, weight = FontWeight.SemiBold, maxLines = 1)
-        Txt(rate?.let { stringResource(R.string.onchain_fee_rate, rateText(it)) } ?: "—", size = 12.sp, color = if (on) Lw.Bitcoin else Lw.MutedFg, maxLines = 1)
-        Txt(eta ?: " ", size = 11.sp, color = Lw.MutedFg, maxLines = 1)
+        Txt(rate?.let { stringResource(R.string.onchain_fee_rate, rateText(it)) } ?: "—", size = 12.sp, color = if (on) tone.light else Lw.Text2, maxLines = 1)
+        Txt(eta ?: " ", size = 11.sp, color = Lw.Text3, maxLines = 1)
     }
 }
 
@@ -651,17 +653,17 @@ fun OnchainSendReviewScreen() {
                 )
             }
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Txt(stringResource(R.string.send_networkFee), Modifier.padding(start = 4.dp), size = 13.sp, weight = FontWeight.Medium, color = Lw.MutedFg)
+                FieldCaption(stringResource(R.string.send_networkFee))
                 FeeTiers(fees, tier, { tier = it }, custom, { custom = it })
             }
-            Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(20.dp), GlassLevel.Thin).padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.fillMaxWidth().card().padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 KeyValueRow(stringResource(R.string.send_networkFee), d?.let { stringResource(R.string.common_sats, Currencies.formatSats(it.fee)) } ?: "…")
                 if (joinFee != null && joinFee > 0) KeyValueRow(stringResource(R.string.onchain_payjoin_fee), stringResource(R.string.onchain_payjoin_feeUpTo, Currencies.formatSats(joinFee)))
                 KeyValueRow(stringResource(R.string.onchain_send_total), d?.let { stringResource(R.string.common_sats, Currencies.formatSats(it.amount + it.fee)) } ?: "…")
             }
             // A P2MR send isn't replaceable (a replacement needs fresh SHRINCS counters): no speed-up to promise.
             if (!w.p2mr) Row(Modifier.padding(horizontal = 6.dp)) {
-                LwIcon(L.drawable.lucide_ic_rocket, Modifier.padding(top = 2.dp), size = 15.dp, tint = Lw.MutedFg)
+                LwIcon(L.drawable.lucide_ic_rocket, Modifier.padding(top = 2.dp), size = 15.dp, tint = Lw.Text2)
                 Spacer(Modifier.width(8.dp))
                 MutedText(stringResource(if (canSign && !w.multisig) R.string.onchain_send_rbf else R.string.onchain_send_psbtNote), size = 12.sp)
             }
@@ -688,14 +690,14 @@ fun OnchainSendReviewScreen() {
                 val dr = d ?: return@LwButton
                 c.flow.psbt = dr.psbt
                 nav.navigate(R0.onchainPsbt(walletId))
-            }, Modifier.fillMaxWidth().testTag("onchain-create-psbt"), BtnVariant.Theme, enabled = d != null, icon = L.drawable.lucide_ic_file_pen_line)
+            }, Modifier.fillMaxWidth().testTag("onchain-create-psbt"), BtnVariant.Primary, enabled = d != null, icon = L.drawable.lucide_ic_file_pen_line, size = BtnSize.Lg)
         }
     }
     if (picking) LwBottomSheet({ picking = false }, "onchain-from-sheet") {
         val states by c.onchainWallets.states.collectAsState()
         payingWallets(c, chain).forEach { o ->
             SettingsRow(o.name, { walletId = o.id; picking = false }, leading = { OnchainMark(o, 36) }, subtitle = onchainSubtitle(o),
-                value = states[o.id]?.balance?.let { Currencies.formatSats(it.total) }, trailing = { if (o.id == walletId) LwIcon(L.drawable.lucide_ic_check, size = 18.dp, tint = Lw.Bitcoin) })
+                value = states[o.id]?.balance?.let { Currencies.formatSats(it.total) }, trailing = { if (o.id == walletId) LwIcon(L.drawable.lucide_ic_check, size = 18.dp, tint = LocalTone.current.light) })
         }
         Spacer(Modifier.height(16.dp).navigationBarsPadding())
     }
@@ -752,11 +754,11 @@ fun OnchainTxScreen(walletId: String, txid: String) {
         }
         // A cash-out's payin: its order says where the pesos are.
         if (!tx.incoming) c.swaps.byHash(txid)?.let { sw ->
-            Callout(L.drawable.lucide_ic_landmark, stringResource(R.string.swap_txOrder, sw.holderName ?: stringResource(R.string.swap_bankAccount)), Lw.Bitcoin,
+            Callout(L.drawable.lucide_ic_landmark, stringResource(R.string.swap_txOrder, sw.holderName ?: stringResource(R.string.swap_bankAccount)), LocalTone.current.light,
                 { nav.navigate(R0.cashOutOrder(sw.id)) }, Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("onchain-tx-swap"))
         }
         if (tx.pending && !tx.incoming && tx.rbf && w.canSend) Callout(
-            L.drawable.lucide_ic_rocket, stringResource(R.string.onchain_speedup_body), Lw.Bitcoin, { speeding = true },
+            L.drawable.lucide_ic_rocket, stringResource(R.string.onchain_speedup_body), LocalTone.current.light, { speeding = true },
             Modifier.padding(horizontal = 16.dp).testTag("onchain-speedup"),
         )
         val confirmations = tx.confirmations(tip)
@@ -776,18 +778,18 @@ fun OnchainTxScreen(walletId: String, txid: String) {
             listOf(stringResource(R.string.onchain_tx_id) to tx.txid), PaddingValues(horizontal = 16.dp, vertical = 16.dp), onDone = { nav.popBackStack() },
             valueNodes = (if (confirmations >= SAFE_CONFIRMATIONS) emptyMap() else mapOf<String, @Composable () -> Unit>(statusKey to {
                 Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    BlockStrip(confirmations, if (tx.incoming) Lw.Green else Lw.Bitcoin, block = 14.dp)
+                    BlockStrip(confirmations, if (tx.incoming) Lw.Success else LocalTone.current.base, block = 14.dp)
                     Txt(statusText, size = 14.sp, align = TextAlign.End)
                 }
             })) + listOfNotNull(tx.counterpart?.let { a -> addressKey to @Composable {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (sp != null) Box(Modifier.clip(CircleShape).clickable { explaining = true }.testTag("onchain-tx-sp")) { Pill(stringResource(R.string.onchain_sp_badge), Lw.Bitcoin) }
+                    if (sp != null) Box(Modifier.clip(CircleShape).clickable { explaining = true }.testTag("onchain-tx-sp")) { Pill(stringResource(R.string.onchain_sp_badge), LocalTone.current.light) }
                     CopyValue(short(a), a, Modifier.testTag("onchain-tx-address"))
                 }
             } }) + mapOf(explorer to {
                 Txt(
                     "mempool.space ↗", Modifier.clickable { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(w.chain.txUrl(tx.txid)))) } }.testTag("onchain-explorer"),
-                    size = 14.sp, weight = FontWeight.Medium, color = Lw.Bitcoin,
+                    size = 14.sp, weight = FontWeight.Medium, color = LocalTone.current.light,
                 )
             }),
         )
@@ -807,7 +809,7 @@ private fun SilentPaymentSheet(sp: String, onDismiss: () -> Unit) = LwBottomShee
         DialogTitle(stringResource(R.string.onchain_sp_title))
         @Composable fun Point(icon: Int, tone: androidx.compose.ui.graphics.Color, title: String, body: String, extra: (@Composable () -> Unit)? = null) =
             Row(verticalAlignment = Alignment.Top) {
-                Box(Modifier.size(36.dp).glass(CircleShape, GlassLevel.Thin, tint = tone.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) { LwIcon(icon, size = 18.dp, tint = tone) }
+                IconDisc(icon, size = 36.dp, tint = tone)
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Txt(title, size = 15.sp, weight = FontWeight.SemiBold)
@@ -815,9 +817,9 @@ private fun SilentPaymentSheet(sp: String, onDismiss: () -> Unit) = LwBottomShee
                     extra?.invoke()
                 }
             }
-        Point(L.drawable.lucide_ic_eye_off, Lw.Bitcoin, stringResource(R.string.onchain_sp_private_title), stringResource(R.string.onchain_sp_private))
-        Point(L.drawable.lucide_ic_ban, Lw.Red, stringResource(R.string.onchain_sp_once_title), stringResource(R.string.onchain_sp_once))
-        Point(L.drawable.lucide_ic_repeat, Lw.Green, stringResource(R.string.onchain_sp_again_title), stringResource(R.string.onchain_sp_again)) {
+        Point(L.drawable.lucide_ic_eye_off, LocalTone.current.light, stringResource(R.string.onchain_sp_private_title), stringResource(R.string.onchain_sp_private))
+        Point(L.drawable.lucide_ic_ban, Lw.Danger, stringResource(R.string.onchain_sp_once_title), stringResource(R.string.onchain_sp_once))
+        Point(L.drawable.lucide_ic_repeat, Lw.Success, stringResource(R.string.onchain_sp_again_title), stringResource(R.string.onchain_sp_again)) {
             CopyValue(short(sp), sp, Modifier.padding(top = 4.dp).testTag("onchain-sp-address"))
         }
         ModalAction(stringResource(R.string.onchain_sp_ok), onDismiss, Modifier.testTag("onchain-sp-ok"))
@@ -880,7 +882,7 @@ private fun PsbtQr(psbt: String) {
             delay(250)
         }
     }
-    Box(Modifier.glass(RoundedCornerShape(32.dp), GlassLevel.Regular).padding(12.dp)) {
+    Box(Modifier.glass(LwShape.Card, GlassLevel.Regular).padding(12.dp)) {
         Box(Modifier.clip(RoundedCornerShape(22.dp)).background(Color.White).padding(16.dp)) {
             frame?.let { Image(it, null, Modifier.size(232.dp).testTag("psbt-qr"), filterQuality = FilterQuality.None) } ?: Spacer(Modifier.size(232.dp))
         }
@@ -936,9 +938,9 @@ fun OnchainPsbtScreen(id: String) {
                 SignatureDots(status.signed.coerceAtMost(status.required), status.required)
                 Txt(
                     if (status.complete) stringResource(R.string.onchain_psbt_ready) else stringResource(R.string.onchain_psbt_signatures, status.signed, status.required),
-                    size = 15.sp, weight = FontWeight.SemiBold, color = if (status.complete) Lw.Green else Lw.Foreground,
+                    size = 15.sp, weight = FontWeight.SemiBold, color = if (status.complete) Lw.Success else Lw.Text,
                 )
-                Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(20.dp), GlassLevel.Thin).padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(Modifier.fillMaxWidth().card().padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     status.sends.forEach { (to, sats) -> KeyValueRow(short(to), stringResource(R.string.common_sats, Currencies.formatSats(sats))) }
                     KeyValueRow(stringResource(R.string.send_networkFee), stringResource(R.string.common_sats, Currencies.formatSats(status.fee)))
                 }
@@ -946,9 +948,9 @@ fun OnchainPsbtScreen(id: String) {
                     MutedText(stringResource(R.string.onchain_psbt_body), align = TextAlign.Center, size = 13.sp)
                     PsbtQr(psbt!!)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        LwButton(stringResource(R.string.common_copy), { context.copyToClipboard(psbt!!, copied) }, Modifier.weight(1f), BtnVariant.Secondary, icon = R.drawable.ic_copy)
-                        LwButton(stringResource(R.string.common_share), { context.shareText(psbt!!) }, Modifier.weight(1f), BtnVariant.Secondary, icon = L.drawable.lucide_ic_share_2)
-                        LwButton(stringResource(R.string.onchain_psbt_save), { save.launch("lawallet-${System.currentTimeMillis() / 1000}.psbt") }, Modifier.weight(1f), BtnVariant.Secondary, icon = L.drawable.lucide_ic_download)
+                        LwButton(stringResource(R.string.common_copy), { context.copyToClipboard(psbt!!, copied) }, Modifier.weight(1f), BtnVariant.Glass, icon = R.drawable.ic_copy)
+                        LwButton(stringResource(R.string.common_share), { context.shareText(psbt!!) }, Modifier.weight(1f), BtnVariant.Glass, icon = L.drawable.lucide_ic_share_2)
+                        LwButton(stringResource(R.string.onchain_psbt_save), { save.launch("lawallet-${System.currentTimeMillis() / 1000}.psbt") }, Modifier.weight(1f), BtnVariant.Glass, icon = L.drawable.lucide_ic_download)
                     }
                 }
             } else if (psbt == null) MutedText(stringResource(R.string.onchain_psbt_load), Modifier.padding(top = 8.dp), align = TextAlign.Center)
@@ -967,7 +969,7 @@ fun OnchainPsbtScreen(id: String) {
                     busy = false
                 }
             }, loading = busy, done = done)
-            else if (psbt != null && !adding) LwButton(stringResource(R.string.onchain_psbt_add), { adding = true }, Modifier.fillMaxWidth().testTag("psbt-add"), BtnVariant.Theme, icon = L.drawable.lucide_ic_scan_qr_code)
+            else if (psbt != null && !adding) LwButton(stringResource(R.string.onchain_psbt_add), { adding = true }, Modifier.fillMaxWidth().testTag("psbt-add"), BtnVariant.Primary, icon = L.drawable.lucide_ic_scan_qr_code, size = BtnSize.Lg)
         }
     }
 }
@@ -976,9 +978,7 @@ fun OnchainPsbtScreen(id: String) {
 private fun SignatureDots(signed: Int, required: Int) = Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
     repeat(required) { i ->
         val on = i < signed
-        Box(Modifier.size(36.dp).glass(CircleShape, GlassLevel.Thin, tint = if (on) Lw.Green.copy(alpha = 0.25f) else null), contentAlignment = Alignment.Center) {
-            LwIcon(if (on) L.drawable.lucide_ic_check else L.drawable.lucide_ic_key_round, size = 16.dp, tint = if (on) Lw.Green else Lw.MutedFg)
-        }
+        IconDisc(if (on) L.drawable.lucide_ic_check else L.drawable.lucide_ic_key_round, size = 36.dp, tint = if (on) Lw.Success else Lw.Text2)
     }
 }
 
@@ -1001,12 +1001,12 @@ private fun PsbtInput(busy: Boolean, onPsbt: (String) -> Unit, onError: (String)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             LwButton(stringResource(if (scanning) R.string.common_cancel else R.string.scan_short), { scanning = !scanning }, Modifier.weight(1f).testTag("psbt-scan"),
-                BtnVariant.Secondary, height = 42.dp, icon = if (scanning) L.drawable.lucide_ic_x else L.drawable.lucide_ic_scan_qr_code, enabled = !busy)
+                BtnVariant.Glass, size = BtnSize.Md, icon = if (scanning) L.drawable.lucide_ic_x else L.drawable.lucide_ic_scan_qr_code, enabled = !busy)
             LwButton(stringResource(R.string.onchain_import_paste), {
                 val t = context.getSystemService(ClipboardManager::class.java).primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
                 PsbtCodec.parse(t)?.let(onPsbt) ?: onError(invalid)
-            }, Modifier.weight(1f).testTag("psbt-paste"), BtnVariant.Secondary, height = 42.dp, icon = L.drawable.lucide_ic_clipboard_paste, enabled = !busy)
-            LwButton(stringResource(R.string.onchain_psbt_file), { open.launch(arrayOf("*/*")) }, Modifier.weight(1f), BtnVariant.Secondary, height = 42.dp, icon = L.drawable.lucide_ic_folder_open, enabled = !busy)
+            }, Modifier.weight(1f).testTag("psbt-paste"), BtnVariant.Glass, size = BtnSize.Md, icon = L.drawable.lucide_ic_clipboard_paste, enabled = !busy)
+            LwButton(stringResource(R.string.onchain_psbt_file), { open.launch(arrayOf("*/*")) }, Modifier.weight(1f), BtnVariant.Glass, size = BtnSize.Md, icon = L.drawable.lucide_ic_folder_open, enabled = !busy)
         }
     }
 }
@@ -1017,27 +1017,28 @@ internal const val SAFE_CONFIRMATIONS = 6
 /**
  * Six blocks in a row, one per confirmation: the confirmed ones solid, the rest at half strength, and the one being mined
  * breathing in and out. When a block lands it springs in (a small pop as it fills). Animated values are read in the
- * draw/layer phase only.
+ * draw/layer phase only. [active] is false while the strip sits on a page that is not in front.
  */
 @Composable
-internal fun BlockStrip(confirmed: Int, tone: Color, modifier: Modifier = Modifier, block: androidx.compose.ui.unit.Dp = 12.dp) {
-    val mining = androidx.compose.animation.core.rememberInfiniteTransition(label = "mining")
-    val pulse = mining.animateFloat(0f, 1f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(950, easing = androidx.compose.animation.core.FastOutSlowInEasing), androidx.compose.animation.core.RepeatMode.Reverse), label = "pulse")
+internal fun BlockStrip(confirmed: Int, tone: Color, modifier: Modifier = Modifier, block: androidx.compose.ui.unit.Dp = 12.dp, active: Boolean = true) {
+    // Mining breathes only while the strip is in front ([active]) and a block is still due.
+    val pulse = if (active && confirmed < SAFE_CONFIRMATIONS) androidx.compose.animation.core.rememberInfiniteTransition(label = "mining")
+        .animateFloat(0f, 1f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(950, easing = androidx.compose.animation.core.FastOutSlowInEasing), androidx.compose.animation.core.RepeatMode.Reverse), label = "pulse") else null
     Row(modifier.testTag("block-strip"), horizontalArrangement = Arrangement.spacedBy(block / 3), verticalAlignment = Alignment.CenterVertically) {
         repeat(SAFE_CONFIRMATIONS) { i ->
             val fill = androidx.compose.animation.core.animateFloatAsState(
                 if (i < confirmed) 1f else 0f,
                 androidx.compose.animation.core.spring(dampingRatio = 0.5f, stiffness = androidx.compose.animation.core.Spring.StiffnessLow), label = "block$i",
             )
-            val active = i == confirmed
+            val mined = i == confirmed
             Box(
                 Modifier.size(block).graphicsLayer {
                     val f = fill.value.coerceIn(0f, 1.2f)
-                    val p = if (active) pulse.value else 0f
+                    val p = if (mined) pulse?.value ?: 0f else 0f
                     alpha = (0.5f + 0.5f * f.coerceAtMost(1f)).coerceAtLeast(0.5f + 0.42f * p)
                     // Landing: overshoots a little past full size; mining: breathes slightly.
                     val pop = if (f > 0f && f < 1.2f) 1f + 0.22f * kotlin.math.sin(Math.PI * f.coerceAtMost(1f)).toFloat() else 1f
-                    scaleX = pop * (1f - 0.08f * (1f - p) * (if (active) 1f else 0f)); scaleY = scaleX
+                    scaleX = pop * (1f - 0.08f * (1f - p) * (if (mined) 1f else 0f)); scaleY = scaleX
                 }.drawBehind {
                     val r = androidx.compose.ui.geometry.CornerRadius(size.minDimension * 0.28f)
                     drawRoundRect(tone, cornerRadius = r)

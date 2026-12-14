@@ -1,12 +1,9 @@
 package io.lawallet.wallet.ui.components
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.spring
-import androidx.compose.foundation.border
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.background
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -32,7 +29,6 @@ import com.composables.icons.lucide.R as L
 import androidx.compose.ui.focus.FocusRequester
 import io.lawallet.wallet.ui.awaitSettled
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -42,10 +38,13 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import io.lawallet.wallet.R
 import io.lawallet.wallet.ui.theme.Glass
+import io.lawallet.wallet.ui.theme.LwShape
+import io.lawallet.wallet.ui.theme.Motion
+import io.lawallet.wallet.ui.theme.dialogSurface
 
 /**
- * The app's modal: [AlertDialog]'s slots in LaWallet's look and motion. Near full width, a rounded glass
- * card with a lit top edge, a close (X) button at top left (dismissible modals only, it replaces Cancel),
+ * The app's modal: [AlertDialog]'s slots in LaWallet's look and motion. Near full width, the dialog surface
+ * (a card, a step lighter) with a lit top edge, a close (X) button at top left (dismissible modals only, it replaces Cancel),
  * and one prominent action ([ModalAction]). It springs in from a slight zoom, and the window zooms out
  * as it goes, including when the caller simply stops composing it after a button tap (a window exit
  * animation outlives the composable).
@@ -58,12 +57,11 @@ fun LwAlertDialog(
     icon: (@Composable () -> Unit)? = null,
     title: (@Composable () -> Unit)? = null,
     text: (@Composable () -> Unit)? = null,
-    containerColor: Color = Glass.Dialog,
     properties: DialogProperties = DialogProperties(),
 ) {
     val zoom = remember { Animatable(0f) }
-    LaunchedEffect(Unit) { zoom.animateTo(1f, spring(dampingRatio = 0.72f, stiffness = 520f)) }
-    val shape = RoundedCornerShape(28.dp)
+    LaunchedEffect(Unit) { zoom.animateTo(1f, Motion.pop()) }
+    val shape = LwShape.Card
     val closable = properties.dismissOnBackPress || properties.dismissOnClickOutside
     AlertDialog(
         onDismissRequest = onDismissRequest,
@@ -78,7 +76,7 @@ fun LwAlertDialog(
                 scaleX = s; scaleY = s
                 alpha = zoom.value.coerceIn(0f, 1f)
             }
-            .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.16f), Color.White.copy(alpha = 0.03f))), shape),
+            .dialogSurface(shape),
         icon = icon,
         title = if (!closable) title else ({
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -91,7 +89,7 @@ fun LwAlertDialog(
         }),
         text = text,
         shape = shape,
-        containerColor = containerColor,
+        containerColor = Color.Transparent,
         tonalElevation = 0.dp,
         properties = properties.let {
             DialogProperties(it.dismissOnBackPress, it.dismissOnClickOutside, it.securePolicy, usePlatformDefaultWidth = false, decorFitsSystemWindows = it.decorFitsSystemWindows)
@@ -125,10 +123,10 @@ fun ConfirmDialog(
 @Composable
 fun DialogTitle(text: String) = Txt(text, size = 19.sp, weight = FontWeight.SemiBold)
 
-/** A modal's main action: full width, brand colour (red glass when [destructive]). */
+/** A modal's main action: full width, in the page tone (red when [destructive]). */
 @Composable
 fun ModalAction(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, destructive: Boolean = false, loading: Boolean = false) =
-    LwButton(text, onClick, modifier.fillMaxWidth().testTag("modal-action"), if (destructive) BtnVariant.Destructive else BtnVariant.Theme, enabled = enabled, loading = loading, height = 52.dp)
+    LwButton(text, onClick, modifier.fillMaxWidth().testTag("modal-action"), if (destructive) BtnVariant.Danger else BtnVariant.Primary, enabled = enabled, loading = loading, size = BtnSize.Lg)
 
 /** Gives the hosting dialog window the zoom-out exit; composed inside the dialog so it finds its window. */
 @Composable
@@ -151,7 +149,7 @@ fun Modifier.autoFocus(): Modifier {
 }
 
 /**
- * The app's bottom sheet: glass, rounded top, a slim handle, fully expanded. [tag] is the sheet's test tag. Hide it
+ * The app's bottom sheet: an opaque surface, rounded top, a slim handle, fully expanded. [tag] is the sheet's test tag. Hide it
  * with [state] before running a picked action, so the action starts once the sheet is off screen.
  */
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
@@ -163,9 +161,9 @@ fun LwBottomSheet(
     content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
 ) = androidx.compose.material3.ModalBottomSheet(
     onDismissRequest = onDismiss, sheetState = state, containerColor = Glass.Dialog,
-    shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+    shape = LwShape.Sheet,
     dragHandle = {
-        Box(Modifier.padding(top = 10.dp, bottom = 6.dp).size(36.dp, 4.dp).clip(androidx.compose.foundation.shape.CircleShape).background(Color.White.copy(alpha = 0.25f)))
+        Box(Modifier.padding(top = 10.dp, bottom = 8.dp).size(40.dp, 5.dp).clip(LwShape.Pill).background(Color.White.copy(alpha = 0.22f)))
     },
     modifier = Modifier.testTag(tag),
     content = content,

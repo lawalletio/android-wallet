@@ -1,7 +1,11 @@
 package io.lawallet.wallet.ui.screens
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import io.lawallet.wallet.ui.components.SettingsPage
-import io.lawallet.wallet.ui.components.lwFieldColors
+import io.lawallet.wallet.ui.components.BtnSize
+import io.lawallet.wallet.ui.components.FieldCaption
+import io.lawallet.wallet.ui.components.LwField
 import io.lawallet.wallet.ui.components.toastError
 import io.lawallet.wallet.ui.components.ConfirmDialog
 import io.lawallet.wallet.ui.components.DialogTitle
@@ -17,16 +21,12 @@ import androidx.compose.foundation.layout.size
 import io.lawallet.wallet.ui.components.LwAlertDialog
 import io.lawallet.wallet.ui.components.ModalAction
 import io.lawallet.wallet.ui.components.autoFocus
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -99,7 +99,7 @@ fun SecurityScreen() {
         val npub = signer?.pubkey?.let { Nip19.npub(it) }
         SettingsGroup {
             Column(Modifier.fillMaxWidth().clickable(enabled = npub != null) { context.copyToClipboard(npub!!, npubCopied) }.padding(16.dp)) {
-                Txt(stringResource(R.string.settings_securityScreen_publicKey), size = 12.sp, color = Lw.MutedFg)
+                Txt(stringResource(R.string.settings_securityScreen_publicKey), size = 12.sp, color = Lw.Text3)
                 Txt(npub ?: stringResource(R.string.settings_securityScreen_notSignedIn), size = 13.sp, mono = true, modifier = Modifier.testTag("npub"))
             }
             GroupDivider()
@@ -119,7 +119,7 @@ fun SecurityScreen() {
                 val secret = revealed
                 if (secret == null) LwButton(stringResource(R.string.settings_securityScreen_revealSecret), {
                     scope.launch { if (AppLock.authenticate(activity, unlockTitle)) revealed = c.session.secretHex()?.let { Nip19.nsec(it) } }
-                }, Modifier.fillMaxWidth().testTag("reveal-secret"), BtnVariant.Secondary, icon = L.drawable.lucide_ic_key_round)
+                }, Modifier.fillMaxWidth().testTag("reveal-secret"), BtnVariant.Glass, icon = L.drawable.lucide_ic_key_round)
                 else SecretKeyReveal(secret, null, null)
             }
         }
@@ -149,12 +149,12 @@ fun SecurityScreen() {
             list?.forEachIndexed { i, g ->
                 if (i > 0) GroupDivider()
                 SettingsRow(g.clientName, null, value = g.spendLimitSats?.let { stringResource(R.string.common_sats, Currencies.formatSats(it)) }) {
-                    TextButton({ scope.launch { runCatching { c.session.api.value.revokeGrant(g.id) }.onSuccess { grants = grants?.filter { it.id != g.id } } } }) { Txt("Revoke", size = 13.sp, color = Lw.Red) }
+                    LwButton(stringResource(R.string.security_revoke), { scope.launch { runCatching { c.session.api.value.revokeGrant(g.id) }.onSuccess { grants = grants?.filter { it.id != g.id } } } }, variant = BtnVariant.Danger, size = BtnSize.Sm)
                 }
             }
         }
         SettingsGroup(stringResource(R.string.settings_securityScreen_device)) {
-            SettingsRow(stringResource(R.string.settings_securityScreen_removeDevice), { confirmRemove = true }, labelColor = Lw.Red, icon = L.drawable.lucide_ic_log_out)
+            SettingsRow(stringResource(R.string.settings_securityScreen_removeDevice), { confirmRemove = true }, labelColor = Lw.Danger, icon = L.drawable.lucide_ic_log_out)
         }
         // Absent on servers without card recovery.
         me?.cardRecoveryEnabled?.let { stored ->
@@ -173,7 +173,7 @@ fun SecurityScreen() {
             }
         }
         SettingsGroup(stringResource(R.string.settings_dangerZone)) {
-            SettingsRow(stringResource(R.string.security_delete_account), { confirmDelete = true }, Modifier.testTag("delete-account"), labelColor = Lw.Red, icon = L.drawable.lucide_ic_trash_2)
+            SettingsRow(stringResource(R.string.security_delete_account), { confirmDelete = true }, Modifier.testTag("delete-account"), labelColor = Lw.Danger, icon = L.drawable.lucide_ic_trash_2)
         }
     }
     // Modal while the request runs (back is ignored), so the screen can't be left with the account gone but the session kept.
@@ -236,15 +236,18 @@ private fun PasskeyDialog(pk: PasskeyCredential, total: Int, onDone: (Boolean) -
         onDismissRequest = { if (!saving) onDone(false) },
         title = { DialogTitle(stringResource(if (deleting) (if (total <= 1) R.string.settings_passkeysScreen_deleteOnlyTitle else R.string.settings_passkeysScreen_deleteTitle) else R.string.settings_passkeysScreen_manage)) },
         text = {
-            if (deleting) Txt(stringResource(if (total <= 1) R.string.settings_passkeysScreen_deleteOnlyBody else R.string.settings_passkeysScreen_deleteBody), color = Lw.MutedFg)
-            else OutlinedTextField(label, { label = it.take(64) }, Modifier.autoFocus(), enabled = !saving, label = { Txt(stringResource(R.string.settings_passkeysScreen_name)) }, singleLine = true, colors = lwFieldColors())
+            if (deleting) Txt(stringResource(if (total <= 1) R.string.settings_passkeysScreen_deleteOnlyBody else R.string.settings_passkeysScreen_deleteBody), color = Lw.Text2)
+            else Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                FieldCaption(stringResource(R.string.settings_passkeysScreen_name))
+                LwField(label, { label = it.take(64) }, Modifier.fillMaxWidth().autoFocus(), enabled = !saving, singleLine = true, label = stringResource(R.string.settings_passkeysScreen_name))
+            }
         },
         confirmButton = {
             if (deleting) ModalAction(stringResource(R.string.settings_passkeysScreen_deleteConfirm), { submit { c.session.api.value.deletePasskey(pk.id) } }, loading = saving, destructive = true)
             else Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 ModalAction(stringResource(R.string.settings_passkeysScreen_saveName), { submit { c.session.api.value.renamePasskey(pk.id, label) } }, enabled = label.isNotBlank(), loading = saving)
                 // Deleting is a second step (confirmed above), so it stays a quiet link under the main action.
-                TextButton({ deleting = true }, Modifier.padding(top = 4.dp), enabled = !saving) { Txt(stringResource(R.string.settings_passkeysScreen_delete), color = Lw.Red) }
+                LwButton(stringResource(R.string.settings_passkeysScreen_delete), { deleting = true }, Modifier.padding(top = 4.dp), BtnVariant.Text, enabled = !saving, tint = Lw.Danger)
             }
         },
     )

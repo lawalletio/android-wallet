@@ -1,13 +1,13 @@
 package io.lawallet.wallet.ui.components
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import android.net.Uri
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.Spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -23,12 +23,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -53,6 +51,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import io.lawallet.wallet.ui.theme.Lw
+import io.lawallet.wallet.ui.theme.Motion
 import kotlinx.coroutines.launch
 import java.io.ByteArrayOutputStream
 import kotlin.math.max
@@ -108,7 +108,7 @@ fun CropDialog(bitmap: Bitmap, shape: CropShape, title: String, confirm: String,
         var pan by remember { mutableStateOf(Offset.Zero) }
         // Entrance: the photo settles in from slightly zoomed out.
         val intro = remember { Animatable(0f) }
-        LaunchedEffect(Unit) { intro.animateTo(1f, spring(Spring.DampingRatioLowBouncy, Spring.StiffnessLow)) }
+        LaunchedEffect(Unit) { intro.animateTo(1f, Motion.pop()) }
         var frame by remember { mutableStateOf(Rect.Zero) }
         var base by remember { mutableFloatStateOf(1f) } // scale at which the photo just covers the frame
         val pad = with(LocalDensity.current) { 20.dp.toPx() }
@@ -119,7 +119,7 @@ fun CropDialog(bitmap: Bitmap, shape: CropShape, title: String, confirm: String,
             return Offset(p.x.coerceIn(-mx, mx), p.y.coerceIn(-my, my))
         }
 
-        Box(Modifier.fillMaxSize().background(Color.Black).graphicsLayer { alpha = intro.value.coerceIn(0f, 1f) }) {
+        Box(Modifier.fillMaxSize().background(Lw.Night).graphicsLayer { alpha = intro.value.coerceIn(0f, 1f) }) {
             BoxWithConstraints(Modifier.fillMaxSize()) {
                 val cw = constraints.maxWidth.toFloat(); val ch = constraints.maxHeight.toFloat()
                 val fw = cw - pad * 2; val fh = fw / shape.aspect
@@ -139,7 +139,7 @@ fun CropDialog(bitmap: Bitmap, shape: CropShape, title: String, confirm: String,
                                 scope.launch {
                                     val target = if (zoom.value > 1.4f) 1f else 2.5f
                                     val from = pan
-                                    zoom.animateTo(target, tween(260)) { pan = clamp(from * (value / zoom.targetValue), value) }
+                                    zoom.animateTo(target, tween(Motion.Base, easing = Motion.Out)) { pan = clamp(from * (value / zoom.targetValue), value) }
                                     pan = clamp(pan, target)
                                 }
                             })
@@ -170,13 +170,13 @@ fun CropDialog(bitmap: Bitmap, shape: CropShape, title: String, confirm: String,
                 Txt(title, Modifier.fillMaxWidth().padding(top = 8.dp), size = 17.sp, weight = FontWeight.SemiBold, align = androidx.compose.ui.text.style.TextAlign.Center)
                 Box(Modifier.weight(1f))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    LwButton(cancel, onCancel, Modifier.weight(1f).testTag("crop-cancel"), BtnVariant.Secondary)
+                    LwButton(cancel, onCancel, Modifier.weight(1f).testTag("crop-cancel"), BtnVariant.Glass, size = BtnSize.Lg)
                     LwButton(confirm, {
                         val b = cropBounds(bitmap.width, bitmap.height, frame.size, base * zoom.value, pan)
                         val r = android.graphics.Rect(b.left, b.top, b.right, b.bottom)
                         val (out, bytes) = cropToJpeg(bitmap, r, shape)
                         onCrop(out, bytes)
-                    }, Modifier.weight(1f).testTag("crop-confirm"), BtnVariant.Theme)
+                    }, Modifier.weight(1f).testTag("crop-confirm"), BtnVariant.Primary, size = BtnSize.Lg)
                 }
             }
         }

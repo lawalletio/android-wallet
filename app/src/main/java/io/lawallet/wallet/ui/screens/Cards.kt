@@ -1,8 +1,11 @@
 package io.lawallet.wallet.ui.screens
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import io.lawallet.wallet.ui.theme.LwShape
+import io.lawallet.wallet.ui.theme.LocalTone
 import android.text.format.DateUtils
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -14,7 +17,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -36,16 +38,13 @@ import androidx.compose.foundation.pager.PageSize
 import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.annotation.StringRes
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -73,6 +72,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import coil3.compose.AsyncImage
@@ -86,9 +86,11 @@ import io.lawallet.wallet.ui.LocalNav
 import io.lawallet.wallet.ui.components.CardShadow
 import io.lawallet.wallet.ui.components.EmptyState
 import io.lawallet.wallet.ui.components.GroupDivider
+import io.lawallet.wallet.ui.components.IconDisc
 import io.lawallet.wallet.ui.components.LoadingBox
 import io.lawallet.wallet.ui.components.LoadingDots
 import io.lawallet.wallet.ui.components.LwIcon
+import io.lawallet.wallet.ui.components.MonoLabel
 import io.lawallet.wallet.ui.components.MutedText
 import io.lawallet.wallet.ui.components.Pill
 import io.lawallet.wallet.ui.components.SettingsGroup
@@ -101,9 +103,11 @@ import io.lawallet.wallet.ui.components.toast
 import io.lawallet.wallet.ui.components.toastError
 import io.lawallet.wallet.ui.awaitSettled
 import io.lawallet.wallet.ui.rememberSettled
-import io.lawallet.wallet.ui.theme.LocalBrand
 import io.lawallet.wallet.ui.theme.GlassLevel
 import io.lawallet.wallet.ui.theme.Lw
+import io.lawallet.wallet.ui.theme.LwType
+import io.lawallet.wallet.ui.theme.Motion
+import io.lawallet.wallet.ui.theme.card
 import io.lawallet.wallet.ui.theme.glass
 import io.lawallet.wallet.core.fx.Currencies
 import io.lawallet.wallet.core.fx.Rates
@@ -118,7 +122,7 @@ import com.composables.icons.lucide.R as L
 
 /** A card stood upright: ISO/IEC 7810 ID-1 (85.6 × 54 mm), width over height. */
 private const val CARD_ASPECT = 1f / 1.586f
-private val CardShape = RoundedCornerShape(16.dp)
+private val CardShape = LwShape.Control
 /** How far each card behind the front one shows past the card in front of it. */
 private val PEEK = 22.dp
 
@@ -237,7 +241,6 @@ private fun CardDeck(
     val nav = LocalNav.current
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
-    val glow = LocalBrand.current.t400
     // Opened by tapping one of these cards on the phone: the deck opens on it.
     val first = remember { cards.indexOfFirst { it.id == c.flow.focusCard.value }.coerceAtLeast(0) }
     val pager = rememberPagerState(first) { cards.size }
@@ -270,11 +273,7 @@ private fun CardDeck(
             val side = (maxWidth - cardW) / 2
             HorizontalPager(
                 pager,
-                Modifier.fillMaxSize().testTag("cards-deck").drawBehind {
-                    val r = size.height * 0.5f
-                    val at = Offset(size.width / 2, size.height / 2)
-                    drawCircle(Brush.radialGradient(listOf(glow.copy(alpha = 0.20f), Color.Transparent), at, r), r, at)
-                },
+                Modifier.fillMaxSize().testTag("cards-deck"),
                 contentPadding = PaddingValues(start = side - PEEK, end = side + PEEK),
                 pageSize = PageSize.Fixed(cardW),
                 beyondViewportPageCount = 2,
@@ -307,8 +306,8 @@ private fun CardDeck(
  */
 @Composable
 private fun DeckCard(card: WalletCard, imageUrl: String?, name: String, depth: () -> Float, deal: () -> Float, pulse: () -> Float, modifier: Modifier = Modifier) {
-    val brand = LocalBrand.current
-    val saturation by animateFloatAsState(if (card.blocked || card.disabled) 0f else 1f, tween(450), label = "card-saturation")
+    val tone = LocalTone.current
+    val saturation = animateFloatAsState(if (card.blocked || card.disabled) 0f else 1f, tween(450), label = "card-saturation") // read in the layer
     Box(
         modifier.fillMaxWidth().aspectRatio(CARD_ASPECT)
             .graphicsLayer {
@@ -336,17 +335,21 @@ private fun DeckCard(card: WalletCard, imageUrl: String?, name: String, depth: (
             }
             .drawBehind(CardShadow)
             .clip(CardShape)
-            .background(Lw.Card)
+            .background(Lw.Neutral900)
             .semantics { contentDescription = name }
             .testTag("card-${card.id}"),
     ) {
         if (imageUrl != null) {
             AsyncImage(
-                imageUrl, null, Modifier.fillMaxSize().sideways(), contentScale = ContentScale.Crop,
-                colorFilter = if (saturation < 1f) ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(saturation) }) else null,
+                imageUrl, null,
+                Modifier.fillMaxSize().sideways().graphicsLayer {
+                    val sat = saturation.value
+                    colorFilter = if (sat < 1f) ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(sat) }) else null
+                },
+                contentScale = ContentScale.Crop,
             )
         } else {
-            Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(brand.t300, Lw.Card))), contentAlignment = Alignment.Center) {
+            Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(tone.dark, Lw.Neutral900))), contentAlignment = Alignment.Center) {
                 LwIcon(L.drawable.lucide_ic_nfc, size = 40.dp, tint = Color.White.copy(alpha = 0.85f))
             }
         }
@@ -381,7 +384,7 @@ private fun Modifier.sideways() = layout { measurable, constraints ->
 // ponytail: one dot per card; a counter instead past ~20 cards.
 @Composable
 private fun DeckDots(pager: PagerState, count: Int) {
-    val active = LocalBrand.current.t400
+    val active = LocalTone.current.base
     Canvas(Modifier.size(width = (count * 12 + 8).dp, height = 6.dp)) {
         val dot = 6.dp.toPx(); val gap = 6.dp.toPx(); val grow = 14.dp.toPx()
         val at = pager.currentPage + pager.currentPageOffsetFraction
@@ -409,16 +412,16 @@ private fun CardOptions(
         name,
         card.design?.description?.trim()?.takeIf { it.isNotEmpty() && it != name } ?: card.id.let { if (it.length <= 12) it else "${it.take(6)}…${it.takeLast(4)}" },
         when { card.blocked -> R.string.settings_cardsScreen_status_Blocked; card.disabled -> R.string.settings_cardsScreen_status_Disabled; else -> R.string.settings_cardsScreen_status_Active },
-        when { card.blocked -> Lw.Red; card.disabled -> Lw.MutedFg; else -> Lw.Green },
+        when { card.blocked -> Lw.Danger; card.disabled -> Lw.Text2; else -> Lw.Success },
     )
     val lastUsed = card.lastUsedAt?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() }
         ?.let { DateUtils.getRelativeTimeSpanString(it, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS).toString() }
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        AnimatedContent(header, transitionSpec = { fadeIn(tween(220, 60)) togetherWith fadeOut(tween(120)) }, label = "card-header") { h ->
+        AnimatedContent(header, transitionSpec = { fadeIn(tween(Motion.Fast, 60)) togetherWith fadeOut(tween(Motion.Control)) }, label = "card-header") { h ->
             Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Txt(h.name, size = 22.sp, weight = FontWeight.SemiBold, maxLines = 1, letterSpacing = (-0.3).sp)
-                    Txt(h.subtitle, size = 13.sp, color = Lw.MutedFg, maxLines = 1)
+                    Txt(h.name, maxLines = 1, style = LwType.Title)
+                    Txt(h.subtitle, size = 13.sp, color = Lw.Text3, maxLines = 1)
                 }
                 Pill(stringResource(h.status), h.statusColor)
             }
@@ -445,8 +448,8 @@ private fun CardOptions(
         trailing = { w ->
             val sats = balances[w.id]
             when {
-                sats != null -> Txt(money.figure(sats) + " " + money.unit, Modifier.padding(start = 12.dp, end = 10.dp), size = 14.sp, weight = FontWeight.Medium, color = Lw.MutedFg, maxLines = 1)
-                w.id in fetching -> Box(Modifier.padding(start = 12.dp, end = 10.dp)) { Spinner(14.dp, Lw.MutedFg) }
+                sats != null -> Txt(money.figure(sats) + " " + money.unit, Modifier.padding(start = 12.dp, end = 10.dp), size = 14.sp, weight = FontWeight.Medium, color = Lw.Text2, maxLines = 1)
+                w.id in fetching -> Box(Modifier.padding(start = 12.dp, end = 10.dp)) { Spinner(14.dp, Lw.Text2) }
             }
         },
     ) { picking = false; onBind(card, it) }
@@ -454,30 +457,22 @@ private fun CardOptions(
 
 /**
  * What the card can spend: its wallet's balance, big, in the currency Home shows (rolling digit by digit when the next
- * card spends from another wallet), on glass lit in that wallet's colour. The chip names the wallet and picks another.
+ * card spends from another wallet). The chip names the wallet and picks another.
  * [linked]: the card has a wallet, even if the list hasn't arrived to name it.
  */
 @Composable
 private fun BalancePanel(wallet: RemoteWallet?, linked: Boolean, balance: Long?, loading: Boolean, money: Money, onPick: (() -> Unit)?) {
     val c = LocalContainer.current
     val hidden = money.hidden
-    val accent by animateColorAsState(wallet?.let(::walletAccent) ?: Lw.MutedFg, tween(400), label = "wallet-accent")
     val sensitiveGate = rememberSensitiveGate()
     val showLabel = stringResource(if (hidden) R.string.home_showBalance else R.string.home_hideBalance)
-    val shape = RoundedCornerShape(24.dp)
     Column(
-        Modifier.fillMaxWidth().glass(shape)
-            .drawBehind {
-                // The wallet's colour, glowing in from the top left (read here: a new wallet only repaints).
-                val r = size.width * 0.75f
-                drawCircle(Brush.radialGradient(listOf(accent.copy(alpha = 0.20f), Color.Transparent), Offset.Zero, r), r, Offset.Zero)
-            }
-            .border(1.dp, Brush.verticalGradient(listOf(accent.copy(alpha = 0.30f), Color.White.copy(alpha = 0.04f))), shape)
+        Modifier.fillMaxWidth().card()
             .padding(start = 18.dp, end = 12.dp, top = 12.dp, bottom = 16.dp)
             .testTag("card-balance"),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Txt(stringResource(R.string.remote_wallet_balance), Modifier.weight(1f), size = 13.sp, weight = FontWeight.Medium, color = Lw.MutedFg)
+            MonoLabel(stringResource(R.string.remote_wallet_balance), Modifier.weight(1f))
             WalletChip(wallet, linked, onPick)
         }
         Spacer(Modifier.height(2.dp))
@@ -489,13 +484,13 @@ private fun BalancePanel(wallet: RemoteWallet?, linked: Boolean, balance: Long?,
             contentAlignment = Alignment.BottomStart,
         ) {
             when {
-                !linked -> Txt("—", size = 36.sp, weight = FontWeight.SemiBold, color = Lw.MutedFg)
-                balance == null && loading -> LoadingDots(Modifier.padding(bottom = 14.dp), dot = 8.dp, color = Lw.MutedFg)
-                balance == null -> Txt("—", size = 36.sp, weight = FontWeight.SemiBold, color = Lw.MutedFg)
+                !linked -> Txt("—", size = 36.sp, weight = FontWeight.SemiBold, color = Lw.Text2)
+                balance == null && loading -> LoadingDots(Modifier.padding(bottom = 14.dp), dot = 8.dp, color = Lw.Text2)
+                balance == null -> Txt("—", size = 36.sp, weight = FontWeight.SemiBold, color = Lw.Text2)
                 else -> Row(verticalAlignment = Alignment.Bottom) {
-                    if (hidden) Txt("•••••", size = 36.sp, weight = FontWeight.SemiBold, lineHeight = 44.sp, letterSpacing = (-1).sp)
-                    else Odometer(money.figure(balance), Modifier, 36.sp, (-1).sp, Lw.Foreground, fromZero = false, lineHeight = 44.sp)
-                    Txt(money.unit, Modifier.padding(start = 6.dp, bottom = 7.dp), size = 15.sp, weight = FontWeight.Medium, color = Lw.MutedFg)
+                    if (hidden) Txt("•••••", size = 36.sp, weight = FontWeight.SemiBold, lineHeight = 44.sp, letterSpacing = (-0.03).em)
+                    else Odometer(money.figure(balance), Modifier, 36.sp, (-0.03).em, Lw.Text, fromZero = false, lineHeight = 44.sp)
+                    Txt(money.unit, Modifier.padding(start = 6.dp, bottom = 7.dp), size = 15.sp, weight = FontWeight.Medium, color = Lw.Text3)
                 }
             }
         }
@@ -523,7 +518,7 @@ private fun WalletChip(wallet: RemoteWallet?, linked: Boolean, onPick: (() -> Un
     val label = if (linked) wallet?.name ?: "…" else stringResource(R.string.cards_notLinked)
     val described = stringResource(R.string.cards_paysFrom) + ": " + label
     Row(
-        Modifier.clip(CircleShape).glass(CircleShape, GlassLevel.Thin)
+        Modifier.glass(LwShape.Pill, GlassLevel.Thin)
             .then(if (onPick != null) Modifier.clickable(onClick = onPick) else Modifier)
             .padding(start = 4.dp, end = 10.dp, top = 4.dp, bottom = 4.dp)
             .semantics(mergeDescendants = true) { contentDescription = described }
@@ -531,11 +526,9 @@ private fun WalletChip(wallet: RemoteWallet?, linked: Boolean, onPick: (() -> Un
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (wallet != null) WalletTile(wallet, 26.dp)
-        else Box(Modifier.size(26.dp).glass(CircleShape, GlassLevel.Strong), contentAlignment = Alignment.Center) {
-            LwIcon(L.drawable.lucide_ic_wallet, size = 14.dp, tint = if (linked) Lw.MutedFg else Lw.Orange)
-        }
+        else IconDisc(L.drawable.lucide_ic_wallet, size = 26.dp, tint = if (linked) Lw.Text2 else Lw.Warning)
         Spacer(Modifier.width(8.dp))
-        Txt(label, Modifier.widthIn(max = 160.dp), size = 13.sp, weight = FontWeight.Medium, maxLines = 1, color = if (linked) Lw.Foreground else Lw.Orange)
-        if (onPick != null) LwIcon(L.drawable.lucide_ic_chevron_down, Modifier.padding(start = 4.dp), size = 14.dp, tint = Lw.MutedFg)
+        Txt(label, Modifier.widthIn(max = 160.dp), size = 13.sp, weight = FontWeight.Medium, maxLines = 1, color = if (linked) Lw.Text else Lw.Warning)
+        if (onPick != null) LwIcon(L.drawable.lucide_ic_chevron_down, Modifier.padding(start = 4.dp), size = 14.dp, tint = Lw.Text2)
     }
 }

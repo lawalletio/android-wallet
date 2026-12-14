@@ -2,6 +2,10 @@
 
 package io.lawallet.wallet.ui.screens
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import io.lawallet.wallet.ui.components.BtnSize
+import io.lawallet.wallet.ui.theme.LwType
 import android.content.ClipboardManager
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.Arrangement
@@ -16,19 +20,15 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -37,6 +37,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import io.lawallet.wallet.BuildConfig
 import io.lawallet.wallet.R
@@ -66,7 +67,7 @@ import io.lawallet.wallet.ui.components.SettingsRow
 import io.lawallet.wallet.ui.components.SettingsSwitchRow
 import io.lawallet.wallet.ui.components.TextPrompt
 import io.lawallet.wallet.ui.components.Txt
-import io.lawallet.wallet.ui.components.lwFieldColors
+import io.lawallet.wallet.ui.components.LwField
 import io.lawallet.wallet.ui.components.toast
 import io.lawallet.wallet.ui.theme.Lw
 import kotlinx.coroutines.Dispatchers
@@ -111,7 +112,7 @@ fun CreateMultisigScreen() {
     }
     Column(Modifier.fillMaxSize().imePadding()) {
         SettingsHeader(stringResource(R.string.onchain_ms_title), { nav.popBackStack() })
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp).animateContentSize(), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).animateContentSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
             NameField(name, { name = it }, defaultName)
             // A vault is wsh(sortedmulti): not a SHRINCSnet (P2MR-only) wallet.
             NetworkPicker(chain, quantum = false) { if (it != chain) { chain = it; keys.clear() } }
@@ -137,13 +138,13 @@ fun CreateMultisigScreen() {
                 FieldCaption(stringResource(R.string.onchain_ms_quorum))
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     GlassIconButton(L.drawable.lucide_ic_minus, { threshold = (m - 1).coerceAtLeast(1) }, Modifier.testTag("ms-minus"))
-                    Txt(stringResource(R.string.onchain_ms_of, m, n), Modifier.weight(1f), size = 22.sp, weight = FontWeight.SemiBold, align = androidx.compose.ui.text.style.TextAlign.Center)
+                    Txt(stringResource(R.string.onchain_ms_of, m, n), Modifier.weight(1f), size = 22.sp, weight = FontWeight.SemiBold, align = androidx.compose.ui.text.style.TextAlign.Center, letterSpacing = (-0.03).em)
                     GlassIconButton(L.drawable.lucide_ic_plus, { threshold = (m + 1).coerceAtMost(n) }, Modifier.testTag("ms-plus"))
                 }
                 MutedText(stringResource(R.string.onchain_ms_quorum_body, m, n, n - m), Modifier.padding(horizontal = 4.dp), size = 12.sp)
             }
             Row(Modifier.padding(horizontal = 4.dp)) {
-                LwIcon(L.drawable.lucide_ic_info, Modifier.padding(top = 2.dp), size = 15.dp, tint = Lw.MutedFg)
+                LwIcon(L.drawable.lucide_ic_info, Modifier.padding(top = 2.dp), size = 15.dp, tint = Lw.Text2)
                 Spacer(Modifier.width(8.dp))
                 MutedText(stringResource(R.string.onchain_ms_importHint), size = 12.sp)
             }
@@ -163,7 +164,7 @@ fun CreateMultisigScreen() {
                 }.onFailure { error = unreadable }
                 busy = false
             }
-        }, Modifier.fillMaxWidth().padding(16.dp).testTag("ms-create"), BtnVariant.Theme, enabled = n >= 2 && !busy, loading = busy, icon = L.drawable.lucide_ic_users)
+        }, Modifier.fillMaxWidth().padding(16.dp).testTag("ms-create"), BtnVariant.Primary, enabled = n >= 2 && !busy, loading = busy, icon = L.drawable.lucide_ic_users, size = BtnSize.Lg)
     }
     if (pickingSeed) LwBottomSheet({ pickingSeed = false }, "ms-seed-sheet") {
         seeds.forEach { s ->
@@ -201,20 +202,20 @@ private fun CosignerKeySheet(chain: Chain, onDismiss: () -> Unit, onKey: (String
             DialogTitle(stringResource(R.string.onchain_ms_addKey))
             MutedText(stringResource(R.string.onchain_ms_keyBody), size = 13.sp)
             if (scanning) QrReader({ scanning = false }) { raw -> if (scanning) { scanning = false; text = raw.trim() } }
-            OutlinedTextField(
+            LwField(
                 text, { text = it.trim() }, Modifier.fillMaxWidth().testTag("ms-key-field"),
-                placeholder = { Txt(stringResource(R.string.onchain_ms_keyField), color = Lw.MutedFg, size = 13.sp) },
-                minLines = 3, maxLines = 5, colors = lwFieldColors(), shape = RoundedCornerShape(16.dp),
+                placeholder = { Txt(stringResource(R.string.onchain_ms_keyField), color = Lw.Text3, size = 13.sp) },
+                minLines = 3, maxLines = 5,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
-                textStyle = androidx.compose.material3.LocalTextStyle.current.copy(fontSize = 13.sp, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace),
+                textStyle = LwType.Mono.copy(fontSize = 13.sp),
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 LwButton(stringResource(R.string.onchain_import_paste), {
                     context.getSystemService(ClipboardManager::class.java).primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()?.trim()?.let { text = it }
-                }, Modifier.weight(1f), BtnVariant.Secondary, height = 42.dp, icon = L.drawable.lucide_ic_clipboard_paste)
-                LwButton(stringResource(R.string.onchain_psbt_file), { openFile.launch(arrayOf("*/*")) }, Modifier.weight(1f), BtnVariant.Secondary, height = 42.dp, icon = L.drawable.lucide_ic_folder_open)
+                }, Modifier.weight(1f), BtnVariant.Glass, size = BtnSize.Md, icon = L.drawable.lucide_ic_clipboard_paste)
+                LwButton(stringResource(R.string.onchain_psbt_file), { openFile.launch(arrayOf("*/*")) }, Modifier.weight(1f), BtnVariant.Glass, size = BtnSize.Md, icon = L.drawable.lucide_ic_folder_open)
                 LwButton(stringResource(if (scanning) R.string.common_cancel else R.string.scan_short), { scanning = !scanning }, Modifier.weight(1f),
-                    BtnVariant.Secondary, height = 42.dp, icon = if (scanning) L.drawable.lucide_ic_x else L.drawable.lucide_ic_scan_qr_code)
+                    BtnVariant.Glass, size = BtnSize.Md, icon = if (scanning) L.drawable.lucide_ic_x else L.drawable.lucide_ic_scan_qr_code)
             }
             if (text.length > 20 && parsed == null) ErrorText(stringResource(R.string.onchain_ms_keyInvalid))
             if (wrongNet) ErrorText(stringResource(R.string.onchain_ms_wrongNet))

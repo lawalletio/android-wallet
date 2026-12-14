@@ -1,13 +1,19 @@
 package io.lawallet.wallet.ui.screens
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import io.lawallet.wallet.ui.theme.LwShape
+import io.lawallet.wallet.ui.theme.LwType
+import io.lawallet.wallet.ui.theme.LocalTone
+import io.lawallet.wallet.ui.theme.Motion
+import io.lawallet.wallet.ui.theme.Tone
 import io.lawallet.wallet.ui.components.toastError
 import io.lawallet.wallet.ui.theme.PanelStyle
 import androidx.compose.foundation.layout.BoxScope
 import io.lawallet.wallet.app.ensureDomainLogo
 import io.lawallet.wallet.ui.components.BadgedAvatar
+import io.lawallet.wallet.ui.components.IconDisc
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import io.lawallet.wallet.ui.theme.LocalHaze
@@ -35,8 +41,6 @@ import androidx.compose.foundation.Image
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import kotlin.math.abs
-import io.lawallet.wallet.ui.theme.Inter
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.drawscope.clipRect
@@ -60,7 +64,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -69,14 +72,11 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import io.lawallet.wallet.core.api.RemoteWallet
-import io.lawallet.wallet.ui.components.toast
 import kotlinx.coroutines.flow.first
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -184,7 +184,7 @@ internal fun HomeHeader(intro: Boolean, pages: HomePages) {
                 contentAlignment = Alignment.Center,
             ) {
                 if (avatar != null) AsyncImage(avatar, null, Modifier.fillMaxSize().clip(CircleShape), contentScale = ContentScale.Crop)
-                else BrandImage(brand.isotype, "isotype.svg", Modifier.padding(9.dp).fillMaxSize())
+                else LwIcon(L.drawable.lucide_ic_user_round, size = 22.dp, tint = Lw.Text2) // no picture: a person, not a second logo beside the pill's
             }
             Box(
                 // Tap: receive. Hold (Lightning, with an address): the pill expands into the Lightning addresses screen,
@@ -222,7 +222,7 @@ internal fun HomeHeader(intro: Boolean, pages: HomePages) {
                 // 1:1 with the swipe.
                 val face = { page: Int -> Modifier.matchParentSize().graphicsLayer { translationX = (page - HomePager.position) * size.width; alpha = smooth(0.15f, 1f, HomePager.weight(page)) } }
                 Row(face(ONCHAIN).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-                    Box(Modifier.size(22.dp).clip(CircleShape).background(Lw.Bitcoin), contentAlignment = Alignment.Center) { LwIcon(L.drawable.lucide_ic_bitcoin, size = 15.dp, tint = Color.White) }
+                    Box(Modifier.size(22.dp).clip(CircleShape).background(Tone.Bitcoin.base), contentAlignment = Alignment.Center) { LwIcon(L.drawable.lucide_ic_bitcoin, size = 15.dp, tint = Color.White) }
                     Spacer(Modifier.width(8.dp))
                     Txt(stringResource(R.string.receive_tab_onchain), Modifier.weight(1f, fill = false), size = 16.sp, weight = FontWeight.SemiBold, maxLines = 1)
                 }
@@ -233,10 +233,10 @@ internal fun HomeHeader(intro: Boolean, pages: HomePages) {
                             // Username leads; the domain sits a step dimmer and never truncates.
                             if (users.size > 1) SwipeUsername(users, idx.coerceIn(users.indices), { drag }, span, Modifier.weight(1f, fill = false))
                             else Txt(address.substringBefore('@'), Modifier.weight(1f, fill = false), size = 16.sp, weight = FontWeight.SemiBold, maxLines = 1)
-                            Txt("@" + address.substringAfter('@'), size = 16.sp, weight = FontWeight.Medium, color = Lw.Foreground.copy(alpha = 0.6f), maxLines = 1)
+                            Txt("@" + address.substringAfter('@'), size = 16.sp, weight = FontWeight.Medium, color = Lw.Text2, maxLines = 1)
                         }
                         // The page's bolt on the left, balancing the arrow: the watermark's tilt and tone wash, small.
-                        val tone = PAGE_TONES[LIGHTNING]
+                        val tone = PAGE_TONES[LIGHTNING].base
                         Image(
                             painterResource(L.drawable.lucide_ic_zap), null,
                             Modifier.align(Alignment.CenterStart).padding(start = 13.dp).size(18.dp)
@@ -247,14 +247,14 @@ internal fun HomeHeader(intro: Boolean, pages: HomePages) {
                                 },
                         )
                         // The pill reads as a dropdown: a tap here is the pill's tap (opens the address list); it flips while open.
-                        val flip = animateFloatAsState(if (picker) 180f else 0f, spring(0.8f, Spring.StiffnessMedium), label = "pickerArrow")
+                        val flip = animateFloatAsState(if (picker) 180f else 0f, Motion.touch(), label = "pickerArrow")
                         LwIcon(
                             L.drawable.lucide_ic_chevron_down,
                             Modifier.align(Alignment.CenterEnd).padding(end = 12.dp).graphicsLayer { rotationZ = flip.value }.testTag("home-address-arrow"),
-                            size = 18.dp, tint = Lw.Foreground.copy(alpha = 0.6f),
+                            size = 18.dp, tint = Lw.Text2,
                         )
                     }
-                    else BrandImage(brand.logotype, "logotype.svg", Modifier.height(20.dp).width(88.dp))
+                    else BrandImage(brand.logotype, R.drawable.ic_logotype, Modifier.height(20.dp).width(88.dp))
                 }
                 Row(face(USDT).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
                     Image(painterResource(R.drawable.ic_usdt), null, Modifier.size(22.dp))
@@ -305,15 +305,13 @@ internal fun addressKind(a: WalletAddress, wallets: List<RemoteWallet>?): Addres
 }
 
 @Composable
-private fun AddressKindMark(kind: AddressKind) {
-    val tint = when (kind) { AddressKind.NWC -> Lw.NwcPurple; AddressKind.LNCURL -> Lw.LncurlGreen; AddressKind.FORWARD -> Lw.Lightning; AddressKind.IDLE -> Lw.Tether }
-    Box(Modifier.size(36.dp).clip(CircleShape).background(tint.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
-        when (kind) {
-            AddressKind.NWC, AddressKind.LNCURL -> WalletMark(kind == AddressKind.LNCURL, 18.dp)
-            AddressKind.FORWARD -> LwIcon(L.drawable.lucide_ic_forward, size = 18.dp, tint = tint)
-            AddressKind.IDLE -> LwIcon(L.drawable.lucide_ic_bird, size = 18.dp, tint = tint)
-        }
+private fun AddressKindMark(kind: AddressKind) = when (kind) {
+    // A wallet's mark sits on its own colour; a forward takes the page tone; an unlinked address stays neutral.
+    AddressKind.NWC, AddressKind.LNCURL -> Box(Modifier.size(36.dp).clip(CircleShape).background((if (kind == AddressKind.LNCURL) Lw.LncurlGreen else Lw.NwcPurple).copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
+        WalletMark(kind == AddressKind.LNCURL, 18.dp)
     }
+    AddressKind.FORWARD -> IconDisc(L.drawable.lucide_ic_forward, size = 36.dp, tint = LocalTone.current.light)
+    AddressKind.IDLE -> IconDisc(L.drawable.lucide_ic_bird, size = 36.dp)
 }
 
 /** Behind the address drop-down (under the header): no backdrop, just a catcher so a tap outside closes it. */
@@ -323,7 +321,7 @@ private fun BoxScope.AddressPickerScrim(open: Boolean, onDismiss: () -> Unit) {
 }
 
 /**
- * The pill's drop-down, in the pill's own style: frosted glass that unfolds from under it, each address written like
+ * The pill's drop-down, in the pill's own style: frosted glass that pops out from under it, each address written like
  * the pill (username, dimmer domain) with a mark of what it does and a check on the one shown; "Add address" is the
  * list's last row.
  * Drawn in Home's own window (not a popup): Haze then blurs it like the tab bar, and nothing outlives its closing (a
@@ -334,22 +332,20 @@ private fun BoxScope.AddressPickerScrim(open: Boolean, onDismiss: () -> Unit) {
 private fun BoxScope.AddressPicker(open: Boolean, onDismiss: () -> Unit, list: List<WalletAddress>, current: String?, domain: String, onPick: (Int) -> Unit, onAdd: () -> Unit, onMenu: (Int) -> Unit) {
     val haptics = LocalHapticFeedback.current
     val c = LocalContainer.current
-    val brand = LocalBrand.current
+    val tone = LocalTone.current
     val haze = LocalHaze.current
     val primaryLabel = stringResource(R.string.remoteWallets_list_primary)
     // Re-read on open and kept through the closing animation (dropping it there flashed LNCurl marks as NWC).
     val wallets = remember(open) { c.remoteWallets.cached }
     BackHandler(open, onDismiss)
-    val shape = RoundedCornerShape(24.dp)
+    val shape = LwShape.Panel
     // Under the pill (the header row's 12dp top + 44dp pill + a gap), inset like the pill, and as tall as it needs up to
     // just above the tab bar (Home's reveal keeps the same 158dp clear).
     AnimatedVisibility(
         open,
         Modifier.align(Alignment.TopCenter).padding(start = 70.dp, end = 70.dp, top = 64.dp, bottom = 158.dp),
-        enter = expandVertically(spring(0.86f, Spring.StiffnessMediumLow), expandFrom = Alignment.Top) + fadeIn(tween(180)) +
-            scaleIn(spring(0.86f, Spring.StiffnessMediumLow), initialScale = 0.94f, transformOrigin = TransformOrigin(0.5f, 0f)),
-        exit = shrinkVertically(tween(200, easing = FastOutSlowInEasing), shrinkTowards = Alignment.Top) + fadeOut(tween(160)) +
-            scaleOut(tween(200), targetScale = 0.96f, transformOrigin = TransformOrigin(0.5f, 0f)),
+        enter = fadeIn(tween(Motion.Control)) + scaleIn(tween(Motion.Fast, easing = Motion.Pop), initialScale = 0.96f, transformOrigin = TransformOrigin(0.5f, 0f)),
+        exit = fadeOut(tween(Motion.Control)) + scaleOut(tween(Motion.Fast, easing = Motion.In), targetScale = 0.96f, transformOrigin = TransformOrigin(0.5f, 0f)),
     ) {
             Column(
                 Modifier.fillMaxWidth().frosted(haze, shape, PanelStyle).padding(vertical = 6.dp).testTag("address-picker"),
@@ -370,15 +366,15 @@ private fun BoxScope.AddressPicker(open: Boolean, onDismiss: () -> Unit, list: L
                             val d = a.redirect.substringAfter('@')
                             c.avatars.domainTick.collectAsState().value // repaint when a favicon lands
                             LaunchedEffect(d) { c.ensureDomainLogo(d) }
-                            BadgedAvatar(c.avatars.domainLogo(d), L.drawable.lucide_ic_forward, Lw.Lightning, 36.dp)
+                            BadgedAvatar(c.avatars.domainLogo(d), L.drawable.lucide_ic_forward, tone.base, 36.dp)
                         }
                         else AddressKindMark(kind)
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
                             Row {
-                                Txt(a.username, Modifier.weight(1f, fill = false), size = 16.sp, weight = FontWeight.SemiBold, maxLines = 1, color = if (sel) Lw.Foreground else Lw.Foreground.copy(alpha = 0.85f))
-                                Txt("@$domain", size = 16.sp, weight = FontWeight.Medium, color = Lw.Foreground.copy(alpha = 0.5f), maxLines = 1)
-                                if (a.isPrimary) { Spacer(Modifier.width(6.dp)); LwIcon(L.drawable.lucide_ic_star, size = 14.dp, tint = Lw.Gold, contentDescription = primaryLabel, modifier = Modifier.align(Alignment.CenterVertically)) }
+                                Txt(a.username, Modifier.weight(1f, fill = false), size = 16.sp, weight = FontWeight.SemiBold, maxLines = 1)
+                                Txt("@$domain", size = 16.sp, weight = FontWeight.Medium, color = Lw.Text3, maxLines = 1)
+                                if (a.isPrimary) { Spacer(Modifier.width(6.dp)); LwIcon(L.drawable.lucide_ic_star, size = 14.dp, tint = tone.light, contentDescription = primaryLabel, modifier = Modifier.align(Alignment.CenterVertically)) }
                             }
                             Txt(
                                 // The mark already says what kind it is: just where payments go.
@@ -387,10 +383,10 @@ private fun BoxScope.AddressPicker(open: Boolean, onDismiss: () -> Unit, list: L
                                     AddressKind.NWC, AddressKind.LNCURL -> a.remoteWalletName ?: "—"
                                     AddressKind.IDLE -> stringResource(R.string.home_unlinked)
                                 },
-                                size = 12.sp, color = Lw.MutedFg, maxLines = 1,
+                                size = 12.sp, color = Lw.Text3, maxLines = 1,
                             )
                         }
-                        if (sel) { Spacer(Modifier.width(8.dp)); LwIcon(L.drawable.lucide_ic_check, size = 18.dp, tint = brand.t400) }
+                        if (sel) { Spacer(Modifier.width(8.dp)); LwIcon(L.drawable.lucide_ic_check, size = 18.dp, tint = tone.light) }
                     }
                 }
               // Last row, written like an address.
@@ -398,9 +394,7 @@ private fun BoxScope.AddressPicker(open: Boolean, onDismiss: () -> Unit, list: L
                   Modifier.fillMaxWidth().clickable(onClick = onAdd).padding(horizontal = 12.dp, vertical = 9.dp).testTag("address-picker-add"),
                   verticalAlignment = Alignment.CenterVertically,
               ) {
-                  Box(Modifier.size(36.dp).clip(CircleShape).background(brand.t400.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
-                      LwIcon(L.drawable.lucide_ic_plus, size = 18.dp, tint = brand.t400)
-                  }
+                  IconDisc(L.drawable.lucide_ic_plus, size = 36.dp, tint = tone.light)
                   Spacer(Modifier.width(12.dp))
                   Txt(stringResource(R.string.addresses_add), size = 16.sp, weight = FontWeight.SemiBold, maxLines = 1)
               }
@@ -417,10 +411,10 @@ private fun BoxScope.AddressPicker(open: Boolean, onDismiss: () -> Unit, list: L
 @Composable
 private fun SwipeUsername(users: List<String>, index: Int, drag: () -> Float, span: Float, modifier: Modifier = Modifier) {
     val measurer = rememberTextMeasurer()
-    val style = TextStyle(fontFamily = Inter, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum")
+    val style = LwType.Body.copy(fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
     val width = { i: Int -> measurer.measure(users[i], style, maxLines = 1).size.width.toFloat() }
     val slot = remember { Animatable(width(index)) }
-    LaunchedEffect(index, users) { slot.animateTo(width(index), spring(0.85f, Spring.StiffnessMediumLow)) }
+    LaunchedEffect(index, users) { slot.animateTo(width(index), Motion.touch()) }
     // Only the drag's direction picks the neighbour: composition reruns when that flips, not on every frame (the
     // offsets themselves are read at placement).
     val dir by remember { derivedStateOf { sign(drag()).toInt() } }

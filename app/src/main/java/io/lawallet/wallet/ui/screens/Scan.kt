@@ -1,5 +1,11 @@
 package io.lawallet.wallet.ui.screens
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import io.lawallet.wallet.ui.components.BtnSize
+import io.lawallet.wallet.ui.theme.LwShape
+import io.lawallet.wallet.ui.theme.LocalTone
+import io.lawallet.wallet.ui.theme.Tone
 import io.lawallet.wallet.ui.components.DialogTitle
 import android.Manifest
 import android.content.ClipboardManager
@@ -39,9 +45,7 @@ import dev.chrisbanes.haze.rememberHazeState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -54,7 +58,8 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
-import io.lawallet.wallet.ui.theme.LocalBrand
+import io.lawallet.wallet.ui.components.LwProgress
+import io.lawallet.wallet.ui.theme.Motion
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -63,18 +68,15 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import io.lawallet.wallet.ui.components.LwAlertDialog
 import io.lawallet.wallet.ui.components.ModalAction
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -304,7 +306,7 @@ fun ScanScreen() {
             when {
                 !granted.value -> Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(24.dp)) {
                     MutedText(stringResource(R.string.scan_camera_permission), align = TextAlign.Center)
-                    LwButton(stringResource(R.string.scan_grant), { granted.request() }, variant = BtnVariant.Secondary)
+                    LwButton(stringResource(R.string.scan_grant), { granted.request() }, variant = BtnVariant.Glass)
                 }
                 !settled || busy -> Spinner(32.dp)
             }
@@ -334,7 +336,7 @@ fun ScanScreen() {
             LwButton(stringResource(R.string.scan_paste), {
                 val clip = context.getSystemService(ClipboardManager::class.java).primaryClip?.getItemAt(0)?.coerceToText(context)?.toString()
                 if (!clip.isNullOrBlank()) handle(clip)
-            }, Modifier.fillMaxWidth().padding(16.dp), BtnVariant.Secondary, icon = L.drawable.lucide_ic_clipboard)
+            }, Modifier.fillMaxWidth().padding(16.dp), BtnVariant.Glass, size = BtnSize.Lg, icon = L.drawable.lucide_ic_clipboard)
         }
     }
 
@@ -342,7 +344,7 @@ fun ScanScreen() {
         LwAlertDialog(
         onDismissRequest = { foreign = null },
         title = { DialogTitle(stringResource(R.string.scan_differentCommunity)) },
-        text = { Txt(stringResource(R.string.scan_foreignCard, f.host, c.session.instanceHost), color = Lw.MutedFg) },
+        text = { Txt(stringResource(R.string.scan_foreignCard, f.host, c.session.instanceHost), color = Lw.Text2) },
         confirmButton = { ModalAction(stringResource(R.string.scan_openLink), { foreign = null; context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(f.url))) }) },
     )
     }
@@ -378,7 +380,7 @@ fun QrReader(onError: (String?) -> Unit, onText: (String) -> Unit) {
             if (text != null) { progress = null; onText(text) }
         }
         progress?.let { p ->
-            androidx.compose.material3.LinearProgressIndicator({ p }, Modifier.fillMaxWidth().testTag("ur-progress"), color = Lw.Bitcoin, trackColor = Color.White.copy(alpha = 0.1f))
+            LwProgress(Modifier.fillMaxWidth().testTag("ur-progress")) { p }
         }
     }
 }
@@ -389,14 +391,14 @@ fun QrCamera(onError: (String?) -> Unit, readText: ((String) -> String?)? = null
     val granted = rememberCameraPermission()
     // The camera (CameraX bind, ML Kit init) starts once the screen has landed: mid-slide it drops frames.
     val settled = rememberSettled()
-    Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(24.dp)).background(Color.Black), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(LwShape.Panel).background(Color.Black), contentAlignment = Alignment.Center) {
         if (granted.value && !settled) Spinner(32.dp)
         else if (granted.value) {
             CameraFeed(false, onError, onCode, textureView = false, Modifier.fillMaxSize(), readText, onRead)
-            Box(Modifier.fillMaxWidth(0.75f).aspectRatio(1f).border(2.dp, Color.White.copy(alpha = 0.8f), RoundedCornerShape(20.dp)))
+            Box(Modifier.fillMaxWidth(0.75f).aspectRatio(1f).border(2.dp, Color.White.copy(alpha = 0.8f), LwShape.Control))
         } else Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(24.dp)) {
             MutedText(stringResource(R.string.scan_camera_permission), align = TextAlign.Center)
-            LwButton(stringResource(R.string.scan_grant), { granted.request() }, variant = BtnVariant.Secondary)
+            LwButton(stringResource(R.string.scan_grant), { granted.request() }, variant = BtnVariant.Glass)
         }
     }
 }
@@ -404,17 +406,17 @@ fun QrCamera(onError: (String?) -> Unit, readText: ((String) -> String?)? = null
 /** A CBU or Bitcoin address the camera read in printed text, with a button to pay it. */
 @Composable
 internal fun SeenText(cbu: Boolean, value: String, onUse: () -> Unit) = Row(
-    Modifier.fillMaxWidth().glass(RoundedCornerShape(16.dp), GlassLevel.Thin, tint = (if (cbu) Lw.Green else Lw.Bitcoin).copy(alpha = 0.12f))
+    Modifier.fillMaxWidth().glass(LwShape.Control, GlassLevel.Thin, tint = (if (cbu) Tone.Bank.base else Tone.Bitcoin.base).copy(alpha = 0.12f))
         .padding(start = 14.dp, end = 8.dp, top = 8.dp, bottom = 8.dp).testTag("scan-seen"),
     verticalAlignment = Alignment.CenterVertically,
 ) {
-    LwIcon(if (cbu) L.drawable.lucide_ic_landmark else L.drawable.lucide_ic_bitcoin, size = 18.dp, tint = if (cbu) Lw.Green else Lw.Bitcoin)
+    LwIcon(if (cbu) L.drawable.lucide_ic_landmark else L.drawable.lucide_ic_bitcoin, size = 18.dp, tint = if (cbu) Tone.Bank.light else Tone.Bitcoin.light)
     Spacer(Modifier.width(10.dp))
     Column(Modifier.weight(1f)) {
-        MutedText(stringResource(if (cbu) R.string.scan_seenCbu else R.string.scan_seenAddress), size = 12.sp)
+        Txt(stringResource(if (cbu) R.string.scan_seenCbu else R.string.scan_seenAddress), size = 12.sp, color = Lw.Text3)
         Txt(if (cbu) BankDestination.formatCbu(value) else short(value), size = 14.sp, mono = true, maxLines = 1)
     }
-    LwButton(stringResource(R.string.scan_use), onUse, Modifier.testTag("scan-seen-use"), BtnVariant.Theme, height = 36.dp)
+    LwButton(stringResource(R.string.scan_use), onUse, Modifier.testTag("scan-seen-use"), BtnVariant.Primary, size = BtnSize.Sm)
 }
 
 class CameraPermission(private val state: androidx.compose.runtime.MutableState<Boolean>, private val launch: () -> Unit) {
@@ -545,11 +547,11 @@ private fun Modifier.bleedSafeDrawing(): Modifier {
     }
 }
 
-/** The window's frame: a faint outline with bright corner brackets; an animated QR's progress traces it in the brand colour. */
+/** The window's frame: a faint outline with bright corner brackets; an animated QR's progress traces it in the page tone. */
 @Composable
 private fun ScanFrame(progress: Float?, modifier: Modifier) {
-    val brand = LocalBrand.current
-    val shown = animateFloatAsState(progress ?: 0f, tween(350), label = "ur-frame")
+    val tone = LocalTone.current
+    val shown = animateFloatAsState(progress ?: 0f, tween(Motion.Base), label = "ur-frame")
     Box(modifier.drawWithCache {
         val radius = 28.dp.toPx()
         val outline = Path().apply { addRoundRect(RoundRect(Rect(Offset.Zero, size), CornerRadius(radius))) }
@@ -577,7 +579,7 @@ private fun ScanFrame(progress: Float?, modifier: Modifier) {
             if (p > 0f) {
                 filled.reset()
                 measure.getSegment(0f, measure.length * p, filled, true)
-                drawPath(filled, brand.t400, style = bold)
+                drawPath(filled, tone.base, style = bold)
             }
         }
     })
@@ -586,15 +588,13 @@ private fun ScanFrame(progress: Float?, modifier: Modifier) {
 /** Glass pill under the window: "Animated QR · 42%" with a bar. */
 @Composable
 private fun UrProgressPill(progress: Float, modifier: Modifier) {
-    val brand = LocalBrand.current
-    val shown = animateFloatAsState(progress, tween(350), label = "ur-bar")
-    Column(modifier.glass(RoundedCornerShape(16.dp), GlassLevel.Strong).padding(horizontal = 16.dp, vertical = 10.dp).width(200.dp).testTag("scan-ur-progress")) {
+    val tone = LocalTone.current
+    val shown = animateFloatAsState(progress, tween(Motion.Base), label = "ur-bar")
+    Column(modifier.glass(LwShape.Control, GlassLevel.Strong).padding(horizontal = 16.dp, vertical = 10.dp).width(200.dp).testTag("scan-ur-progress")) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Txt(stringResource(R.string.scan_animated), size = 13.sp, weight = FontWeight.Medium)
-            Txt("${(progress * 100).toInt()}%", size = 13.sp, weight = FontWeight.SemiBold, color = brand.t300)
+            Txt("${(progress * 100).toInt()}%", size = 13.sp, weight = FontWeight.SemiBold, color = tone.light)
         }
-        Box(Modifier.padding(top = 8.dp).fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)).background(Color.White.copy(alpha = 0.15f)).drawBehind {
-            drawRoundRect(brand.t400, size = Size(size.width * shown.value, size.height), cornerRadius = CornerRadius(size.height / 2))
-        })
+        LwProgress(Modifier.padding(top = 8.dp).fillMaxWidth()) { shown.value }
     }
 }

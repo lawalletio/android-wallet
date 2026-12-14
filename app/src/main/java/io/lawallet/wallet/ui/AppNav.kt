@@ -1,5 +1,8 @@
 package io.lawallet.wallet.ui
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import io.lawallet.wallet.ui.theme.LwShape
 import androidx.compose.ui.platform.testTag
 import io.lawallet.wallet.app.Updater
 import io.lawallet.wallet.ui.screens.UpdatesScreen
@@ -7,15 +10,16 @@ import io.lawallet.wallet.ui.components.LwAlertDialog
 import io.lawallet.wallet.ui.components.ModalAction
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import io.lawallet.wallet.R
 import io.lawallet.wallet.app.Diagnostics
 import io.lawallet.wallet.core.diag.Trail
 import io.lawallet.wallet.ui.theme.Glass
-import io.lawallet.wallet.ui.theme.GlassLevel
 import androidx.compose.foundation.shape.CircleShape
 import io.lawallet.wallet.ui.screens.DiagnosticsScreen
 import androidx.compose.animation.AnimatedContentScope
+import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
@@ -47,30 +51,24 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.LaunchedEffect
 import kotlinx.coroutines.flow.first
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.unit.dp
@@ -88,14 +86,18 @@ import io.lawallet.wallet.app.PaymentNotice
 import io.lawallet.wallet.ui.components.NavTabBar
 import io.lawallet.wallet.ui.components.PaymentNoticePill
 import io.lawallet.wallet.ui.components.Txt
-import io.lawallet.wallet.ui.components.toast
 import io.lawallet.wallet.ui.screens.*
 import io.lawallet.wallet.ui.theme.LaWalletTheme
-import io.lawallet.wallet.ui.theme.LocalBrand
 import io.lawallet.wallet.ui.theme.Lw
-import io.lawallet.wallet.ui.theme.brandOf
+import io.lawallet.wallet.ui.theme.BackdropState
+import io.lawallet.wallet.ui.theme.Brand
+import io.lawallet.wallet.ui.theme.LocalTone
+import io.lawallet.wallet.ui.theme.Tone
+import io.lawallet.wallet.ui.theme.ToneBackdrop
+import io.lawallet.wallet.ui.theme.only
+import io.lawallet.wallet.ui.components.DialogTitle
+import io.lawallet.wallet.ui.components.LwProgress
 import io.lawallet.wallet.ui.theme.LocalHaze
-import io.lawallet.wallet.ui.theme.PrismBackground
 import io.lawallet.wallet.ui.theme.glass
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
@@ -166,7 +168,7 @@ fun Modifier.sharedAddress(): Modifier {
         this@sharedAddress.sharedBounds(
             rememberSharedContentState("me-address"), dest,
             boundsTransform = { _, _ -> spring(dampingRatio = 0.86f, stiffness = 360f) },
-            clipInOverlayDuringTransition = OverlayClip(RoundedCornerShape(24.dp)),
+            clipInOverlayDuringTransition = OverlayClip(LwShape.Panel),
         )
     }
 }
@@ -286,15 +288,16 @@ internal fun resumeRoute(pending: Pair<String, Long>?, now: Long = System.curren
 @Composable
 fun LaWalletRoot(container: AppContainer) {
     val settings by container.session.settings.collectAsState()
-    val brand = settings.let { brandOf(it?.brand_theme, it?.brand_rounding, it?.community_name, it?.logotype_url, it?.isotypo_url) }
+    // The community keeps its name and images; its colours no longer style the app (the page tones do).
+    // A cleared name comes back as "" (the instance stores the trimmed field): no community, so LaWallet's own logo.
+    val brand = settings.let { Brand(it?.community_name?.trim()?.takeIf(String::isNotBlank), it?.logotype_url?.takeIf(String::isNotBlank), it?.isotypo_url?.takeIf(String::isNotBlank)) }
     LaWalletTheme(brand) {
         CompositionLocalProvider(LocalContainer provides container) {
-            Box(Modifier.fillMaxSize().background(Lw.Background).semantics { testTagsAsResourceId = true }) {
+            Box(Modifier.fillMaxSize().background(Lw.Night).semantics { testTagsAsResourceId = true }) {
                 val auth by container.session.auth.collectAsState()
                 when (auth) {
-                    // Only here: past loading, AppNavHost draws its own prism (inside the haze source), and a second one
-                    // underneath was a full-screen bitmap blit per frame that nothing saw.
-                    AuthState.Loading -> { PrismBackground(brand); LoadingScreen() }
+                    // The launch screen is the logo on Night, like the system splash before it: the light arrives with the app.
+                    AuthState.Loading -> LoadingScreen()
                     else -> {
                         val loggedIn = auth == AuthState.LoggedIn
                         AppNavHost(container, loggedIn = loggedIn)
@@ -401,14 +404,15 @@ private fun TabBar(route: String?, shown: Map<String, State<Float>>, nav: NavHos
                 scaleX = 1f - 0.1f * p; scaleY = scaleX
             },
         )
-        if (search) ActivitySearchBar(
+        // Outside the NavHost, so it takes Home's page tone here.
+        if (search) CompositionLocalProvider(LocalTone provides PAGE_TONES[homePage]) { ActivitySearchBar(
             haze,
             Modifier.graphicsLayer {
                 val p = sheet()
                 alpha = ((p - 0.45f) / 0.55f).coerceIn(0f, 1f)
                 translationY = (1f - p) * 56.dp.toPx()
             },
-        )
+        ) }
     }
 }
 
@@ -466,17 +470,24 @@ private fun AppNavHost(container: AppContainer, loggedIn: Boolean) {
 
     val haze = if (LiveBlur) rememberHazeState() else null
     val tabShown = remember { mutableStateMapOf<String, State<Float>>() }
-    val brand = LocalBrand.current
+    // The page's light: the route's tone, cross-fading as the route changes. Home and Receive follow their pager, 1:1
+    // with the swipe. Read at draw time only: recomposing AppNavHost mid-transition breaks NavHost's gesture seek (see TabBar).
+    val backdrop = remember { BackdropState() }
+    LaunchedEffect(route) {
+        backdrop.show(
+            when (route) {
+                null -> return@LaunchedEffect
+                R0.HOME -> ({ pageWeight(it, HomePager.position) })
+                R0.RECEIVE, R0.RECEIVE_ONCHAIN -> ({ pageWeight(it, ReceivePager.position) })
+                else -> only(toneOf(route, entry?.arguments))
+            },
+        )
+    }
     CompositionLocalProvider(LocalNav provides nav, LocalHaze provides haze) {
         Box(Modifier.fillMaxSize()) {
-          // Everything the floating glass (tab bar, notices) frosts over: the prism + the current screen.
+          // Everything the floating glass (tab bar, notices) frosts over: the light + the current screen.
           Box(Modifier.fillMaxSize().then(if (haze != null) Modifier.hazeSource(haze) else Modifier)) {
-            PrismBackground(brand)
-            // Read at draw time only: recomposing AppNavHost mid-transition breaks NavHost's gesture seek (see TabBar).
-            // Receive pages Onchain / Lightning like Home does, in the same light.
-            val receive = route == R0.RECEIVE || route == R0.RECEIVE_ONCHAIN
-            val homeShown = animateFloatAsState(if (route == R0.HOME || receive) 1f else 0f, tween(320), label = "homeBackdrop")
-            HomeBackdrop({ homeShown.value }) { if (receive) ReceivePager.position else HomePager.position }
+            ToneBackdrop(weight = backdrop::weight)
             // Fixed for the NavHost's lifetime: changing it would reset the back stack on login
             // (skipping the welcome screen / pending activation).
             val start = remember { if (loggedIn) R0.HOME else R0.LANDING }
@@ -493,96 +504,96 @@ private fun AppNavHost(container: AppContainer, loggedIn: Boolean) {
                 predictivePopEnterTransition = { PopIn },
                 predictivePopExitTransition = { PopOut },
             ) {
-                composable(R0.LANDING) { LandingScreen() }
-                composable(R0.SIGNUP) { SignupChoiceScreen() }
-                composable(R0.CREATE_ACCOUNT) { CreateAccountScreen() }
-                composable(R0.CREATE_PASSKEY) { CreatePasskeyScreen() }
-                composable(R0.LOGIN) { LoginScreen() }
-                composable(R0.LOGIN_NOSTR) { NostrLoginScreen() }
-                composable(R0.LOGIN_BUNKER) { BunkerLoginScreen() }
-                composable(R0.LOGIN_EMAIL) { EmailLoginScreen() }
-                composable(R0.EMAIL_AUTH) { EmailAuthScreen(it.arguments?.getString("token").orEmpty(), it.arguments?.getString("host").orEmpty()) }
-                composable(R0.WELCOME) { WelcomeScreen() }
+                screen(R0.LANDING) { LandingScreen() }
+                screen(R0.SIGNUP) { SignupChoiceScreen() }
+                screen(R0.CREATE_ACCOUNT) { CreateAccountScreen() }
+                screen(R0.CREATE_PASSKEY) { CreatePasskeyScreen() }
+                screen(R0.LOGIN) { LoginScreen() }
+                screen(R0.LOGIN_NOSTR) { NostrLoginScreen() }
+                screen(R0.LOGIN_BUNKER) { BunkerLoginScreen() }
+                screen(R0.LOGIN_EMAIL) { EmailLoginScreen() }
+                screen(R0.EMAIL_AUTH) { EmailAuthScreen(it.arguments?.getString("token").orEmpty(), it.arguments?.getString("host").orEmpty()) }
+                screen(R0.WELCOME) { WelcomeScreen() }
                 // Home ↔ profile is a plain cross-fade, so the avatar flying between them is the motion.
-                composable(
+                screen(
                     R0.HOME,
                     // Profile and Addresses grow out of Home's header (shared elements): plain fades around them.
                     exitTransition = { if (targetState.destination.route in setOf(R0.PROFILE, R0.ADDRESSES)) ProfileFadeOut else null },
                     popEnterTransition = { if (initialState.destination.route in setOf(R0.PROFILE, R0.ADDRESSES)) ProfileFadeIn else null },
                 ) { TrackTab(R0.HOME, tabShown); CompositionLocalProvider(LocalDestScope provides this) { HomeScreen() } }
-                composable(
+                screen(
                     R0.PROFILE,
                     enterTransition = { ProfileFadeIn }, popExitTransition = { ProfileFadeOut },
                 ) { CompositionLocalProvider(LocalDestScope provides this) { ProfileScreen() } }
-                composable(
+                screen(
                     R0.ADDRESSES,
                     enterTransition = { ProfileFadeIn }, popExitTransition = { ProfileFadeOut },
                 ) { CompositionLocalProvider(LocalDestScope provides this) { LightningAddressesScreen() } }
-                composable("activity/{hash}") { ActivityDetailScreen(it.arguments?.getString("hash").orEmpty()) }
-                composable(R0.SEND) { SendRecipientScreen() }
-                composable(R0.SEND_AMOUNT) { SendAmountScreen() }
-                composable(R0.SEND_PREVIEW) { SendPreviewScreen() }
-                composable(R0.SEND_SUMMARY) { SendSummaryScreen() }
-                composable(R0.CASHOUT_AMOUNT) { CashOutAmountScreen() }
-                composable(R0.CASHOUT_REVIEW) { CashOutReviewScreen() }
-                composable("cashout/order/{id}") { CashOutOrderScreen(it.arguments?.getString("id").orEmpty()) }
-                composable(R0.RECEIVE) { ReceiveScreen(LIGHTNING) }
-                composable(R0.RECEIVE_ONCHAIN) { ReceiveScreen(ONCHAIN) }
-                composable(R0.RECEIVE_AMOUNT) { ReceiveAmountScreen() }
-                composable(R0.RECEIVE_INVOICE) { ReceiveInvoiceScreen() }
-                composable(R0.RECEIVE_SUMMARY) { ReceiveSummaryScreen() }
-                composable(R0.SCAN) { ScanScreen() }
-                composable(R0.WITHDRAW) { WithdrawScreen() }
-                composable(R0.CASHU) { CashuScreen() }
-                composable("${R0.CLAIM}?from={from}&bonus={bonus}") { ClaimUsernameScreen(it.arguments?.getString("from"), it.arguments?.getString("bonus") == "1") }
-                composable("activate/{id}") { ActivateScreen(it.arguments?.getString("id").orEmpty()) }
-                composable(R0.SETTINGS) { TrackTab(R0.SETTINGS, tabShown); SettingsScreen() }
-                composable(R0.CARDS) { CardsScreen() }
-                composable(R0.SECURITY) { SecurityScreen() }
-                composable(R0.LOCKING) { LockingScreen() }
-                composable(R0.REMOTE_WALLETS) { RemoteWalletsScreen() }
-                composable("${R0.REMOTE_WALLET_ADD}?step={step}") { AddRemoteWalletScreen(it.arguments?.getString("step")) }
-                composable("sweep/{from}/{to}") { SweepScreen(it.arguments?.getString("from").orEmpty(), it.arguments?.getString("to").orEmpty()) }
-                composable("addresses/forward/{username}") { AliasTargetScreen(it.arguments?.getString("username").orEmpty()) }
-                composable("settings/remote-wallets/{id}") { RemoteWalletDetailScreen(it.arguments?.getString("id").orEmpty()) }
-                composable(R0.ONCHAIN_ADD) { AddOnchainWalletScreen() }
-                composable(R0.ONCHAIN_CREATE) { CreateOnchainWalletScreen() }
-                composable(R0.ONCHAIN_IMPORT) { ImportOnchainWalletScreen() }
-                composable("onchain/wallet/{id}") { OnchainWalletDetailScreen(it.arguments?.getString("id").orEmpty()) }
-                composable("onchain/backup/{id}") { OnchainBackupScreen(it.arguments?.getString("id").orEmpty()) }
-                composable("onchain/receive/{id}") { OnchainReceiveScreen(it.arguments?.getString("id").orEmpty()) }
-                composable("${R0.ONCHAIN_SEND}?from={from}", arguments = listOf(navArgument("from") { nullable = true; defaultValue = null })) { OnchainSendScreen(it.arguments?.getString("from")) }
-                composable(R0.ONCHAIN_SEND_AMOUNT) { OnchainSendAmountScreen() }
-                composable(R0.ONCHAIN_SEND_REVIEW) { OnchainSendReviewScreen() }
-                composable(R0.ONCHAIN_SENT) { OnchainSentScreen() }
-                composable(R0.ONCHAIN_PAYJOIN) { OnchainPayjoinScreen() }
-                composable("onchain/tx/{wallet}/{txid}") { OnchainTxScreen(it.arguments?.getString("wallet").orEmpty(), it.arguments?.getString("txid").orEmpty()) }
-                composable("onchain/psbt/{id}") { OnchainPsbtScreen(it.arguments?.getString("id").orEmpty()) }
-                composable(R0.ONCHAIN_MULTISIG) { CreateMultisigScreen() }
-                composable(R0.ONCHAIN_SETTINGS) { OnchainSettingsScreen() }
-                composable("ticker/{asset}") { TickerScreen(it.arguments?.getString("asset").orEmpty()) }
-                composable(R0.USDT_ADD) { AddUsdtWalletScreen() }
-                composable(R0.USDT_CREATE) { CreateUsdtWalletScreen() }
-                composable(R0.USDT_IMPORT) { ImportUsdtWalletScreen() }
-                composable("usdt/wallet/{id}") { UsdtWalletScreen(it.arguments?.getString("id").orEmpty()) }
-                composable("usdt/backup/{id}") { UsdtBackupScreen(it.arguments?.getString("id").orEmpty()) }
-                composable("usdt/receive/{id}") { UsdtReceiveScreen(it.arguments?.getString("id").orEmpty()) }
-                composable("${R0.USDT_SEND}?from={from}", arguments = listOf(navArgument("from") { nullable = true; defaultValue = null })) { UsdtSendScreen(it.arguments?.getString("from")) }
-                composable(R0.USDT_SEND_AMOUNT) { UsdtSendAmountScreen() }
-                composable(R0.USDT_SEND_REVIEW) { UsdtSendReviewScreen() }
-                composable(R0.USDT_SENT) { UsdtSentScreen() }
-                composable("usdt/withdraw/{id}?to={to}") { UsdtWithdrawScreen(it.arguments?.getString("id").orEmpty(), it.arguments?.getString("to").orEmpty()) }
-                composable("usdt/tx/{wallet}/{txid}") { UsdtTxScreen(it.arguments?.getString("wallet").orEmpty(), it.arguments?.getString("txid").orEmpty()) }
-                composable(R0.USDT_SETTINGS) { UsdtSettingsScreen() }
-                composable(R0.CURRENCIES) { CurrenciesScreen() }
-                composable(R0.PAYMENTS) { PaymentsScreen() }
-                composable(R0.INSTANCE) { InstanceScreen() }
-                composable(R0.DIAGNOSTICS) { DiagnosticsScreen() }
-                composable(R0.UPDATES) { UpdatesScreen() }
-                composable(R0.FEEDBACK) { FeedbackScreen() }
-                composable(R0.PLUGINS) { PluginsScreen() }
-                composable(R0.PLUGIN_ADD) { PluginAddScreen(it.arguments?.getString("url").orEmpty()) }
-                composable("poll/{slug}") { PollScreen(it.arguments?.getString("slug").orEmpty()) }
+                screen("activity/{hash}") { ActivityDetailScreen(it.arguments?.getString("hash").orEmpty()) }
+                screen(R0.SEND) { SendRecipientScreen() }
+                screen(R0.SEND_AMOUNT) { SendAmountScreen() }
+                screen(R0.SEND_PREVIEW) { SendPreviewScreen() }
+                screen(R0.SEND_SUMMARY) { SendSummaryScreen() }
+                screen(R0.CASHOUT_AMOUNT) { CashOutAmountScreen() }
+                screen(R0.CASHOUT_REVIEW) { CashOutReviewScreen() }
+                screen("cashout/order/{id}") { CashOutOrderScreen(it.arguments?.getString("id").orEmpty()) }
+                screen(R0.RECEIVE) { ReceiveScreen(LIGHTNING) }
+                screen(R0.RECEIVE_ONCHAIN) { ReceiveScreen(ONCHAIN) }
+                screen(R0.RECEIVE_AMOUNT) { ReceiveAmountScreen() }
+                screen(R0.RECEIVE_INVOICE) { ReceiveInvoiceScreen() }
+                screen(R0.RECEIVE_SUMMARY) { ReceiveSummaryScreen() }
+                screen(R0.SCAN) { ScanScreen() }
+                screen(R0.WITHDRAW) { WithdrawScreen() }
+                screen(R0.CASHU) { CashuScreen() }
+                screen("${R0.CLAIM}?from={from}&bonus={bonus}") { ClaimUsernameScreen(it.arguments?.getString("from"), it.arguments?.getString("bonus") == "1") }
+                screen("activate/{id}") { ActivateScreen(it.arguments?.getString("id").orEmpty()) }
+                screen(R0.SETTINGS) { TrackTab(R0.SETTINGS, tabShown); SettingsScreen() }
+                screen(R0.CARDS) { CardsScreen() }
+                screen(R0.SECURITY) { SecurityScreen() }
+                screen(R0.LOCKING) { LockingScreen() }
+                screen(R0.REMOTE_WALLETS) { RemoteWalletsScreen() }
+                screen("${R0.REMOTE_WALLET_ADD}?step={step}") { AddRemoteWalletScreen(it.arguments?.getString("step")) }
+                screen("sweep/{from}/{to}") { SweepScreen(it.arguments?.getString("from").orEmpty(), it.arguments?.getString("to").orEmpty()) }
+                screen("addresses/forward/{username}") { AliasTargetScreen(it.arguments?.getString("username").orEmpty()) }
+                screen("settings/remote-wallets/{id}") { RemoteWalletDetailScreen(it.arguments?.getString("id").orEmpty()) }
+                screen(R0.ONCHAIN_ADD) { AddOnchainWalletScreen() }
+                screen(R0.ONCHAIN_CREATE) { CreateOnchainWalletScreen() }
+                screen(R0.ONCHAIN_IMPORT) { ImportOnchainWalletScreen() }
+                screen("onchain/wallet/{id}") { OnchainWalletDetailScreen(it.arguments?.getString("id").orEmpty()) }
+                screen("onchain/backup/{id}") { OnchainBackupScreen(it.arguments?.getString("id").orEmpty()) }
+                screen("onchain/receive/{id}") { OnchainReceiveScreen(it.arguments?.getString("id").orEmpty()) }
+                screen("${R0.ONCHAIN_SEND}?from={from}", arguments = listOf(navArgument("from") { nullable = true; defaultValue = null })) { OnchainSendScreen(it.arguments?.getString("from")) }
+                screen(R0.ONCHAIN_SEND_AMOUNT) { OnchainSendAmountScreen() }
+                screen(R0.ONCHAIN_SEND_REVIEW) { OnchainSendReviewScreen() }
+                screen(R0.ONCHAIN_SENT) { OnchainSentScreen() }
+                screen(R0.ONCHAIN_PAYJOIN) { OnchainPayjoinScreen() }
+                screen("onchain/tx/{wallet}/{txid}") { OnchainTxScreen(it.arguments?.getString("wallet").orEmpty(), it.arguments?.getString("txid").orEmpty()) }
+                screen("onchain/psbt/{id}") { OnchainPsbtScreen(it.arguments?.getString("id").orEmpty()) }
+                screen(R0.ONCHAIN_MULTISIG) { CreateMultisigScreen() }
+                screen(R0.ONCHAIN_SETTINGS) { OnchainSettingsScreen() }
+                screen("ticker/{asset}") { TickerScreen(it.arguments?.getString("asset").orEmpty()) }
+                screen(R0.USDT_ADD) { AddUsdtWalletScreen() }
+                screen(R0.USDT_CREATE) { CreateUsdtWalletScreen() }
+                screen(R0.USDT_IMPORT) { ImportUsdtWalletScreen() }
+                screen("usdt/wallet/{id}") { UsdtWalletScreen(it.arguments?.getString("id").orEmpty()) }
+                screen("usdt/backup/{id}") { UsdtBackupScreen(it.arguments?.getString("id").orEmpty()) }
+                screen("usdt/receive/{id}") { UsdtReceiveScreen(it.arguments?.getString("id").orEmpty()) }
+                screen("${R0.USDT_SEND}?from={from}", arguments = listOf(navArgument("from") { nullable = true; defaultValue = null })) { UsdtSendScreen(it.arguments?.getString("from")) }
+                screen(R0.USDT_SEND_AMOUNT) { UsdtSendAmountScreen() }
+                screen(R0.USDT_SEND_REVIEW) { UsdtSendReviewScreen() }
+                screen(R0.USDT_SENT) { UsdtSentScreen() }
+                screen("usdt/withdraw/{id}?to={to}") { UsdtWithdrawScreen(it.arguments?.getString("id").orEmpty(), it.arguments?.getString("to").orEmpty()) }
+                screen("usdt/tx/{wallet}/{txid}") { UsdtTxScreen(it.arguments?.getString("wallet").orEmpty(), it.arguments?.getString("txid").orEmpty()) }
+                screen(R0.USDT_SETTINGS) { UsdtSettingsScreen() }
+                screen(R0.CURRENCIES) { CurrenciesScreen() }
+                screen(R0.PAYMENTS) { PaymentsScreen() }
+                screen(R0.INSTANCE) { InstanceScreen() }
+                screen(R0.DIAGNOSTICS) { DiagnosticsScreen() }
+                screen(R0.UPDATES) { UpdatesScreen() }
+                screen(R0.FEEDBACK) { FeedbackScreen() }
+                screen(R0.PLUGINS) { PluginsScreen() }
+                screen(R0.PLUGIN_ADD) { PluginAddScreen(it.arguments?.getString("url").orEmpty()) }
+                screen("poll/{slug}") { PollScreen(it.arguments?.getString("slug").orEmpty()) }
             }
             }
             }
@@ -591,9 +602,7 @@ private fun AppNavHost(container: AppContainer, loggedIn: Boolean) {
             // Over the header row (avatar/logo), so the pill never covers the balance it is announcing.
             val offline by container.session.offline.collectAsState()
             AnimatedVisibility(offline && loggedIn, Modifier.align(Alignment.TopCenter).statusBarsPadding(), enter = fadeIn(), exit = fadeOut()) {
-                Box(Modifier.clip(CircleShape).background(Glass.Dialog).glass(CircleShape, GlassLevel.Thin, tint = Lw.Orange.copy(alpha = 0.18f)).padding(horizontal = 10.dp, vertical = 3.dp).testTag("offline-badge")) {
-                    Txt(stringResource(R.string.offline_mode), size = 11.sp, color = Lw.Orange)
-                }
+                Box(Modifier.clip(CircleShape).background(Glass.Dialog).testTag("offline-badge")) { io.lawallet.wallet.ui.components.Pill(stringResource(R.string.offline_mode), Lw.Warning) }
             }
             // Only read while a notice shows; derived so a page swipe doesn't recompose the NavHost's parent every frame.
             val offLightning by remember { derivedStateOf { HomePager.page != LIGHTNING } }
@@ -623,12 +632,12 @@ private fun UpdateDialog(available: Updater.State.Available, container: AppConta
     val activity = androidx.activity.compose.LocalActivity.current
     LwAlertDialog(
         onDismissRequest = { container.updater.dismissed.value = available.version },
-        title = { Txt(stringResource(R.string.update_prompt_title), size = 16.sp, weight = FontWeight.SemiBold) },
+        title = { DialogTitle(stringResource(R.string.update_prompt_title)) },
         text = {
             Txt(
                 if (available.via == Updater.Via.PLAY) stringResource(R.string.update_available_play)
                 else stringResource(R.string.update_prompt_body, available.version, BuildConfig.VERSION_NAME),
-                color = Lw.MutedFg,
+                color = Lw.Text2,
             )
         },
         confirmButton = {
@@ -639,7 +648,6 @@ private fun UpdateDialog(available: Updater.State.Available, container: AppConta
                 activity?.let { container.updater.start(it, container.scope) }
             }, Modifier.testTag("update-prompt-update"))
         },
-        containerColor = Glass.Dialog,
     )
 }
 
@@ -648,26 +656,56 @@ private fun CrashReportDialog() {
     val context = LocalContext.current
     LwAlertDialog(
         onDismissRequest = { Diagnostics.decline() },
-        title = { Txt(stringResource(R.string.diag_prompt_title), size = 16.sp, weight = FontWeight.SemiBold) },
-        text = { Txt(stringResource(R.string.diag_prompt_body), color = Lw.MutedFg) },
+        title = { DialogTitle(stringResource(R.string.diag_prompt_title)) },
+        text = { Txt(stringResource(R.string.diag_prompt_body), color = Lw.Text2) },
         confirmButton = { ModalAction(stringResource(R.string.diag_prompt_send), { Diagnostics.accept(context) }) },
-        containerColor = Glass.Dialog,
     )
+}
+
+/**
+ * A route's tone, by its subject: Bitcoin for onchain, Tether for USDT, Bank for cashing out to pesos, and Lightning
+ * (the default) for Lightning and for LaWallet itself. The scanner keeps the tone of the Home page it opened from.
+ */
+internal fun toneOf(route: String?, args: android.os.Bundle? = null): Tone = when {
+    route == null -> Tone.Lightning
+    route.startsWith("onchain/") || route == R0.ONCHAIN_SETTINGS || route == R0.RECEIVE_ONCHAIN -> Tone.Bitcoin
+    route.startsWith("usdt/") || route == R0.USDT_SETTINGS -> Tone.Tether
+    route.startsWith("cashout/") -> Tone.Bank
+    route == R0.SCAN -> PAGE_TONES[HomePager.page]
+    route.startsWith("ticker/") -> when (args?.getString("asset")) {
+        io.lawallet.wallet.core.fx.Asset.USDT.name -> Tone.Tether
+        io.lawallet.wallet.core.fx.Asset.BTC.name -> Tone.Bitcoin
+        else -> Tone.Lightning // sats: opened from the Lightning page, under its bolt
+    }
+    route.startsWith("poll/") -> if (args?.getString("slug").orEmpty().startsWith("usdt")) Tone.Tether else Tone.Lightning
+    else -> Tone.Lightning
+}
+
+/** [tone]'s share of the light on a pager of Home's pages at [position]: 1 on its own page, fading over a page's width. */
+private fun pageWeight(tone: Tone, position: Float): Float = PAGE_TONES.indexOf(tone).let { if (it < 0) 0f else HomePager.weight(it, position) }
+
+/** A destination in its page tone ([toneOf]), for everything composed in it: buttons, switches, focus lines, dialogs (a field's selection colours follow it too). */
+private fun androidx.navigation.NavGraphBuilder.screen(
+    route: String,
+    arguments: List<androidx.navigation.NamedNavArgument> = emptyList(),
+    enterTransition: (AnimatedContentTransitionScope<androidx.navigation.NavBackStackEntry>.() -> EnterTransition?)? = null,
+    exitTransition: (AnimatedContentTransitionScope<androidx.navigation.NavBackStackEntry>.() -> ExitTransition?)? = null,
+    popEnterTransition: (AnimatedContentTransitionScope<androidx.navigation.NavBackStackEntry>.() -> EnterTransition?)? = enterTransition,
+    popExitTransition: (AnimatedContentTransitionScope<androidx.navigation.NavBackStackEntry>.() -> ExitTransition?)? = exitTransition,
+    content: @Composable AnimatedContentScope.(androidx.navigation.NavBackStackEntry) -> Unit,
+) = composable(route, arguments, enterTransition = enterTransition, exitTransition = exitTransition, popEnterTransition = popEnterTransition, popExitTransition = popExitTransition) { e ->
+    CompositionLocalProvider(LocalTone provides toneOf(route, e.arguments)) { content(e) }
 }
 
 private val PUBLIC_ROUTES = setOf(R0.LANDING, R0.SIGNUP, R0.CREATE_ACCOUNT, R0.CREATE_PASSKEY, R0.LOGIN, R0.LOGIN_NOSTR, R0.LOGIN_BUNKER, R0.LOGIN_EMAIL, R0.EMAIL_AUTH, "activate/{id}")
 
-/** wallet-loading-screen.tsx — isotype in an 80dp tile, indeterminate bar, version. */
+/** The launch screen: the logo centred on Night, a progress bar under it, the version at the bottom. */
 @Composable
 fun LoadingScreen() {
-    val brand = LocalBrand.current
     Box(Modifier.fillMaxSize()) {
-        // Same drawable + size as the system splash, so the hand-off doesn't jump.
-        Image(painterResource(R.drawable.ic_splash), null, Modifier.size(240.dp).align(Alignment.Center))
-        LinearProgressIndicator(
-            Modifier.align(Alignment.Center).offset(y = 100.dp).width(160.dp).height(4.dp).clip(RoundedCornerShape(2.dp)).testTag("splash-progress"),
-            color = brand.t400, trackColor = Color.White.copy(alpha = 0.08f),
-        )
-        Txt("v${BuildConfig.VERSION_NAME}", Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 24.dp).testTag("splash-version"), size = 12.sp, color = Lw.MutedFg)
+        // The system splash's drawable at its own size (the 288dp canvas the system shows it on), so the hand-off doesn't jump.
+        Image(painterResource(R.drawable.ic_splash), null, Modifier.align(Alignment.Center))
+        LwProgress(Modifier.align(Alignment.Center).offset(y = 100.dp).width(160.dp).testTag("splash-progress"))
+        Txt("v${BuildConfig.VERSION_NAME}", Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 24.dp).testTag("splash-version"), size = 12.sp, color = Lw.Text2)
     }
 }

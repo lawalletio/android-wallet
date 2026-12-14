@@ -4,13 +4,19 @@ import android.app.Application
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -30,6 +36,7 @@ import io.lawallet.wallet.ui.components.keypadDisplay
 import io.lawallet.wallet.ui.screens.SecretKeyReveal
 import io.lawallet.wallet.ui.theme.LaWalletTheme
 import io.lawallet.wallet.ui.theme.Lw
+import org.junit.Assert.assertFalse
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -42,7 +49,7 @@ class ComponentsScreenshotTest {
     @get:Rule val rule = createComposeRule()
 
     private fun shot(name: String, content: @Composable () -> Unit) {
-        rule.setContent { LaWalletTheme { Column(Modifier.background(Lw.Background).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) { content() } } }
+        rule.setContent { LaWalletTheme { Column(Modifier.background(Lw.Night).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) { content() } } }
         rule.waitForIdle()
         rule.onRoot().captureRoboImage("src/test/screenshots/component_$name.png")
     }
@@ -59,6 +66,21 @@ class ComponentsScreenshotTest {
     @Test fun swipeButton() = shot("swipe_button") { SwipeButton("Swipe to pay", {}, loading = false, done = false) }
 
     @Test fun buttonVariants() = shot("button_variants") { BtnVariant.entries.forEach { LwButton(it.name, {}, variant = it) } }
+
+    /** Two buttons sharing a card's width (the USDT fee card, in Spanish): the side padding gives way, the label stays whole. */
+    @Test fun buttonKeepsItsLabelInANarrowSlot() {
+        rule.setContent {
+            LaWalletTheme {
+                Row(Modifier.width(329.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    LwButton("Retirar", {}, Modifier.weight(1f), BtnVariant.Glass, icon = com.composables.icons.lucide.R.drawable.lucide_ic_arrow_up_right)
+                    LwButton("Recargar TRX", {}, Modifier.weight(1f), BtnVariant.Glass, icon = com.composables.icons.lucide.R.drawable.lucide_ic_plus)
+                }
+            }
+        }
+        val laidOut = mutableListOf<TextLayoutResult>()
+        rule.onNodeWithText("Recargar TRX", useUnmergedTree = true).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(laidOut) }
+        assertFalse("label cut", laidOut.single().isLineEllipsized(0))
+    }
 
     @Test fun paymentReceipt() = shot("payment_receipt") {
         PaymentReceiptCard(

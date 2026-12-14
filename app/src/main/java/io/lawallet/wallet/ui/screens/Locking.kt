@@ -1,7 +1,14 @@
 package io.lawallet.wallet.ui.screens
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import io.lawallet.wallet.ui.components.BtnSize
+import io.lawallet.wallet.ui.theme.LocalTone
 import io.lawallet.wallet.ui.components.SettingsPage
-import io.lawallet.wallet.ui.components.lwFieldColors
+import io.lawallet.wallet.ui.components.FieldCaption
+import io.lawallet.wallet.ui.components.IconDisc
+import io.lawallet.wallet.ui.components.LwField
+import io.lawallet.wallet.ui.theme.LwType
 import io.lawallet.wallet.ui.components.SettingsSwitchRow
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
@@ -12,14 +19,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.text.style.TextAlign
 import io.lawallet.wallet.ui.components.BrandImage
-import io.lawallet.wallet.ui.theme.GlassLevel
-import io.lawallet.wallet.ui.theme.PrismBackground
-import io.lawallet.wallet.ui.theme.glass
+import io.lawallet.wallet.ui.theme.ToneBackdrop
+import io.lawallet.wallet.ui.theme.only
+import io.lawallet.wallet.ui.theme.Tone
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -27,21 +32,17 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -54,7 +55,6 @@ import io.lawallet.wallet.ui.LocalNav
 import io.lawallet.wallet.ui.components.BtnVariant
 import io.lawallet.wallet.ui.components.GroupDivider
 import io.lawallet.wallet.ui.components.LwButton
-import io.lawallet.wallet.ui.components.LwIcon
 import io.lawallet.wallet.ui.components.MutedText
 import io.lawallet.wallet.ui.components.SettingsGroup
 import io.lawallet.wallet.ui.components.Txt
@@ -90,11 +90,12 @@ fun LockingScreen() {
             GroupDivider()
             LockToggle(R.string.lock_payments, "lock-payments", lock.payments) { set(it, lock.copy(payments = it)) }
             if (lock.payments) Column(Modifier.padding(start = 14.dp, end = 14.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(minText, { v ->
+                FieldCaption(stringResource(R.string.lock_min_amount))
+                LwField(minText, { v ->
                     minText = v.filter(Char::isDigit).take(10)
                     c.prefs.setLock(lock.copy(paymentsMinSats = minText.toLongOrNull() ?: 0))
-                }, Modifier.fillMaxWidth().testTag("lock-min-amount"), label = { Txt(stringResource(R.string.lock_min_amount)) }, singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), colors = lwFieldColors())
+                }, Modifier.fillMaxWidth().testTag("lock-min-amount"), singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), label = stringResource(R.string.lock_min_amount))
                 MutedText(stringResource(R.string.lock_min_amount_hint), size = 13.sp)
             }
         }
@@ -115,29 +116,28 @@ fun LockScreen(prompt: Boolean) {
     val c = LocalContainer.current
     val activity = LocalActivity.current as FragmentActivity
     val brand = LocalBrand.current
+    val tone = LocalTone.current
     val scope = rememberCoroutineScope()
     val title = stringResource(R.string.lock_auth_open)
     fun unlock() { scope.launch { if (AppLock.authenticate(activity, title)) c.lock.locked.value = false else activity.finish() } }
     LaunchedEffect(prompt) { if (prompt) unlock() }
     BackHandler { activity.finish() }
     Box(
-        Modifier.fillMaxSize().background(Lw.Background)
+        Modifier.fillMaxSize().background(Lw.Night)
             .clickable(remember { MutableInteractionSource() }, null) {} // swallows taps meant for the screen underneath
             .testTag("lock-screen"),
     ) {
-        PrismBackground(brand)
+        ToneBackdrop(weight = remember { only(Tone.Lightning) })
         Column(Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 24.dp)) {
-            BrandImage(brand.logotype, "logotype.svg", Modifier.padding(top = 24.dp).height(24.dp).width(110.dp).align(Alignment.CenterHorizontally), contentDescription = brand.name ?: "lawallet")
+            BrandImage(brand.logotype, R.drawable.ic_logotype, Modifier.padding(top = 24.dp).height(24.dp).width(110.dp).align(Alignment.CenterHorizontally), contentDescription = brand.name ?: "lawallet")
             Column(Modifier.fillMaxWidth().fillMaxHeight(0.5f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                Box(Modifier.size(96.dp).glass(CircleShape, GlassLevel.Strong, tint = brand.t400.copy(alpha = 0.12f)), contentAlignment = Alignment.Center) {
-                    LwIcon(L.drawable.lucide_ic_fingerprint_pattern, size = 44.dp, tint = brand.t400)
-                }
+                IconDisc(L.drawable.lucide_ic_fingerprint_pattern, size = 96.dp, tint = tone.light)
                 Spacer(Modifier.height(24.dp))
-                Txt(stringResource(R.string.lock_locked), size = 22.sp, weight = FontWeight.SemiBold)
+                Txt(stringResource(R.string.lock_locked), style = LwType.Title)
                 Spacer(Modifier.height(8.dp))
                 MutedText(stringResource(R.string.lock_locked_body), align = TextAlign.Center)
                 Spacer(Modifier.height(28.dp))
-                LwButton(stringResource(R.string.lock_unlock), ::unlock, Modifier.fillMaxWidth().testTag("lock-unlock"), BtnVariant.Theme, icon = L.drawable.lucide_ic_fingerprint_pattern)
+                LwButton(stringResource(R.string.lock_unlock), ::unlock, Modifier.fillMaxWidth().testTag("lock-unlock"), BtnVariant.Primary, icon = L.drawable.lucide_ic_fingerprint_pattern, size = BtnSize.Lg)
             }
         }
     }

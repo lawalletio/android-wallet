@@ -1,6 +1,10 @@
 package io.lawallet.wallet.ui.screens
 
-import io.lawallet.wallet.ui.components.lwFieldColors
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import io.lawallet.wallet.ui.components.BtnSize
+import io.lawallet.wallet.ui.theme.LwShape
+import io.lawallet.wallet.ui.theme.LocalTone
 import io.lawallet.wallet.ui.components.ConfirmDialog
 import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
@@ -11,7 +15,6 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.EaseOutCubic
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -46,24 +49,19 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -86,22 +84,27 @@ import io.lawallet.wallet.R
 import io.lawallet.wallet.core.nostr.Nip19
 import io.lawallet.wallet.ui.LocalContainer
 import io.lawallet.wallet.ui.LocalNav
-import io.lawallet.wallet.ui.components.BrandImage
 import io.lawallet.wallet.ui.components.BtnVariant
 import io.lawallet.wallet.ui.components.CropDialog
 import io.lawallet.wallet.ui.components.CropShape
 import io.lawallet.wallet.ui.components.ErrorText
+import io.lawallet.wallet.ui.components.FieldCaption
 import io.lawallet.wallet.ui.components.GlassIconButton
 import io.lawallet.wallet.ui.components.LwButton
+import io.lawallet.wallet.ui.components.LwField
 import io.lawallet.wallet.ui.components.LwIcon
+import io.lawallet.wallet.ui.components.LwProgress
+import io.lawallet.wallet.ui.components.SettingsGroup
+import io.lawallet.wallet.ui.components.SettingsRow
 import io.lawallet.wallet.ui.components.Txt
 import io.lawallet.wallet.ui.components.copyToClipboard
 import io.lawallet.wallet.ui.components.decodeForCrop
 import io.lawallet.wallet.ui.components.toast
 import io.lawallet.wallet.ui.sharedAvatar
 import io.lawallet.wallet.ui.theme.GlassLevel
-import io.lawallet.wallet.ui.theme.LocalBrand
 import io.lawallet.wallet.ui.theme.Lw
+import io.lawallet.wallet.ui.theme.LwType
+import io.lawallet.wallet.ui.theme.Motion
 import io.lawallet.wallet.ui.theme.glass
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -241,14 +244,14 @@ fun ProfileScreen() {
                 )
                 // Action beside the avatar: Edit ↔ Save.
                 Box(Modifier.align(Alignment.TopEnd).padding(top = bannerH + 14.dp, end = 16.dp)) {
-                    AnimatedContent(editing, transitionSpec = { (fadeIn(tween(220)) + scaleIn(initialScale = 0.9f)) togetherWith fadeOut(tween(120)) }, label = "action") { e ->
+                    AnimatedContent(editing, transitionSpec = { (fadeIn(tween(Motion.Fast)) + scaleIn(initialScale = 0.9f)) togetherWith fadeOut(tween(Motion.Control)) }, label = "action") { e ->
                         if (e) LwButton(
-                            stringResource(R.string.profile_save), ::save, Modifier.testTag("profile-save"), BtnVariant.Theme,
-                            enabled = !avatar.busy && !banner.busy && !avatar.failed && !banner.failed, loading = saving, height = 38.dp, icon = L.drawable.lucide_ic_check,
+                            stringResource(R.string.profile_save), ::save, Modifier.testTag("profile-save"), BtnVariant.Primary,
+                            enabled = !avatar.busy && !banner.busy && !avatar.failed && !banner.failed, loading = saving, size = BtnSize.Sm, icon = L.drawable.lucide_ic_check,
                         )
                         else LwButton(
-                            stringResource(R.string.profile_edit), { if (canEdit) startEdit() else nostrOnly = true }, Modifier.testTag("profile-edit"), BtnVariant.Secondary,
-                            enabled = profile != null, height = 38.dp, icon = L.drawable.lucide_ic_pencil,
+                            stringResource(R.string.profile_edit), { if (canEdit) startEdit() else nostrOnly = true }, Modifier.testTag("profile-edit"), BtnVariant.Glass,
+                            enabled = profile != null, size = BtnSize.Sm, icon = L.drawable.lucide_ic_pencil,
                         )
                     }
                 }
@@ -258,8 +261,8 @@ fun ProfileScreen() {
                 AnimatedContent(
                     editing,
                     transitionSpec = {
-                        (fadeIn(tween(240, delayMillis = 60)) + slideInVertically(tween(280, easing = EaseOutCubic)) { it / 12 }) togetherWith
-                            (fadeOut(tween(120)) + slideOutVertically(tween(160)) { -it / 16 })
+                        (fadeIn(tween(Motion.Fast, delayMillis = 60)) + slideInVertically(tween(Motion.Base, easing = Motion.Out)) { it / 12 }) togetherWith
+                            (fadeOut(tween(Motion.Control)) + slideOutVertically(tween(Motion.Control)) { -it / 16 })
                     },
                     label = "profile-body",
                 ) { e ->
@@ -274,26 +277,23 @@ fun ProfileScreen() {
                             )
                         }
                         if (loadFailed) RiseIn(1) {
-                            Row(Modifier.padding(top = 12.dp).fillMaxWidth().glass(RoundedCornerShape(16.dp), GlassLevel.Thin, tint = Lw.Orange.copy(alpha = 0.08f)).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Txt(stringResource(R.string.profile_loadFailed), Modifier.weight(1f), size = 13.sp, color = Lw.MutedFg, lineHeight = 18.sp)
-                                TextButton({ load() }, enabled = !loading) { Txt(stringResource(R.string.common_retry), color = Lw.Orange) }
+                            Row(Modifier.padding(top = 12.dp).fillMaxWidth().glass(LwShape.Control, GlassLevel.Thin, tint = Lw.Warning.copy(alpha = 0.08f)).padding(start = 14.dp, top = 8.dp, end = 4.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                LwIcon(L.drawable.lucide_ic_triangle_alert, size = 18.dp, tint = Lw.Warning)
+                                Spacer(Modifier.width(12.dp))
+                                Txt(stringResource(R.string.profile_loadFailed), Modifier.weight(1f), size = 13.sp, color = Lw.Text2, lineHeight = 18.sp)
+                                LwButton(stringResource(R.string.common_retry), { load() }, variant = BtnVariant.Text, enabled = !loading, size = BtnSize.Sm)
                             }
                         }
                         RiseIn(2) {
                             Column(Modifier.padding(top = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 val copied = stringResource(R.string.common_copied)
-                                (profile?.lud16 ?: address)?.let { InfoChip(L.drawable.lucide_ic_zap, it, Lw.Gold) { ctx.copyToClipboard(it, copied) } }
-                                npub?.let { InfoChip(L.drawable.lucide_ic_key, it.take(14) + "…" + it.takeLast(6), Lw.MutedFg, mono = true) { ctx.copyToClipboard(it, copied) } }
+                                (profile?.lud16 ?: address)?.let { InfoChip(L.drawable.lucide_ic_zap, it, LocalTone.current.light) { ctx.copyToClipboard(it, copied) } }
+                                npub?.let { InfoChip(L.drawable.lucide_ic_key_round, it.take(14) + "…" + it.takeLast(6), Lw.Text2, mono = true) { ctx.copyToClipboard(it, copied) } }
                             }
                         }
                         RiseIn(3) {
-                            Row(
-                                Modifier.padding(top = 32.dp).fillMaxWidth().glass(RoundedCornerShape(16.dp), GlassLevel.Thin).clickable { confirmLogout = true }.padding(16.dp).testTag("profile-logout"),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                LwIcon(L.drawable.lucide_ic_log_out, size = 18.dp, tint = Lw.Red)
-                                Spacer(Modifier.width(12.dp))
-                                Txt(stringResource(R.string.home_logOut), size = 15.sp, weight = FontWeight.Medium, color = Lw.Red)
+                            Box(Modifier.padding(top = 32.dp)) {
+                                SettingsGroup { SettingsRow(stringResource(R.string.home_logOut), { confirmLogout = true }, Modifier.testTag("profile-logout"), icon = L.drawable.lucide_ic_log_out, labelColor = Lw.Danger) }
                             }
                         }
                     }
@@ -332,16 +332,16 @@ fun ProfileScreen() {
 /** Wide cover: the brand's light when there's no banner, a camera badge while editing, a bar while uploading. */
 @Composable
 private fun Cover(url: String?, slot: ImageSlot, editing: Boolean, onPick: () -> Unit, modifier: Modifier) {
-    val brand = LocalBrand.current
-    val shape = RoundedCornerShape(24.dp)
+    val tone = LocalTone.current
+    val shape = LwShape.Panel
     Box(
         modifier.clip(shape)
-            .background(Brush.linearGradient(listOf(brand.t400.copy(alpha = 0.55f), brand.t200.copy(alpha = 0.18f), Lw.NwcPurple.copy(alpha = 0.30f))))
-            .border(1.dp, Color.White.copy(alpha = 0.08f), shape)
+            .background(Brush.linearGradient(listOf(tone.base.copy(alpha = 0.55f), tone.dark.copy(alpha = 0.18f), tone.light.copy(alpha = 0.30f))))
+            .border(1.dp, Lw.RimSoft, shape)
             .clickable(enabled = editing && !slot.busy, onClick = onPick)
             .testTag("profile-cover"),
     ) {
-        Crossfade(slot.preview ?: url, Modifier.fillMaxSize(), tween(350), label = "cover") { model ->
+        Crossfade(slot.preview ?: url, Modifier.fillMaxSize(), tween(Motion.Base), label = "cover") { model ->
             when (model) {
                 is ImageBitmap -> Image(model, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                 is String -> AsyncImage(model, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
@@ -358,11 +358,11 @@ private fun Cover(url: String?, slot: ImageSlot, editing: Boolean, onPick: () ->
 /** The avatar the Home header hands over: ringed in the background colour so it sits cut into the cover. */
 @Composable
 private fun Avatar(url: String?, slot: ImageSlot, editing: Boolean, onPick: () -> Unit, modifier: Modifier) {
-    val brand = LocalBrand.current
-    val progress by animateFloatAsState(slot.progress ?: 0f, tween(200), label = "avatarProgress")
+    val tone = LocalTone.current
+    val progress by animateFloatAsState(slot.progress ?: 0f, tween(Motion.Fast), label = "avatarProgress")
     Box(modifier.size(AvatarSize), contentAlignment = Alignment.Center) {
         Box(
-            Modifier.sharedAvatar().fillMaxSize().clip(CircleShape).background(Lw.Background).padding(4.dp).glass(CircleShape)
+            Modifier.sharedAvatar().fillMaxSize().clip(CircleShape).background(Lw.Night).padding(4.dp).glass(CircleShape)
                 .clickable(enabled = editing && !slot.busy, onClick = onPick).testTag("profile-avatar"),
             contentAlignment = Alignment.Center,
         ) {
@@ -374,13 +374,13 @@ private fun Avatar(url: String?, slot: ImageSlot, editing: Boolean, onPick: () -
                     ImageRequest.Builder(LocalPlatformContext.current).data(model).placeholderMemoryCacheKey(model).build(), null,
                     Modifier.fillMaxSize().clip(CircleShape), contentScale = ContentScale.Crop,
                 )
-                else -> BrandImage(brand.isotype, "isotype.svg", Modifier.padding(22.dp).fillMaxSize())
+                else -> LwIcon(L.drawable.lucide_ic_user_round, size = 48.dp, tint = Lw.Text2) // the same glyph Home's avatar flies in with
             }
             EditBadge(editing, slot, stringResource(R.string.profile_changeAvatar), Modifier, compact = true)
         }
         // Upload ring hugging the avatar.
         if (slot.progress != null) CircularProgressIndicator(
-            { progress }, Modifier.fillMaxSize(), color = brand.t400, strokeWidth = 3.dp, trackColor = Color.White.copy(alpha = 0.12f),
+            { progress }, Modifier.fillMaxSize(), color = tone.base, strokeWidth = 3.dp, trackColor = Color.White.copy(alpha = 0.12f),
         )
     }
 }
@@ -388,8 +388,8 @@ private fun Avatar(url: String?, slot: ImageSlot, editing: Boolean, onPick: () -
 /** Camera badge on an editable image; turns into a retry hint after a failed upload. */
 @Composable
 private fun EditBadge(editing: Boolean, slot: ImageSlot, label: String, modifier: Modifier, compact: Boolean = false) {
-    AnimatedVisibility(editing && !slot.busy, modifier, enter = fadeIn(tween(200)) + scaleIn(initialScale = 0.7f), exit = fadeOut(tween(120)) + scaleOut(targetScale = 0.8f)) {
-        val tint = if (slot.failed) Lw.Red.copy(alpha = 0.25f) else null
+    AnimatedVisibility(editing && !slot.busy, modifier, enter = fadeIn(tween(Motion.Fast)) + scaleIn(initialScale = 0.7f), exit = fadeOut(tween(Motion.Control)) + scaleOut(targetScale = 0.8f)) {
+        val tint = if (slot.failed) Lw.Danger.copy(alpha = 0.25f) else null
         if (compact) Box(Modifier.size(44.dp).glass(CircleShape, GlassLevel.Strong, tint = tint).background(Color.Black.copy(alpha = 0.25f), CircleShape), contentAlignment = Alignment.Center) {
             LwIcon(if (slot.failed) L.drawable.lucide_ic_refresh_cw else L.drawable.lucide_ic_camera, size = 20.dp, contentDescription = label)
         }
@@ -404,8 +404,8 @@ private fun EditBadge(editing: Boolean, slot: ImageSlot, label: String, modifier
 @Composable
 private fun UploadBar(progress: Float?, modifier: Modifier) {
     AnimatedVisibility(progress != null, modifier, enter = fadeIn(), exit = fadeOut(tween(400))) {
-        val p by animateFloatAsState(progress ?: 1f, tween(200), label = "coverProgress")
-        LinearProgressIndicator({ p }, Modifier.fillMaxWidth().height(4.dp).clip(CircleShape), color = LocalBrand.current.t400, trackColor = Color.White.copy(alpha = 0.18f), drawStopIndicator = {})
+        val p by animateFloatAsState(progress ?: 1f, tween(Motion.Fast), label = "coverProgress")
+        LwProgress(Modifier.fillMaxWidth()) { p }
     }
 }
 
@@ -417,50 +417,58 @@ private fun Details(displayName: String?, handle: String?, nip05: String?, about
         }
         return
     }
-    Txt(displayName ?: stringResource(R.string.profile_unnamed), Modifier.testTag("profile-name"), size = 26.sp, weight = FontWeight.SemiBold, letterSpacing = (-0.4).sp, maxLines = 2)
+    Txt(displayName ?: stringResource(R.string.profile_unnamed), Modifier.testTag("profile-name"), maxLines = 2, style = LwType.Title)
     val sub = listOfNotNull(handle?.let { "@$it" }, nip05?.removePrefix("_@"))
     if (sub.isNotEmpty()) Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Txt(sub.joinToString("  ·  "), Modifier.weight(1f, fill = false), size = 14.sp, color = Lw.MutedFg, maxLines = 1)
-        if (nip05 != null) { Spacer(Modifier.width(6.dp)); LwIcon(L.drawable.lucide_ic_badge_check, size = 15.dp, tint = LocalBrand.current.t400) }
+        Txt(sub.joinToString("  ·  "), Modifier.weight(1f, fill = false), size = 14.sp, color = Lw.Text3, maxLines = 1)
+        if (nip05 != null) { Spacer(Modifier.width(6.dp)); LwIcon(L.drawable.lucide_ic_badge_check, size = 15.dp, tint = LocalTone.current.light) }
     }
-    if (!about.isNullOrBlank()) Txt(about, Modifier.padding(top = 14.dp).testTag("profile-about"), size = 15.sp, lineHeight = 22.sp, color = Lw.Foreground.copy(alpha = 0.9f))
+    if (!about.isNullOrBlank()) Txt(about, Modifier.padding(top = 14.dp).testTag("profile-about"), size = 15.sp, lineHeight = 22.sp)
 }
 
 @Composable
 private fun EditForm(displayName: String, onDisplayName: (String) -> Unit, name: String, onName: (String) -> Unit, about: String, onAbout: (String) -> Unit, error: String?, enabled: Boolean) {
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        val shape = RoundedCornerShape(14.dp)
-        OutlinedTextField(displayName, { onDisplayName(it.take(64)) }, Modifier.fillMaxWidth().testTag("profile-displayName"), enabled = enabled, label = { Txt(stringResource(R.string.profile_displayName)) }, singleLine = true, shape = shape, colors = lwFieldColors())
-        OutlinedTextField(name, { onName(it.take(32).replace(" ", "")) }, Modifier.fillMaxWidth().testTag("profile-username"), enabled = enabled, label = { Txt(stringResource(R.string.profile_username)) }, prefix = { Txt("@", color = Lw.MutedFg) }, singleLine = true, shape = shape, colors = lwFieldColors())
-        OutlinedTextField(
-            about, { onAbout(it.take(500)) }, Modifier.fillMaxWidth().testTag("profile-aboutField"), enabled = enabled, label = { Txt(stringResource(R.string.profile_about)) },
-            placeholder = { Txt(stringResource(R.string.profile_aboutHint), color = Lw.MutedFg) }, minLines = 3, maxLines = 8, shape = shape, colors = lwFieldColors(),
-            supportingText = { Txt("${about.length}/500", Modifier.fillMaxWidth(), size = 11.sp, color = Lw.MutedFg, align = androidx.compose.ui.text.style.TextAlign.End) },
-        )
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            FieldCaption(stringResource(R.string.profile_displayName))
+            LwField(displayName, { onDisplayName(it.take(64)) }, Modifier.fillMaxWidth().testTag("profile-displayName"), enabled = enabled, singleLine = true, label = stringResource(R.string.profile_displayName))
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            FieldCaption(stringResource(R.string.profile_username))
+            LwField(name, { onName(it.take(32).replace(" ", "")) }, Modifier.fillMaxWidth().testTag("profile-username"), enabled = enabled, prefix = { Txt("@", color = Lw.Text2) }, singleLine = true, label = stringResource(R.string.profile_username))
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            FieldCaption(stringResource(R.string.profile_about))
+            LwField(
+                about, { onAbout(it.take(500)) }, Modifier.fillMaxWidth().testTag("profile-aboutField"), enabled = enabled,
+                placeholder = { Txt(stringResource(R.string.profile_aboutHint), color = Lw.Text3) }, minLines = 3, maxLines = 8,
+                supportingText = { Txt("${about.length}/500", Modifier.fillMaxWidth(), size = 11.sp, color = Lw.Text3, align = androidx.compose.ui.text.style.TextAlign.End) }, label = stringResource(R.string.profile_about),
+            )
+        }
         ErrorText(error, Modifier.fillMaxWidth())
     }
 }
 
 @Composable
 private fun InfoChip(icon: Int, text: String, tint: Color, mono: Boolean = false, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().glass(RoundedCornerShape(16.dp), GlassLevel.Thin).clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().glass(LwShape.Control, GlassLevel.Thin).clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         LwIcon(icon, size = 16.dp, tint = tint)
         Spacer(Modifier.width(10.dp))
         Txt(text, Modifier.weight(1f), size = 14.sp, mono = mono, maxLines = 1)
-        LwIcon(R.drawable.ic_copy, size = 15.dp, tint = Lw.MutedFg)
+        LwIcon(R.drawable.ic_copy, size = 15.dp, tint = Lw.Text2)
     }
 }
 
 @Composable
 private fun Shimmer(width: Dp, height: Dp) {
-    val a by rememberInfiniteTransition(label = "shimmer").animateFloat(0.05f, 0.12f, infiniteRepeatable(tween(800, easing = LinearEasing), RepeatMode.Reverse), label = "a")
-    Box(Modifier.width(width).height(height).clip(RoundedCornerShape(8.dp)).background(Color.White.copy(alpha = a)))
+    val a = rememberInfiniteTransition(label = "shimmer").animateFloat(0.05f, 0.12f, infiniteRepeatable(tween(800, easing = LinearEasing), RepeatMode.Reverse), label = "a")
+    Box(Modifier.width(width).height(height).clip(LwShape.Small).drawBehind { drawRect(Color.White, alpha = a.value) })
 }
 
 /** Staggered entrance once the avatar has landed: each block rises and fades in, [index] × 50ms apart. */
 @Composable
 private fun RiseIn(index: Int, content: @Composable () -> Unit) {
     val t = remember { Animatable(0f) }
-    LaunchedEffect(Unit) { delay(120L + index * 50L); t.animateTo(1f, tween(380, easing = EaseOutCubic)) }
+    LaunchedEffect(Unit) { delay(120L + index * 50L); t.animateTo(1f, tween(380, easing = Motion.Out)) }
     Column(Modifier.graphicsLayer { alpha = t.value; translationY = (1f - t.value) * 18.dp.toPx() }) { content() }
 }

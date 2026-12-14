@@ -1,13 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Themed (Android 13+) icon layer: same geometry, single colour. -->
+<!-- Themed (Android 13+) icon layer: the one-colour isotype. Generated from the brand kit (github.com/lawalletio/branding, logo/svg). Never redraw or recolour: regenerate. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
-    <group android:translateX="43.840" android:translateY="33.891" android:scaleX="0.30011" android:scaleY="0.30011">
+    <group android:translateX="43.622" android:translateY="32.400" android:scaleX="0.32693" android:scaleY="0.32693">
         <group android:translateX="-981.4" android:translateY="-0.97">
-            <path android:fillColor="#FFFFFFFF" android:pathData="M1003.53,83.69c4.44,0,8.06,3.61,8.06,8.06s-3.61,8.06-8.06,8.06v33.3c22.8,0,41.36-18.55,41.36-41.36,0-9.25-3.06-17.81-8.21-24.71-7.55,10.1-19.6,16.65-33.15,16.65Z" />
-            <path android:fillColor="#FFFFFFFF" android:pathData="M1036.68,67.04c5.16-6.9,8.21-15.45,8.21-24.71,0-22.8-18.55-41.36-41.36-41.36v33.3c4.44,0,8.06,3.61,8.06,8.06s-3.61,8.06-8.06,8.06c13.55,0,25.6,6.55,33.15,16.65Z" />
-            <path android:fillColor="#FFFFFFFF" android:pathData="M1036.68,67.04c-7.55-10.1-19.6-16.65-33.15-16.65h-22.13v33.3h22.13c13.55,0,25.6-6.55,33.15-16.65Z" />
+            <path android:fillColor="#FFFFFFFF" android:pathData="M1036.67 67.03C1029.13 56.95 1017.08 50.38 1003.53 50.38L981.39 50.38L981.39 83.7L1003.53 83.7C1017.08 83.7 1029.13 77.13 1036.67 67.03" />
+            <path android:fillColor="#FFFFFFFF" android:pathData="M1011.57 92.04C1011.41 96.35 1007.88 99.81 1003.53 99.81L1003.53 133.11C1026.33 133.11 1044.89 114.55 1044.89 91.75C1044.89 86.17 1043.77 80.85 1041.76 76C1034.67 85.17 1023.85 91.29 1011.57 92.04" />
+            <path android:fillColor="#FFFFFFFF" android:pathData="M1011.57 42.04C1011.41 37.73 1007.88 34.27 1003.53 34.27L1003.53 0.97C1026.33 0.97 1044.89 19.53 1044.89 42.33C1044.89 47.91 1043.77 53.23 1041.76 58.08C1034.67 48.91 1023.85 42.79 1011.57 42.04" />
         </group>
     </group>
 </vector>

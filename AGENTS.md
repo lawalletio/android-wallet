@@ -29,6 +29,7 @@ scripts/plugins-dev.py                     # serve plugins-dev/ (gitignored) to 
 scripts/build-payjoin-ffi.sh               # rebuild the Payjoin Dev Kit .so files (jniLibs) and org/payjoindevkit bindings (generated)
 scripts/build-shrincs-ffi.sh               # rebuild libshrincs_ffi (SHRINCS signatures: jniLibs, org/shrincs bindings, host libs for JVM tests)
 scripts/release-image.py 1.9.1                # release social card: docs/releases/v<version>.json → .png (2400×1350)
+scripts/brand-assets.py <branding>/logo/svg    # regenerate the logo, isotype, launcher icon and splash vectors from the brand kit
 ```
 
 - Tests: [docs/testing.md](docs/testing.md). A `fix(...)` commit ships with a regression test named
@@ -68,8 +69,8 @@ All app code is in the single `:app` module, package `io.lawallet.wallet`
 | `service/` | foreground payment listener, notifications, payment sounds |
 | `ui/AppNav.kt` | every route (the `R0` constants) and the `NavHost` |
 | `ui/screens` | one file per `/wallet` route or feature |
-| `ui/components` | shared UI: `Basics.kt` (`Txt`, `LwButton`, `LwCard`, `SettingsRow`, `SettingsSwitchRow`, `SettingsPage`, `toastError`, …), `LwDialog.kt` (`LwAlertDialog`, `ConfirmDialog`, `DialogTitle`, `LwBottomSheet`), `Forms.kt` (`lwFieldColors`, `TextPrompt`, `TabSwitch`, `FieldCaption`) |
-| `ui/theme` | `Lw` colours/typography, `Glass` frosted surfaces |
+| `ui/components` | shared UI: `Basics.kt` (`Txt`, `LwButton`, `LwCard`, `SettingsRow`, `SettingsSwitchRow`, `SettingsPage`, `toastError`, …), `LwDialog.kt` (`LwAlertDialog`, `ConfirmDialog`, `DialogTitle`, `LwBottomSheet`), `Forms.kt` (`LwField`, `TextPrompt`, `TabSwitch`, `FieldCaption`) |
+| `ui/theme` | the brand ([DESIGN.md](DESIGN.md)): `Lw` colours, `Tone` (a network's colour) and `LocalTone`, `LwType` (Geist, Geist Mono), `LwShape`, `Motion`; surfaces `card()`, `glass()`, `litFill()`, `frosted()`; the page light `ToneBackdrop` |
 
 Tests ([docs/testing.md](docs/testing.md)): JVM, Robolectric and Compose flow tests with screenshot goldens in
 `app/src/test`; on-device and e2e tests in `app/src/androidTest`; `FakeInstance` / `FakeNwcWallet` / `TestContainer`
@@ -85,7 +86,16 @@ shared by both in `app/src/sharedTest`.
   `toastError`. Remote wallets (list cache, balances, primary, wallet by id) go through `c.remoteWallets`, never the
   prefs cache directly. A single-field modal autofocuses
   with `Modifier.autoFocus()`.
-- **New screen:** add a constant to `R0` in `AppNav.kt`, a `composable(...)` entry, and the screen in `ui/screens`.
+- **The look is the brand kit** ([lawalletio/branding](https://github.com/lawalletio/branding), its guidelines copied
+  to [DESIGN.md](DESIGN.md)). Dark only, on `Lw.Night`. One tone per page: read it with `LocalTone.current`
+  (`base` for fills, `light` for text and icons), never a fixed network colour; `toneOf` in `AppNav.kt` picks a
+  route's tone and `AppNavHost` lights the page with it. A community's colours do not style the app (its name and
+  images still show). Sizes, radii and timings come from `LwType`, `LwShape` and `Motion`. A group of content is a
+  `card()`, a control or anything floating is `glass()`, the main action is `LwButton` (`Primary`, `BtnSize.Lg`), a
+  field is `LwField` under a `FieldCaption`, a section label is `MonoLabel`. Green, red and amber are states
+  (`Lw.Success`, `Lw.Danger`, `Lw.Warning`) and always come with an icon, a sign or a word. No coloured glows.
+- **New screen:** add a constant to `R0` in `AppNav.kt`, a `screen(...)` entry (it gives the destination its tone;
+  add the route to `toneOf` if it is not a Lightning one), and the screen in `ui/screens`.
 - **Strings:** never hard-code user-facing text. `res/values*/strings_web.xml` is **generated** from the web i18n by
   `scripts/i18n2xml.ts` — don't edit it by hand. Android-only strings go in `res/values/strings.xml` **and**
   `res/values-es/strings.xml`. In Compose, resolve them with `stringResource` (lint rejects `context.getString` in

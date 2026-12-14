@@ -1024,4 +1024,6 @@
     <string name="ticker_low">Mínimo</string>
     <string name="ticker_error">No se pudo cargar el gráfico. Tocá para reintentar.</string>
     <string name="ticker_sources">Operaciones en vivo de Kraken, historial de CoinGecko, cotizaciones de Yadio.</string>
+    <string name="field_invalid">Entrada no válida</string>
+    <string name="security_revoke">Revocar</string>
 </resources>

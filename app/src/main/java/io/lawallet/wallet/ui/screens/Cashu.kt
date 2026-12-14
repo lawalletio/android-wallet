@@ -1,11 +1,13 @@
 package io.lawallet.wallet.ui.screens
 
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.runtime.setValue
+import io.lawallet.wallet.ui.components.BtnSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -13,7 +15,6 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.layout.layout
 import io.lawallet.wallet.ui.components.SettingsGroup
 import io.lawallet.wallet.ui.components.SettingsRow
@@ -39,7 +40,6 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
@@ -58,7 +58,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -76,7 +75,9 @@ import io.lawallet.wallet.ui.components.ScreenHeader
 import io.lawallet.wallet.ui.components.Txt
 import io.lawallet.wallet.ui.components.keypadDisplay
 import io.lawallet.wallet.ui.goHome
-import io.lawallet.wallet.ui.theme.Lw
+import io.lawallet.wallet.ui.theme.LwType
+import io.lawallet.wallet.ui.theme.Motion
+import io.lawallet.wallet.ui.components.MonoLabel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.PI
@@ -137,16 +138,16 @@ fun CashuScreen() {
             CashuCoin(phase, Modifier.size(260.dp)) {
                 scope.launch { delay(300); c.flow.cashu = null; nav.goHome() }
             }
-            AnimatedContent(phase, transitionSpec = { fadeIn(tween(240, 80)) togetherWith fadeOut(tween(160)) }, label = "cashu-text") { p ->
+            AnimatedContent(phase, transitionSpec = { fadeIn(tween(Motion.Fast, 80)) togetherWith fadeOut(tween(Motion.Control)) }, label = "cashu-text") { p ->
                 Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                     if (p == "form") {
                         AmountDisplay(keypadDisplay(token.amount.toString(), "SAT"), "sats")
                         if (memo != null) MutedText("“$memo”", Modifier.padding(top = 4.dp), align = TextAlign.Center)
                     } else {
-                        Txt(stringResource(if (p == "claiming") R.string.cashu_eyebrowClaiming else R.string.cashu_eyebrowClaimed), size = 15.sp, weight = FontWeight.Medium, color = Lw.MutedFg)
+                        MonoLabel(stringResource(if (p == "claiming") R.string.cashu_eyebrowClaiming else R.string.cashu_eyebrowClaimed))
                         Txt(
                             stringResource(when (p) { "claiming" -> R.string.cashu_melting; "won" -> R.string.cashu_won; else -> R.string.withdraw_celebration_onItsWay }),
-                            Modifier.padding(vertical = 6.dp).testTag("cashu-phase-$p"), size = 28.sp, weight = FontWeight.SemiBold, align = TextAlign.Center,
+                            Modifier.padding(vertical = 6.dp).testTag("cashu-phase-$p"), style = LwType.Title, align = TextAlign.Center,
                         )
                         MutedText(
                             when (p) {
@@ -159,7 +160,7 @@ fun CashuScreen() {
                 }
             }
         }
-        AnimatedVisibility(form, enter = fadeIn() + expandVertically(), exit = fadeOut(tween(180)) + shrinkVertically(tween(420, easing = FastOutSlowInEasing))) {
+        AnimatedVisibility(form, enter = fadeIn() + expandVertically(), exit = fadeOut(tween(Motion.Fast)) + shrinkVertically(tween(420, easing = FastOutSlowInEasing))) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     SettingsGroup(stringResource(R.string.cashu_mint)) {
@@ -175,19 +176,19 @@ fun CashuScreen() {
     }
 }
 
-/** Tall pill CTA that folds into a round spinner while [loading]. The width animates in layout, not composition. */
+/** Tall pill CTA that folds around its spinner while [loading]. The width animates in layout, not composition. */
 @Composable
 private fun MorphButton(text: String, loading: Boolean, enabled: Boolean, onClick: () -> Unit, modifier: Modifier) {
     BoxWithConstraints(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        val width = animateDpAsState(if (loading) 60.dp else maxWidth, spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow), label = "cta-width")
+        val width = animateDpAsState(if (loading) BtnSize.Lg.pad * 2 + BtnSize.Lg.icon else maxWidth, Motion.touch(), label = "cta-width")
         LwButton(
-            text, onClick,
-            Modifier.layout { m, cs ->
+            if (loading) "" else text, onClick, // folded: the spinner alone, the label still its name for a screen reader
+            Modifier.semantics { if (loading) contentDescription = text }.layout { m, cs ->
                 val w = width.value.roundToPx()
                 val p = m.measure(cs.copy(minWidth = w, maxWidth = w))
                 layout(p.width, p.height) { p.place(0, 0) }
             },
-            BtnVariant.Theme, enabled = enabled, loading = loading, height = 60.dp, shape = CircleShape, textSize = 17.sp,
+            BtnVariant.Primary, enabled = enabled, loading = loading, size = BtnSize.Lg,
         )
     }
 }
@@ -283,17 +284,12 @@ private fun CashuCoin(phase: String, modifier: Modifier, onDone: () -> Unit) {
         val glassesAt = grid + Offset(cell * 3.1f, cell * 7f)
         val face = Brush.radialGradient(listOf(PurpleLight, Purple, PurpleDark), center + Offset(-r * 0.35f, -r * 0.4f), r * 1.5f)
         val back = Brush.radialGradient(listOf(Purple, PurpleDark, PurpleRim), center + Offset(r * 0.3f, -r * 0.3f), r * 1.5f)
-        val glow = Brush.radialGradient(listOf(PurpleLight.copy(alpha = 0.6f), Color.Transparent), center, r * 2.2f)
         val dust = listOf(Cream, NUT_COLORS.getValue('f'), PurpleLight, NUT_COLORS.getValue('e'))
         onDrawBehind {
             val t = orbit.value
             val w = win.value
             val a = Math.toRadians(flip.value.toDouble())
             val pop = sin(PI.toFloat() * w.seg(0f, 0.2f))
-
-            // Glow: breathes while melting, flares on the win.
-            val breathe = 1f + 0.08f * sin(2 * PI.toFloat() * t * 2)
-            drawCircle(glow, r * 2.2f * (breathe + 0.5f * pop), center, alpha = 0.7f + 0.3f * pop)
 
             // The melt: ecash pixels spiral in from all around and dissolve at the rim.
             val gone = (1f - w.seg(0f, 0.1f)) * (if (idle) 0.45f else 1f)

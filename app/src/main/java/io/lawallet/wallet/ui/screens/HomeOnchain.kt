@@ -1,6 +1,15 @@
 package io.lawallet.wallet.ui.screens
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import io.lawallet.wallet.ui.components.SectionHeader
+import io.lawallet.wallet.ui.components.BtnSize
+import io.lawallet.wallet.ui.theme.LwShape
+import io.lawallet.wallet.ui.theme.LocalTone
+import io.lawallet.wallet.ui.theme.Motion
+import io.lawallet.wallet.ui.theme.card
 import io.lawallet.wallet.ui.components.Callout
+import io.lawallet.wallet.ui.components.IconDisc
 import io.lawallet.wallet.ui.components.Pill
 import io.lawallet.wallet.ui.components.TextPrompt
 import io.lawallet.wallet.ui.components.DialogTitle
@@ -9,9 +18,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -27,7 +34,6 @@ import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -52,16 +58,15 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -133,19 +138,27 @@ internal fun onchainSubtitle(w: OnchainWallet, chain: Boolean = true): String {
 
 /** "Signet": says a wallet's coins are test coins, wherever it shows. */
 @Composable
-internal fun SignetBadge(chain: Chain, modifier: Modifier = Modifier) = Box(modifier.testTag("signet-badge")) { Pill(chainName(chain), chainTone(chain)) }
+internal fun SignetBadge(chain: Chain, modifier: Modifier = Modifier) = Box(modifier.testTag("signet-badge")) { Pill(chainName(chain), chainTone(chain).light) }
 
 /** The wallet's tile: the ₿ for keys held here, an eye for watch-only, a mask for silent payments (either). */
 @Composable
-internal fun OnchainMark(w: OnchainWallet, size: Int, sel: Float = 1f) {
-    val accent = lerp(Lw.MutedFg, chainTone(w.chain), sel)
+internal fun OnchainMark(w: OnchainWallet, size: Int, sel: Float = 1f) = OnchainMark(w, size) { sel }
+
+/** [OnchainMark] with [sel] read when drawing: a card changing state repaints its tile without recomposing. */
+@Composable
+private fun OnchainMark(w: OnchainWallet, size: Int, sel: () -> Float) {
+    val own = chainTone(w.chain).base
     Box(
-        Modifier.size(size.dp).clip(RoundedCornerShape((size * 0.32f).dp))
-            .background(Brush.linearGradient(listOf(accent.copy(alpha = 0.16f + 0.2f * sel), accent.copy(alpha = 0.06f + 0.04f * sel)))),
+        Modifier.size(size.dp).clip(RoundedCornerShape((size * 0.32f).dp)).drawBehind {
+            val s = sel().coerceIn(0f, 1f)
+            val accent = lerp(Lw.Neutral400, own, s)
+            drawRect(Brush.linearGradient(listOf(accent.copy(alpha = 0.18f + 0.18f * s), accent.copy(alpha = 0.06f + 0.04f * s))))
+        },
         contentAlignment = Alignment.Center,
     ) {
         val icon = when { w.silent -> L.drawable.lucide_ic_venetian_mask; w.multisig -> L.drawable.lucide_ic_users; w.watchOnly -> L.drawable.lucide_ic_eye; w.p2mr -> L.drawable.lucide_ic_atom; else -> L.drawable.lucide_ic_bitcoin }
-        LwIcon(icon, size = (size * 0.5f).dp, tint = lerp(Lw.MutedFg, chainTone(w.chain), 0.4f + 0.6f * sel))
+        // Its chain's colour even stepped back, only dimmer: a test wallet never reads as bitcoin, nor bitcoin as grey.
+        LwIcon(icon, Modifier.graphicsLayer { alpha = 0.5f + 0.5f * sel().coerceIn(0f, 1f) }, size = (size * 0.5f).dp, tint = own)
     }
 }
 
@@ -288,7 +301,7 @@ internal fun OnchainPage(current: Boolean, anchors: HomePages) {
                 when {
                     wallets.isEmpty() -> OnchainCta(Modifier.revealAside(reveal), { nav.navigate(R0.ONCHAIN_CREATE) }, { nav.navigate(R0.ONCHAIN_IMPORT) })
                     primary?.backedUp == false -> Callout(
-                        L.drawable.lucide_ic_shield_alert, stringResource(R.string.onchain_backup_nudge), Lw.Bitcoin, { nav.navigate(R0.onchainBackup(primary.id)) },
+                        L.drawable.lucide_ic_shield_alert, stringResource(R.string.onchain_backup_nudge), Lw.Warning, { nav.navigate(R0.onchainBackup(primary.id)) },
                         Modifier.revealAside(reveal).padding(start = 16.dp, end = 16.dp, top = 12.dp).testTag("onchain-backup-nudge"),
                     )
                 }
@@ -305,7 +318,7 @@ internal fun OnchainPage(current: Boolean, anchors: HomePages) {
                 }) {
                     val txs = primary?.let { states[it.id]?.txs }.orEmpty()
                     if (primary == null || txs.isEmpty()) AssetActivity(sheet, stringResource(if (wallets.isNotEmpty()) R.string.onchain_activity_empty else R.string.onchain_activity_noWallet), Modifier.pinned(anchors, ONCHAIN))
-                    else OnchainActivity(sheet, primary, txs, Modifier.pinned(anchors, ONCHAIN))
+                    else OnchainActivity(sheet, primary, txs, Modifier.pinned(anchors, ONCHAIN), current)
                 }
             },
         )
@@ -362,7 +375,7 @@ private fun FaucetButton(w: OnchainWallet, modifier: Modifier) {
                 }
             }
         },
-        modifier.fillMaxWidth().testTag("onchain-faucet"), BtnVariant.Secondary, loading = busy, height = 44.dp, icon = L.drawable.lucide_ic_droplet,
+        modifier.fillMaxWidth().testTag("onchain-faucet"), BtnVariant.Glass, loading = busy, size = BtnSize.Md, icon = L.drawable.lucide_ic_droplet,
     )
 }
 
@@ -370,17 +383,17 @@ private fun FaucetButton(w: OnchainWallet, modifier: Modifier) {
 private fun OnchainCta(modifier: Modifier, onCreate: () -> Unit, onImport: () -> Unit) {
     Column(
         modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp).fillMaxWidth()
-            .glass(RoundedCornerShape(24.dp), tint = Lw.Bitcoin.copy(alpha = 0.07f)).padding(12.dp).testTag("onchain-cta"),
+            .card().padding(12.dp).testTag("onchain-cta"),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Row(Modifier.padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            LwIcon(L.drawable.lucide_ic_bitcoin, size = 18.dp, tint = Lw.Bitcoin)
+            LwIcon(L.drawable.lucide_ic_bitcoin, size = 18.dp, tint = LocalTone.current.light)
             Spacer(Modifier.width(8.dp))
             Txt(stringResource(R.string.onchain_cta_title), size = 14.sp, weight = FontWeight.SemiBold)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            LwButton(stringResource(R.string.onchain_create), onCreate, Modifier.weight(1f).testTag("onchain-cta-create"), BtnVariant.Secondary, height = 40.dp, icon = L.drawable.lucide_ic_plus)
-            LwButton(stringResource(R.string.onchain_import), onImport, Modifier.weight(1f).testTag("onchain-cta-import"), BtnVariant.Secondary, height = 40.dp, icon = L.drawable.lucide_ic_import)
+            LwButton(stringResource(R.string.onchain_create), onCreate, Modifier.weight(1f).testTag("onchain-cta-create"), BtnVariant.Glass, size = BtnSize.Md, icon = L.drawable.lucide_ic_plus)
+            LwButton(stringResource(R.string.onchain_import), onImport, Modifier.weight(1f).testTag("onchain-cta-import"), BtnVariant.Glass, size = BtnSize.Md, icon = L.drawable.lucide_ic_import)
         }
     }
 }
@@ -391,13 +404,16 @@ internal fun AssetActivity(sheet: ActivitySheet, empty: String, pin: Modifier) {
     Column(Modifier.fillMaxSize().padding(top = 16.dp)) {
         Box(Modifier.align(Alignment.CenterHorizontally).then(pin).size(36.dp, 4.dp).graphicsLayer { alpha = 0.16f + 0.24f * sheet.progress }.background(Color.White, CircleShape))
         SheetTitle(sheet, pin)
-        Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth().glass(RoundedCornerShape(24.dp), GlassLevel.Thin).padding(vertical = 28.dp, horizontal = 16.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth().glass(LwShape.Panel, GlassLevel.Thin).padding(vertical = 28.dp, horizontal = 16.dp), contentAlignment = Alignment.Center) {
             MutedText(empty, align = TextAlign.Center)
         }
     }
 }
 
-/** Lightning's card, in Bitcoin orange: the primary lit, the rest stepped back. Tap = make primary (or open it), hold = menu. */
+/**
+ * Lightning's card, in its chain's tone (Bitcoin orange, or a test chain's own): the primary lit, the rest stepped back.
+ * Tap = make primary (or open it), hold = menu.
+ */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun OnchainRevealCard(
@@ -407,14 +423,12 @@ private fun OnchainRevealCard(
     var menu by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf(false) }
     val haptics = LocalHapticFeedback.current
-    val sel by animateFloatAsState(if (w.isPrimary) 1f else 0f, spring(0.85f, Spring.StiffnessMediumLow), label = "selected")
-    val shape = RoundedCornerShape(24.dp)
+    // Read when drawing (the surface, the tile, the texts' layers): the card changing state never recomposes per frame.
+    val sel = animateFloatAsState(if (w.isPrimary) 1f else 0f, Motion.touch(), label = "selected")
     Box {
         Row(
             Modifier.fillMaxWidth()
-                .graphicsLayer { alpha = 0.7f + 0.3f * sel }
-                .glass(shape, if (sel > 0.5f) GlassLevel.Regular else GlassLevel.Thin, tint = Lw.Bitcoin.copy(alpha = 0.09f * sel))
-                .border(1.dp, lerp(Color.White.copy(alpha = 0.05f), Lw.Bitcoin.copy(alpha = 0.55f), sel), shape)
+                .deckCard(chainTone(w.chain)) { sel.value }
                 .combinedClickable(
                     onClick = { if (w.isPrimary) onOpen() else { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove); onSetPrimary() } },
                     onLongClick = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); menu = true },
@@ -424,23 +438,22 @@ private fun OnchainRevealCard(
                 .testTag("onchain-wallet-${w.name}"),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            OnchainMark(w, 44, sel)
+            OnchainMark(w, 44) { sel.value }
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Txt(w.name, Modifier.weight(1f, fill = false), size = 16.sp, weight = FontWeight.SemiBold, maxLines = 1, color = lerp(Lw.MutedFg, Lw.Foreground, sel))
+                    Txt(w.name, Modifier.weight(1f, fill = false).deckText { sel.value }, size = 16.sp, weight = FontWeight.SemiBold, maxLines = 1)
                     if (w.chain.test) { Spacer(Modifier.width(8.dp)); SignetBadge(w.chain) }
                 }
                 Spacer(Modifier.height(4.dp))
-                Txt(onchainSubtitle(w, chain = false), size = 12.sp, weight = FontWeight.Medium, color = if (!w.backedUp) Lw.Orange else lerp(Lw.MutedFg, Lw.Bitcoin, sel), maxLines = 1)
+                Txt(onchainSubtitle(w, chain = false), size = 12.sp, weight = FontWeight.Medium, color = if (!w.backedUp) Lw.Warning else Lw.Neutral400, maxLines = 1)
             }
             Spacer(Modifier.width(12.dp))
-            val figure = lerp(Lw.MutedFg, Lw.Foreground, sel)
-            if (balance == null) Txt("—", size = CARD_FIGURE, color = Lw.MutedFg)
+            if (balance == null) Txt("—", size = CARD_FIGURE, color = Lw.Neutral400)
             else {
-                val m = Modifier
-                if (hidden) Txt("•••••", m, size = CARD_FIGURE, weight = FontWeight.SemiBold, color = figure)
-                else Odometer(Currencies.formatBalance(balance, code, rates), m, CARD_FIGURE, 0.sp, figure, fromZero = false, lineHeight = 24.sp)
+                val m = Modifier.deckText { sel.value }
+                if (hidden) Txt("•••••", m, size = CARD_FIGURE, weight = FontWeight.SemiBold)
+                else Odometer(Currencies.formatBalance(balance, code, rates), m, CARD_FIGURE, 0.sp, Lw.Text, fromZero = false, lineHeight = 24.sp)
             }
         }
         if (menu) OnchainActionsSheet(w, { menu = false }, onOpen, { renaming = true }, onBackup, onDelete)
@@ -457,6 +470,7 @@ private fun OnchainRevealCard(
 private fun OnchainActionsSheet(w: OnchainWallet, onDismiss: () -> Unit, onDetails: () -> Unit, onRename: () -> Unit, onBackup: () -> Unit, onDelete: () -> Unit) {
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
+    val tone = LocalTone.current
     fun then(action: () -> Unit) { scope.launch { state.hide() }.invokeOnCompletion { onDismiss(); action() } }
     LwBottomSheet(onDismiss, "onchain-wallet-menu", state) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -464,14 +478,14 @@ private fun OnchainActionsSheet(w: OnchainWallet, onDismiss: () -> Unit, onDetai
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
                 Txt(w.name, size = 17.sp, weight = FontWeight.SemiBold, maxLines = 1)
-                Txt(onchainSubtitle(w), size = 13.sp, color = if (!w.backedUp) Lw.Orange else Lw.MutedFg, maxLines = 1)
+                Txt(onchainSubtitle(w), size = 13.sp, color = if (!w.backedUp) Lw.Warning else Lw.Text3, maxLines = 1)
             }
         }
-        Box(Modifier.fillMaxWidth().padding(vertical = 8.dp).height(1.dp).background(Color.White.copy(alpha = 0.08f)))
-        SheetAction(L.drawable.lucide_ic_info, stringResource(R.string.sweep_menu_details), Lw.Foreground, "onchain-menu-details") { then(onDetails) }
-        SheetAction(L.drawable.lucide_ic_pencil, stringResource(R.string.rw_rename), Lw.Foreground, "onchain-menu-rename") { then(onRename) }
-        if (w.seed && !w.keyOnly) SheetAction(L.drawable.lucide_ic_key_round, stringResource(if (w.backedUp) R.string.onchain_showPhrase else R.string.onchain_backupNow), Lw.Bitcoin, "onchain-menu-backup") { then(onBackup) }
-        SheetAction(L.drawable.lucide_ic_trash_2, stringResource(R.string.onchain_remove), Lw.Red, "onchain-menu-remove", Lw.Red) { then(onDelete) }
+        Box(Modifier.fillMaxWidth().padding(vertical = 8.dp).height(1.dp).background(Lw.RimSoft))
+        SheetAction(L.drawable.lucide_ic_info, stringResource(R.string.sweep_menu_details), Lw.Text, "onchain-menu-details") { then(onDetails) }
+        SheetAction(L.drawable.lucide_ic_pencil, stringResource(R.string.rw_rename), Lw.Text, "onchain-menu-rename") { then(onRename) }
+        if (w.seed && !w.keyOnly) SheetAction(L.drawable.lucide_ic_key_round, stringResource(if (w.backedUp) R.string.onchain_showPhrase else R.string.onchain_backupNow), tone.light, "onchain-menu-backup") { then(onBackup) }
+        SheetAction(L.drawable.lucide_ic_trash_2, stringResource(R.string.onchain_remove), Lw.Danger, "onchain-menu-remove", Lw.Danger) { then(onDelete) }
         Spacer(Modifier.height(16.dp).navigationBarsPadding())
     }
 }
@@ -484,7 +498,7 @@ internal fun RemoveOnchainDialog(w: OnchainWallet, onDismiss: () -> Unit, onConf
     text = {
         Txt(
             stringResource(when { w.watchOnly -> R.string.onchain_remove_watch; w.keyOnly -> R.string.onchain_remove_key; !w.backedUp -> R.string.onchain_remove_notBackedUp; else -> R.string.onchain_remove_seed }),
-            color = if (!w.watchOnly && !w.backedUp) Lw.Orange else Lw.MutedFg,
+            color = if (!w.watchOnly && !w.backedUp) Lw.Warning else Lw.Text2,
         )
     },
     confirmButton = { ModalAction(stringResource(R.string.onchain_remove), onConfirm, Modifier.testTag("onchain-remove-confirm"), destructive = true) },
@@ -499,7 +513,7 @@ internal fun phraseSummary(w: OnchainWallet) = pluralStringResource(R.plurals.on
  * its detail), then the confirmed ones by day, in the same rows as Lightning's.
  */
 @Composable
-private fun OnchainActivity(sheet: ActivitySheet, w: OnchainWallet, txs: List<OnchainTx>, pin: Modifier) {
+private fun OnchainActivity(sheet: ActivitySheet, w: OnchainWallet, txs: List<OnchainTx>, pin: Modifier, current: Boolean) {
     val nav = LocalNav.current
     val c = io.lawallet.wallet.ui.LocalContainer.current
     val labels = rememberDayLabels()
@@ -524,8 +538,9 @@ private fun OnchainActivity(sheet: ActivitySheet, w: OnchainWallet, txs: List<On
             LazyColumn(Modifier.fillMaxSize().testTag("onchain-activity"), contentPadding = PaddingValues(bottom = 260.dp)) {
                 items(pinned.size, key = { "s:" + pinned[it].id }) { i -> PendingSwapCard(pinned[i]) { nav.navigate(R0.cashOutOrder(pinned[i].id)) } }
                 if (pending.isNotEmpty()) {
-                    item("pending-title") { Txt(stringResource(R.string.onchain_confirming), Modifier.padding(start = 16.dp, top = 12.dp, bottom = 8.dp), size = 12.sp, weight = FontWeight.Medium, color = Lw.MutedFg) }
-                    items(pending.size, key = { "p:" + pending[it].txid }) { i -> PendingRow(pending[i], pending[i].confirmations(tip)) { nav.navigate(R0.onchainTx(w.id, pending[i].txid)) } }
+                    // The day headers' look (the list's other section titles).
+                    item("pending-title") { SectionHeader(stringResource(R.string.onchain_confirming), Modifier.padding(start = 16.dp, top = 12.dp, bottom = 8.dp)) }
+                    items(pending.size, key = { "p:" + pending[it].txid }) { i -> PendingRow(pending[i], pending[i].confirmations(tip), current) { nav.navigate(R0.onchainTx(w.id, pending[i].txid)) } }
                 }
                 // A cash-out's tx opens its order (where the pesos went); the tx is a tap away from there.
                 if (done.isNotEmpty()) activityList(rows, done, labels, paging) { t -> nav.navigate(c.swaps.byHash(t.paymentHash)?.let { R0.cashOutOrder(it.id) } ?: R0.onchainTx(w.id, t.paymentHash)) }
@@ -536,33 +551,31 @@ private fun OnchainActivity(sheet: ActivitySheet, w: OnchainWallet, txs: List<On
 
 /**
  * A tx on its way to six blocks: its six-block strip (confirmed ones solid, the next one being mined pulsing), what it
- * waits for, and the amount. The clock pulses until the first block, then settles.
+ * waits for, and the amount. The clock pulses until the first block (only on the page in front: [current]), then settles.
  */
 @Composable
-private fun PendingRow(tx: OnchainTx, confirmations: Int, onClick: () -> Unit) {
-    val color = if (tx.incoming) Lw.Green else Lw.Bitcoin
-    val pulse by rememberInfiniteTransition(label = "pending").animateFloat(0.45f, 1f, infiniteRepeatable(tween(1100), RepeatMode.Reverse), label = "pulse")
+private fun PendingRow(tx: OnchainTx, confirmations: Int, current: Boolean, onClick: () -> Unit) {
+    val color = if (tx.incoming) Lw.Success else Lw.Text
+    val pulse = if (current && confirmations <= 0) rememberInfiniteTransition(label = "pending").animateFloat(0.45f, 1f, infiniteRepeatable(tween(1100), RepeatMode.Reverse), label = "pulse") else null
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp).clip(RoundedCornerShape(20.dp))
+        Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp).clip(LwShape.Control)
             .background(color.copy(alpha = 0.07f)).clickable(onClick = onClick).padding(horizontal = 8.dp, vertical = 10.dp).testTag("onchain-pending-row"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(40.dp).glass(CircleShape, GlassLevel.Thin, tint = color.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
-            LwIcon(if (confirmations > 0) L.drawable.lucide_ic_box else L.drawable.lucide_ic_clock, Modifier.graphicsLayer { alpha = if (confirmations > 0) 1f else pulse }, size = 20.dp, tint = color)
-        }
+        IconDisc(if (confirmations > 0) L.drawable.lucide_ic_box else L.drawable.lucide_ic_clock, Modifier.graphicsLayer { alpha = pulse?.value ?: 1f }, tint = color)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             Txt(stringResource(if (tx.incoming) R.string.onchain_pending_in else R.string.onchain_pending_out), size = 14.sp, weight = FontWeight.Medium, maxLines = 1)
-            BlockStrip(confirmations, color)
+            BlockStrip(confirmations, if (tx.incoming) Lw.Success else LocalTone.current.base, active = current)
             Txt(
                 if (confirmations > 0) stringResource(R.string.onchain_confirmations_of, confirmations, SAFE_CONFIRMATIONS) else pendingLine(tx),
-                size = 12.sp, color = Lw.MutedFg, maxLines = 1,
+                size = 12.sp, color = Lw.Text3, maxLines = 1,
             )
         }
         Row(verticalAlignment = Alignment.Bottom) {
             Txt((if (tx.incoming) "+" else "−") + Currencies.formatSats(tx.amount), size = 14.sp, weight = FontWeight.SemiBold, color = color)
             Spacer(Modifier.width(4.dp))
-            Txt("sats", size = 12.sp, color = Lw.MutedFg)
+            Txt("sats", size = 12.sp, color = Lw.Neutral400)
         }
     }
 }

@@ -1,8 +1,15 @@
 package io.lawallet.wallet.ui.screens
 
-import io.lawallet.wallet.ui.components.lwFieldColors
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import io.lawallet.wallet.ui.components.BtnSize
+import io.lawallet.wallet.ui.theme.LwShape
+import io.lawallet.wallet.ui.theme.LocalTone
+import io.lawallet.wallet.ui.theme.LwType
+import io.lawallet.wallet.ui.components.FieldCaption
+import io.lawallet.wallet.ui.components.IconDisc
+import io.lawallet.wallet.ui.components.LwField
 import android.app.Activity
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,31 +25,23 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.blur
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -71,12 +70,6 @@ import io.lawallet.wallet.ui.components.Txt
 import io.lawallet.wallet.ui.components.copyToClipboard
 import io.lawallet.wallet.ui.theme.LocalBrand
 import androidx.compose.runtime.LaunchedEffect
-import com.airbnb.lottie.compose.LottieAnimation
-import com.airbnb.lottie.compose.LottieClipSpec
-import com.airbnb.lottie.compose.LottieCompositionSpec
-import com.airbnb.lottie.compose.LottieConstants
-import com.airbnb.lottie.compose.rememberLottieAnimatable
-import com.airbnb.lottie.compose.rememberLottieComposition
 import io.lawallet.wallet.ui.theme.Lw
 import io.lawallet.wallet.ui.theme.GlassLevel
 import io.lawallet.wallet.ui.theme.glass
@@ -94,25 +87,24 @@ fun LandingScreen() {
     val brand = LocalBrand.current
     AuthColumn {
         Column(Modifier.weight(1f).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-            Box(Modifier.size(168.dp), contentAlignment = Alignment.Center) {
-                // Brand glow as a plain radial gradient. An elevation shadow() under translucent
-                // glass rendered as dark square blocks around the logo on some GPUs.
-                val glow = brand.t400
-                Box(Modifier.matchParentSize().drawBehind {
-                    drawCircle(Brush.radialGradient(0f to glow.copy(alpha = 0.35f), 0.55f to glow.copy(alpha = 0.12f), 1f to Color.Transparent, center = center, radius = size.minDimension * 0.85f), size.minDimension * 0.85f, center)
-                })
-                Box(Modifier.matchParentSize().glass(RoundedCornerShape(40.dp), GlassLevel.Strong), contentAlignment = Alignment.Center) {
-                    BrandImage(brand.isotype, "isotype.svg", Modifier.size(88.dp))
+            if (brand.name == null) {
+                // LaWallet's own: the logo, never the name typed beside the isotype. 36dp keeps its clear space (one x-height).
+                BrandImage(brand.logotype, R.drawable.ic_logotype, Modifier.width(240.dp).aspectRatio(552.23f / 100f).testTag("landing-logo"), stringResource(R.string.app_name))
+                Spacer(Modifier.height(36.dp))
+            } else {
+                // A community: its isotype (or ours) with its name.
+                Box(Modifier.size(168.dp).glass(LwShape.Card, GlassLevel.Strong), contentAlignment = Alignment.Center) {
+                    BrandImage(brand.isotype, R.drawable.ic_isotype, Modifier.size(88.dp))
                 }
+                Spacer(Modifier.height(32.dp))
+                Txt(brand.name, style = LwType.Display, align = TextAlign.Center)
+                Spacer(Modifier.height(12.dp))
             }
-            Spacer(Modifier.height(32.dp))
-            Txt(brand.name ?: "LaWallet", size = 24.sp, weight = FontWeight.SemiBold, align = TextAlign.Center)
-            Spacer(Modifier.height(12.dp))
             MutedText(stringResource(R.string.onboarding_landing_tagline), align = TextAlign.Center, size = 16.sp)
         }
         Column(Modifier.padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            LwButton(stringResource(R.string.onboarding_landing_createAccount), { nav.navigate(R0.SIGNUP) }, Modifier.fillMaxWidth().testTag("landing-create"), BtnVariant.Theme)
-            LwButton(stringResource(R.string.onboarding_landing_login), { nav.navigate(R0.LOGIN) }, Modifier.fillMaxWidth().testTag("landing-login"), BtnVariant.Secondary)
+            LwButton(stringResource(R.string.onboarding_landing_createAccount), { nav.navigate(R0.SIGNUP) }, Modifier.fillMaxWidth().testTag("landing-create"), BtnVariant.Primary, size = BtnSize.Lg)
+            LwButton(stringResource(R.string.onboarding_landing_login), { nav.navigate(R0.LOGIN) }, Modifier.fillMaxWidth().testTag("landing-login"), BtnVariant.Glass)
         }
     }
 }
@@ -124,14 +116,14 @@ fun SignupChoiceScreen() {
         ScreenHeader(null, { nav.popBackStack() })
         Column(Modifier.weight(1f).padding(horizontal = 24.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.SpaceBetween) {
             Column(Modifier.padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Txt(stringResource(R.string.onboarding_signup_title), size = 24.sp, weight = FontWeight.SemiBold)
+                Txt(stringResource(R.string.onboarding_signup_title), style = LwType.Headline)
                 MutedText(stringResource(R.string.onboarding_signup_subtitlePasskey))
             }
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                LwButton(stringResource(R.string.onboarding_signup_passkey), { nav.navigate(R0.CREATE_PASSKEY) }, Modifier.fillMaxWidth(), BtnVariant.Theme, icon = L.drawable.lucide_ic_fingerprint_pattern)
+                LwButton(stringResource(R.string.onboarding_signup_passkey), { nav.navigate(R0.CREATE_PASSKEY) }, Modifier.fillMaxWidth(), BtnVariant.Primary, icon = L.drawable.lucide_ic_fingerprint_pattern, size = BtnSize.Lg)
                 EmailButton()
-                LwButton(stringResource(R.string.onboarding_signup_randomKey), { nav.navigate(R0.CREATE_ACCOUNT) }, Modifier.fillMaxWidth().testTag("signup-random"), BtnVariant.Secondary)
-                LwButton(stringResource(R.string.onboarding_signup_haveKey), { nav.navigate(R0.LOGIN) }, Modifier.fillMaxWidth(), BtnVariant.Secondary)
+                LwButton(stringResource(R.string.onboarding_signup_randomKey), { nav.navigate(R0.CREATE_ACCOUNT) }, Modifier.fillMaxWidth().testTag("signup-random"), BtnVariant.Glass)
+                LwButton(stringResource(R.string.onboarding_signup_haveKey), { nav.navigate(R0.LOGIN) }, Modifier.fillMaxWidth(), BtnVariant.Glass)
             }
         }
     }
@@ -144,23 +136,23 @@ fun SecretKeyReveal(nsec: String, confirmed: Boolean?, onConfirmed: ((Boolean) -
     var revealed by remember { mutableStateOf(false) }
     var copied by remember { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(Modifier.fillMaxWidth().glass(RoundedCornerShape(16.dp)).padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().glass(LwShape.Control).padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Txt(nsec, Modifier.weight(1f).then(if (revealed) Modifier else Modifier.blur(4.dp)).testTag("nsec"), size = 12.sp, mono = true)
             Box(Modifier.size(32.dp).clickable { revealed = !revealed }, contentAlignment = Alignment.Center) {
-                LwIcon(if (revealed) L.drawable.lucide_ic_eye_off else L.drawable.lucide_ic_eye, size = 16.dp, tint = Lw.MutedFg)
+                LwIcon(if (revealed) L.drawable.lucide_ic_eye_off else L.drawable.lucide_ic_eye, size = 16.dp, tint = Lw.Text2)
             }
         }
         LwButton(
             stringResource(if (copied) R.string.common_copied else R.string.auth_copyKey),
-            { context.copyToClipboard(nsec); copied = true }, Modifier.fillMaxWidth(), BtnVariant.Secondary, enabled = enabled, height = 40.dp,
+            { context.copyToClipboard(nsec); copied = true }, Modifier.fillMaxWidth(), BtnVariant.Glass, enabled = enabled, size = BtnSize.Md,
             icon = if (copied) L.drawable.lucide_ic_check else R.drawable.ic_copy,
         )
         if (onConfirmed != null) Row(
-            Modifier.fillMaxWidth().glass(RoundedCornerShape(16.dp), GlassLevel.Thin)
+            Modifier.fillMaxWidth().glass(LwShape.Control, GlassLevel.Thin)
                 .clickable(enabled = enabled) { onConfirmed(confirmed != true) }.padding(16.dp).testTag("confirm-saved"),
             verticalAlignment = Alignment.Top,
         ) {
-            Checkbox(confirmed == true, { onConfirmed(it) }, Modifier.size(20.dp), enabled = enabled, colors = CheckboxDefaults.colors(checkedColor = Lw.Foreground, checkmarkColor = Lw.Background, uncheckedColor = Lw.MutedFg))
+            Checkbox(confirmed == true, { onConfirmed(it) }, Modifier.size(20.dp), enabled = enabled, colors = CheckboxDefaults.colors(checkedColor = LocalTone.current.base, checkmarkColor = Lw.Text, uncheckedColor = Lw.Text2))
             Spacer(Modifier.width(12.dp))
             Txt(stringResource(R.string.auth_savedKeyConfirm), size = 14.sp, lineHeight = 19.sp)
         }
@@ -181,7 +173,7 @@ fun CreateAccountScreen() {
         ScreenHeader(null, { nav.popBackStack() })
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(24.dp)) {
             Column(Modifier.padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Txt(stringResource(R.string.onboarding_createAccount_title), size = 24.sp, weight = FontWeight.SemiBold)
+                Txt(stringResource(R.string.onboarding_createAccount_title), style = LwType.Headline)
                 MutedText(stringResource(R.string.onboarding_createAccount_subtitle))
             }
             SecretKeyReveal(keys.nsec, confirmed, { confirmed = it }, enabled = !loading)
@@ -197,7 +189,7 @@ fun CreateAccountScreen() {
                         .onFailure { error = it.message ?: failed; loading = false }
                 }
             },
-            Modifier.fillMaxWidth().padding(24.dp).testTag("create-continue"), BtnVariant.Theme, enabled = confirmed, loading = loading,
+            Modifier.fillMaxWidth().padding(24.dp).testTag("create-continue"), BtnVariant.Primary, enabled = confirmed, loading = loading, size = BtnSize.Lg,
         )
     }
 }
@@ -216,7 +208,7 @@ fun CreatePasskeyScreen() {
         ScreenHeader(null, { nav.popBackStack() })
         Column(Modifier.weight(1f).padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(24.dp)) {
             Column(Modifier.padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Txt(stringResource(R.string.onboarding_passkey_title), size = 24.sp, weight = FontWeight.SemiBold)
+                Txt(stringResource(R.string.onboarding_passkey_title), style = LwType.Headline)
                 MutedText(stringResource(R.string.onboarding_passkey_subtitle, c.session.instanceHost))
             }
             listOf(
@@ -225,7 +217,7 @@ fun CreatePasskeyScreen() {
                 L.drawable.lucide_ic_key_round to R.string.onboarding_passkey_benefitKey,
             ).forEach { (icon, text) ->
                 Row(verticalAlignment = Alignment.Top) {
-                    Box(Modifier.size(40.dp).glass(RoundedCornerShape(14.dp), GlassLevel.Strong), contentAlignment = Alignment.Center) { LwIcon(icon, size = 18.dp, tint = LocalBrand.current.t400) }
+                    IconDisc(icon, tint = LocalTone.current.light, shape = LwShape.Tile)
                     Spacer(Modifier.width(12.dp))
                     MutedText(stringResource(text), Modifier.weight(1f))
                 }
@@ -244,7 +236,7 @@ fun CreatePasskeyScreen() {
                         .onFailure { error = passkeyError(it, cancelled, prfMsg); loading = false }
                 }
             },
-            Modifier.fillMaxWidth().padding(24.dp), BtnVariant.Theme, loading = loading, icon = L.drawable.lucide_ic_fingerprint_pattern,
+            Modifier.fillMaxWidth().padding(24.dp), BtnVariant.Primary, loading = loading, icon = L.drawable.lucide_ic_fingerprint_pattern, size = BtnSize.Lg,
         )
     }
 }
@@ -270,9 +262,9 @@ fun LoginScreen() {
         ScreenHeader(null, { nav.popBackStack() })
         Column(Modifier.weight(1f).padding(horizontal = 24.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.SpaceBetween) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(32.dp)) {
-                BrandImage(brand.logotype, "logotype.svg", Modifier.height(28.dp).width(120.dp))
+                BrandImage(brand.logotype, R.drawable.ic_logotype, Modifier.height(28.dp).width(120.dp))
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Txt(stringResource(R.string.onboarding_login_title), size = 24.sp, weight = FontWeight.SemiBold)
+                    Txt(stringResource(R.string.onboarding_login_title), style = LwType.Headline)
                     MutedText(stringResource(R.string.onboarding_login_subtitle), align = TextAlign.Center)
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
@@ -287,17 +279,17 @@ fun LoginScreen() {
                                 }.onSuccess { nav.afterAuth(c) }.onFailure { error = passkeyError(it, cancelled, prfMsg); loading = false }
                             }
                         },
-                        Modifier.fillMaxWidth(), BtnVariant.Theme, loading = loading, icon = L.drawable.lucide_ic_fingerprint_pattern,
+                        Modifier.fillMaxWidth(), BtnVariant.Primary, loading = loading, icon = L.drawable.lucide_ic_fingerprint_pattern, size = BtnSize.Lg,
                     )
                     ErrorText(error, Modifier.fillMaxWidth())
                     OrDivider(stringResource(R.string.onboarding_login_or))
                     EmailButton()
-                    LwButton(stringResource(R.string.onboarding_login_continueWithNostr), { nav.navigate(R0.LOGIN_NOSTR) }, Modifier.fillMaxWidth().testTag("login-nostr"), BtnVariant.Secondary, icon = L.drawable.lucide_ic_key_round)
+                    LwButton(stringResource(R.string.onboarding_login_continueWithNostr), { nav.navigate(R0.LOGIN_NOSTR) }, Modifier.fillMaxWidth().testTag("login-nostr"), BtnVariant.Glass, icon = L.drawable.lucide_ic_key_round)
                 }
             }
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 MutedText(stringResource(R.string.onboarding_login_newHere))
-                LwButton(stringResource(R.string.onboarding_login_createAccount), { nav.navigate(R0.SIGNUP) }, Modifier.fillMaxWidth(), BtnVariant.Secondary, height = 44.dp)
+                LwButton(stringResource(R.string.onboarding_login_createAccount), { nav.navigate(R0.SIGNUP) }, Modifier.fillMaxWidth(), BtnVariant.Glass, size = BtnSize.Md)
             }
         }
     }
@@ -331,18 +323,21 @@ fun NostrLoginScreen() {
         ScreenHeader(null, { nav.popBackStack() })
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
             Column(Modifier.padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Txt(stringResource(R.string.onboarding_nostr_title), size = 24.sp, weight = FontWeight.SemiBold)
+                Txt(stringResource(R.string.onboarding_nostr_title), style = LwType.Headline)
                 MutedText(stringResource(R.string.onboarding_nostr_subtitle))
             }
-            Txt(stringResource(R.string.auth_privateKeyTab), size = 14.sp, weight = FontWeight.Medium)
-            OutlinedTextField(
-                key, { key = it.trim(); error = null }, Modifier.fillMaxWidth().testTag("nsec-input"), enabled = !loading,
-                placeholder = { Txt(stringResource(R.string.auth_nsecPlaceholder), color = Lw.MutedFg) },
-                singleLine = true, shape = RoundedCornerShape(12.dp), colors = lwFieldColors(),
-                visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                trailingIcon = { Box(Modifier.size(40.dp).clickable { visible = !visible }, contentAlignment = Alignment.Center) { LwIcon(if (visible) L.drawable.lucide_ic_eye_off else L.drawable.lucide_ic_eye, size = 18.dp, tint = Lw.MutedFg) } },
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                FieldCaption(stringResource(R.string.auth_privateKeyTab))
+                LwField(
+                    key, { key = it.trim(); error = null }, Modifier.fillMaxWidth().testTag("nsec-input"), enabled = !loading,
+                    placeholder = { Txt(stringResource(R.string.auth_nsecPlaceholder), size = 16.sp, color = Lw.Text3) },
+                    singleLine = true,
+                    visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    trailingIcon = { Box(Modifier.size(40.dp).clickable { visible = !visible }, contentAlignment = Alignment.Center) { LwIcon(if (visible) L.drawable.lucide_ic_eye_off else L.drawable.lucide_ic_eye, size = 18.dp, tint = Lw.Text2) } },
+                    label = stringResource(R.string.auth_privateKeyTab),
+                )
+            }
             ErrorText(error, Modifier.fillMaxWidth())
             LwButton(
                 stringResource(if (loading) R.string.auth_signingIn else R.string.onboarding_nostr_submit),
@@ -355,15 +350,15 @@ fun NostrLoginScreen() {
                             .onSuccess { nav.afterAuth(c) }.onFailure { error = it.message ?: failed; loading = false }
                     }
                 },
-                Modifier.fillMaxWidth().testTag("nsec-submit"), BtnVariant.Theme, enabled = key.isNotBlank(), loading = loading,
+                Modifier.fillMaxWidth().testTag("nsec-submit"), BtnVariant.Primary, enabled = key.isNotBlank(), loading = loading, size = BtnSize.Lg,
             )
             OrDivider(stringResource(R.string.auth_orContinueWith))
             LwButton(stringResource(R.string.login_amber), {
                 if (!AmberSigner.isInstalled(context)) { error = amberMissing; return@LwButton }
                 loading = true
                 amberLauncher.launch(AmberSigner.loginIntent())
-            }, Modifier.fillMaxWidth(), BtnVariant.Secondary, enabled = !loading, icon = L.drawable.lucide_ic_smartphone)
-            LwButton(stringResource(R.string.login_bunker), { nav.navigate(R0.LOGIN_BUNKER) }, Modifier.fillMaxWidth().testTag("login-bunker"), BtnVariant.Secondary, enabled = !loading, icon = L.drawable.lucide_ic_radio_tower)
+            }, Modifier.fillMaxWidth(), BtnVariant.Glass, enabled = !loading, icon = L.drawable.lucide_ic_smartphone)
+            LwButton(stringResource(R.string.login_bunker), { nav.navigate(R0.LOGIN_BUNKER) }, Modifier.fillMaxWidth().testTag("login-bunker"), BtnVariant.Glass, enabled = !loading, icon = L.drawable.lucide_ic_radio_tower)
         }
     }
 }
@@ -372,32 +367,23 @@ fun NostrLoginScreen() {
 fun WelcomeScreen() {
     val nav = LocalNav.current
     val brand = LocalBrand.current
-    // Isotype assembles once (frames 0-45), then the rings pulse on a seamless loop (45-135).
-    val composition by rememberLottieComposition(LottieCompositionSpec.RawRes(R.raw.welcome_isotype))
-    val anim = rememberLottieAnimatable()
-    LaunchedEffect(composition) {
-        val comp = composition ?: return@LaunchedEffect
-        anim.animate(comp, clipSpec = LottieClipSpec.Frame(0, 45))
-        anim.animate(comp, clipSpec = LottieClipSpec.Frame(45, 135), iterations = LottieConstants.IterateForever)
-    }
     AuthColumn {
         Column(Modifier.weight(1f).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-            LottieAnimation(composition, { anim.progress }, Modifier.size(260.dp).testTag("welcome-lottie"))
-            Spacer(Modifier.height(8.dp))
-            // lawallet.io hero: a plain lead-in over the full logotype (the community's, when set).
-            Txt(stringResource(R.string.welcome_headline), size = 30.sp, weight = FontWeight.Bold, align = TextAlign.Center)
-            Spacer(Modifier.height(16.dp))
-            BrandImage(brand.logotype, "logotype.svg", Modifier.width(240.dp).aspectRatio(1044.89f / 187.5f).testTag("welcome-logotype"), contentDescription = brand.name ?: "lawallet")
-            Spacer(Modifier.height(20.dp))
-            MutedText(stringResource(R.string.welcome_tagline), align = TextAlign.Center, size = 16.sp)
+            // lawallet.io hero: a plain lead-in over the full logo (the community's, when set), rising in once.
+            // One logo per layout, so no isotype above it; 36dp keeps the logo's clear space (one x-height).
+            Txt(stringResource(R.string.welcome_headline), Modifier.riseIn(0, true), style = LwType.Headline, align = TextAlign.Center)
+            Spacer(Modifier.height(36.dp))
+            BrandImage(brand.logotype, R.drawable.ic_logotype, Modifier.riseIn(1, true).width(240.dp).aspectRatio(552.23f / 100f).testTag("welcome-logotype"), contentDescription = brand.name ?: "lawallet")
+            Spacer(Modifier.height(36.dp))
+            MutedText(stringResource(R.string.welcome_tagline), Modifier.riseIn(2, true), align = TextAlign.Center, size = 16.sp)
             Spacer(Modifier.height(28.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.riseIn(3, true), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(R.string.welcome_chip_custody, R.string.welcome_chip_lightning, R.string.welcome_chip_nostr).forEach {
-                    Txt("⚡ " + stringResource(it), Modifier.glass(RoundedCornerShape(50), GlassLevel.Thin).padding(horizontal = 12.dp, vertical = 6.dp), size = 12.sp, color = Lw.MutedFg, mono = true)
+                    Txt(stringResource(it), Modifier.glass(LwShape.Pill, GlassLevel.Thin).padding(horizontal = 12.dp, vertical = 6.dp), size = 12.sp, color = LocalTone.current.light, mono = true)
                 }
             }
         }
-        LwButton(stringResource(R.string.onboarding_welcome_enter), { nav.navigate(R0.HOME) { popUpTo(0) { inclusive = true } } }, Modifier.fillMaxWidth().padding(bottom = 24.dp).testTag("welcome-enter"), BtnVariant.Theme)
+        LwButton(stringResource(R.string.onboarding_welcome_enter), { nav.navigate(R0.HOME) { popUpTo(0) { inclusive = true } } }, Modifier.fillMaxWidth().padding(bottom = 24.dp).testTag("welcome-enter"), BtnVariant.Primary, size = BtnSize.Lg)
     }
 }
 
@@ -406,15 +392,15 @@ fun WelcomeScreen() {
 private fun EmailButton() {
     val nav = LocalNav.current
     val settings by LocalContainer.current.session.settings.collectAsState()
-    if (settings?.emailLoginEnabled == true) LwButton(stringResource(R.string.email_continue), { nav.navigate(R0.LOGIN_EMAIL) }, Modifier.fillMaxWidth().testTag("login-email"), BtnVariant.Secondary, icon = L.drawable.lucide_ic_mail)
+    if (settings?.emailLoginEnabled == true) LwButton(stringResource(R.string.email_continue), { nav.navigate(R0.LOGIN_EMAIL) }, Modifier.fillMaxWidth().testTag("login-email"), BtnVariant.Glass, icon = L.drawable.lucide_ic_mail)
 }
 
 /** "or" between two hairlines — no opaque patch over the glass background. */
 @Composable
 private fun OrDivider(text: String) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        HorizontalDivider(Modifier.weight(1f), color = Color.White.copy(alpha = 0.10f))
-        Txt(text, Modifier.padding(horizontal = 12.dp), size = 12.sp, color = Lw.MutedFg)
-        HorizontalDivider(Modifier.weight(1f), color = Color.White.copy(alpha = 0.10f))
+        HorizontalDivider(Modifier.weight(1f), color = Lw.RimSoft)
+        Txt(text, Modifier.padding(horizontal = 12.dp), size = 12.sp, color = Lw.Text3)
+        HorizontalDivider(Modifier.weight(1f), color = Lw.RimSoft)
     }
 }

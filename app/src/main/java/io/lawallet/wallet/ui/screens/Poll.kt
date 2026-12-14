@@ -1,6 +1,11 @@
 package io.lawallet.wallet.ui.screens
 
-import io.lawallet.wallet.ui.components.lwFieldColors
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import io.lawallet.wallet.ui.components.BtnSize
+import io.lawallet.wallet.ui.theme.LwShape
+import io.lawallet.wallet.ui.theme.LocalTone
+import io.lawallet.wallet.ui.theme.Tone
 import io.lawallet.wallet.ui.components.DialogTitle
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
@@ -32,20 +37,14 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -76,15 +75,16 @@ import io.lawallet.wallet.ui.components.ErrorText
 import io.lawallet.wallet.ui.components.GlassIconButton
 import io.lawallet.wallet.ui.components.LwAlertDialog
 import io.lawallet.wallet.ui.components.LwButton
+import io.lawallet.wallet.ui.components.LwField
 import io.lawallet.wallet.ui.components.LwIcon
 import io.lawallet.wallet.ui.components.ModalAction
+import io.lawallet.wallet.ui.components.MonoLabel
 import io.lawallet.wallet.ui.components.MutedText
 import io.lawallet.wallet.ui.components.SettingsHeader
 import io.lawallet.wallet.ui.components.Spinner
 import io.lawallet.wallet.ui.components.Txt
 import io.lawallet.wallet.ui.components.autoFocus
 import io.lawallet.wallet.ui.theme.GlassLevel
-import io.lawallet.wallet.ui.theme.LocalBrand
 import io.lawallet.wallet.ui.theme.Lw
 import io.lawallet.wallet.ui.theme.glass
 import kotlinx.coroutines.launch
@@ -92,10 +92,8 @@ import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
 import com.composables.icons.lucide.R as L
 
-/** Rank badge tints: gold, silver, bronze; the rest muted. */
-private val Silver = Color(0xFFC3CAD4)
-private val Bronze = Color(0xFFD08A4E)
-internal fun rankColor(i: Int) = when (i) { 0 -> Lw.Gold; 1 -> Silver; 2 -> Bronze; else -> Lw.MutedFg }
+/** Rank badge tints: the top three in the page tone; the rest muted. */
+internal fun rankColor(i: Int, tone: Tone) = if (i < 3) tone.light else Lw.Text2
 
 internal fun pollCacheKey(slug: String) = "poll:$slug"
 
@@ -190,17 +188,17 @@ fun PollScreen(slug: String) {
                 LazyColumn(Modifier.weight(1f).fillMaxWidth(), lazy, PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     item(key = "intro") { PollIntro(slug, s, locked) }
                     if (s.poll.freeText) item(key = "text") {
-                        OutlinedTextField(
+                        LwField(
                             text, { text = it.take(TEXT_MAX); dirty = true }, Modifier.fillMaxWidth().heightIn(min = 140.dp).testTag("poll-text"),
-                            enabled = !locked, shape = RoundedCornerShape(20.dp), colors = lwFieldColors(),
-                            placeholder = { Txt(stringResource(R.string.poll_text_placeholder), color = Lw.MutedFg) },
-                            supportingText = { Txt("${text.length}/$TEXT_MAX", Modifier.fillMaxWidth(), size = 12.sp, color = Lw.MutedFg, align = TextAlign.End) },
+                            enabled = !locked,
+                            placeholder = { Txt(stringResource(R.string.poll_text_placeholder), color = Lw.Text3) },
+                            supportingText = { Txt("${text.length}/$TEXT_MAX", Modifier.fillMaxWidth(), size = 12.sp, color = Lw.Text3, align = TextAlign.End) },
                         )
                     }
                     items(list, key = { it }) { choice ->
                         val index = list.indexOf(choice)
                         if (ranking) ReorderableItem(reorder, key = choice, enabled = !locked) { dragging ->
-                            val lift by animateFloatAsState(if (dragging) 1f else 0f, label = "lift")
+                            val lift = animateFloatAsState(if (dragging) 1f else 0f, label = "lift") // read in the layer
                             val move = { by: Int ->
                                 val to = (index + by).coerceIn(0, list.lastIndex)
                                 if (to != index) { choices = list.toMutableList().apply { add(to, removeAt(index)) }; dirty = true }
@@ -209,15 +207,18 @@ fun PollScreen(slug: String) {
                             val down = stringResource(R.string.poll_move_down)
                             PollRow(
                                 Modifier
-                                    .graphicsLayer { val sc = 1f + 0.03f * lift; scaleX = sc; scaleY = sc }
-                                    .shadow((14 * lift).dp, RoundedCornerShape(20.dp), clip = false)
+                                    .graphicsLayer {
+                                        val l = lift.value
+                                        val sc = 1f + 0.03f * l; scaleX = sc; scaleY = sc
+                                        shadowElevation = 14.dp.toPx() * l; shape = LwShape.Control
+                                    }
                                     .then(if (locked) Modifier else Modifier.longPressDraggableHandle(
                                         onDragStarted = { haptics.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate) },
                                         onDragStopped = { haptics.performHapticFeedback(HapticFeedbackType.GestureEnd) },
                                     ))
                                     .semantics { customActions = listOf(CustomAccessibilityAction(up) { move(-1); true }, CustomAccessibilityAction(down) { move(1); true }) }
                                     .testTag("poll-row-$choice"),
-                                label = s.label(choice), custom = choice.startsWith(CUSTOM), highlight = lift,
+                                label = s.label(choice), custom = choice.startsWith(CUSTOM), highlight = if (dragging) 1f else 0f,
                                 lead = { RankBadge(index) },
                                 // ✕ skips an option (it drops to "Skipped" below) or deletes a custom answer.
                                 onRemove = if (locked) null else ({ choices = list - choice; dirty = true }),
@@ -228,14 +229,14 @@ fun PollScreen(slug: String) {
                                         onDragStarted = { haptics.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate) },
                                         onDragStopped = { haptics.performHapticFeedback(HapticFeedbackType.GestureEnd) },
                                     ).testTag("poll-handle-$choice"), contentAlignment = Alignment.Center) {
-                                        LwIcon(L.drawable.lucide_ic_grip_vertical, size = 20.dp, tint = Lw.MutedFg, contentDescription = stringResource(R.string.poll_reorder))
+                                        LwIcon(L.drawable.lucide_ic_grip_vertical, size = 20.dp, tint = Lw.Text2, contentDescription = stringResource(R.string.poll_reorder))
                                     }
                                 }),
                             )
                         } else {
                             val on = picked == choice
                             PollRow(
-                                Modifier.clip(RoundedCornerShape(20.dp)).then(if (locked) Modifier else Modifier.clickable {
+                                Modifier.clip(LwShape.Control).then(if (locked) Modifier else Modifier.clickable {
                                     picked = choice; dirty = true
                                     haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
                                 }).testTag("poll-row-$choice"),
@@ -252,19 +253,19 @@ fun PollScreen(slug: String) {
                     // Options left out of the ranking, crossed out; a tap puts one back at the end.
                     val skipped = if (ranking) s.poll.options.filter { it.id !in list } else emptyList()
                     if (skipped.isNotEmpty()) item(key = "skipped") {
-                        Txt(stringResource(R.string.poll_skipped), Modifier.padding(start = 6.dp, top = 8.dp), size = 13.sp, weight = FontWeight.Medium, color = Lw.MutedFg)
+                        MonoLabel(stringResource(R.string.poll_skipped), Modifier.padding(start = 6.dp, top = 8.dp))
                     }
                     items(skipped, key = { "skip:" + it.id }) { o ->
                         PollRow(
-                            Modifier.clip(RoundedCornerShape(20.dp)).then(if (locked) Modifier else Modifier.clickable {
+                            Modifier.clip(LwShape.Control).then(if (locked) Modifier else Modifier.clickable {
                                 choices = list + o.id; dirty = true
                                 haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
                             }).animateItem().testTag("poll-skipped-${o.id}"),
                             label = o.label, custom = false, highlight = 0f, struck = true,
-                            lead = { Box(Modifier.size(34.dp), contentAlignment = Alignment.Center) { LwIcon(L.drawable.lucide_ic_minus, size = 18.dp, tint = Lw.MutedFg) } },
+                            lead = { Box(Modifier.size(34.dp), contentAlignment = Alignment.Center) { LwIcon(L.drawable.lucide_ic_minus, size = 18.dp, tint = Lw.Text2) } },
                             trail = if (locked) null else ({
                                 Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
-                                    LwIcon(L.drawable.lucide_ic_plus, size = 18.dp, tint = Lw.MutedFg, contentDescription = stringResource(R.string.poll_add_back))
+                                    LwIcon(L.drawable.lucide_ic_plus, size = 18.dp, tint = Lw.Text2, contentDescription = stringResource(R.string.poll_add_back))
                                 }
                             }),
                         )
@@ -277,12 +278,12 @@ fun PollScreen(slug: String) {
                     ErrorText(error, Modifier.padding(bottom = 8.dp))
                     if (!locked) LwButton(
                         stringResource(if (s.response == null) R.string.poll_submit else R.string.poll_update),
-                        ::submit, Modifier.fillMaxWidth().testTag("poll-submit"), BtnVariant.Theme,
+                        ::submit, Modifier.fillMaxWidth().testTag("poll-submit"), BtnVariant.Primary,
                         enabled = !saving && (s.response == null || dirty) && when {
                             s.poll.freeText -> text.isNotBlank()
                             ranking -> list.isNotEmpty()
                             else -> picked != null
-                        }, loading = saving, height = 52.dp,
+                        }, loading = saving, size = BtnSize.Lg,
                     )
                 }
             }
@@ -297,8 +298,8 @@ fun PollScreen(slug: String) {
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     MutedText(stringResource(R.string.poll_custom_hint))
-                    OutlinedTextField(text, { text = it.take(40) }, Modifier.fillMaxWidth().autoFocus().testTag("poll-custom-field"), singleLine = true, colors = lwFieldColors(),
-                        placeholder = { Txt(stringResource(R.string.poll_custom_placeholder), color = Lw.MutedFg) })
+                    LwField(text, { text = it.take(40) }, Modifier.fillMaxWidth().autoFocus().testTag("poll-custom-field"), singleLine = true,
+                        placeholder = { Txt(stringResource(R.string.poll_custom_placeholder), color = Lw.Text3) })
                 }
             },
             confirmButton = {
@@ -330,9 +331,10 @@ internal fun initialChoices(s: PollState): List<String> {
 private fun PollIntro(slug: String, s: PollState, locked: Boolean) {
     Column(Modifier.fillMaxWidth().padding(bottom = 6.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(44.dp).glass(CircleShape, GlassLevel.Thin, tint = Lw.Tether.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
+            val tone = LocalTone.current
+            Box(Modifier.size(44.dp).glass(CircleShape, GlassLevel.Thin, tint = tone.base.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
                 if (slug.startsWith("usdt")) Image(painterResource(R.drawable.ic_usdt), null, Modifier.size(24.dp))
-                else LwIcon(L.drawable.lucide_ic_vote, size = 22.dp)
+                else LwIcon(L.drawable.lucide_ic_vote, size = 22.dp, tint = tone.light)
             }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
@@ -342,16 +344,16 @@ private fun PollIntro(slug: String, s: PollState, locked: Boolean) {
                     else -> R.string.poll_pick_prompt to R.string.poll_pick_hint
                 }
                 Txt(stringResource(prompt), size = 15.sp, weight = FontWeight.SemiBold)
-                Txt(stringResource(hint), size = 12.sp, color = Lw.MutedFg)
+                Txt(stringResource(hint), size = 12.sp, color = Lw.Text2)
             }
         }
         s.poll.description?.takeIf { it.isNotBlank() }?.let { MutedText(it) }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            LwIcon(if (s.poll.updatable) L.drawable.lucide_ic_pencil else L.drawable.lucide_ic_lock, size = 13.dp, tint = Lw.MutedFg)
+            LwIcon(if (s.poll.updatable) L.drawable.lucide_ic_pencil else L.drawable.lucide_ic_lock, size = 13.dp, tint = Lw.Text3)
             Spacer(Modifier.width(6.dp))
             Txt(
                 stringResource(when { !s.poll.open -> R.string.poll_closed; s.poll.updatable -> R.string.poll_updatable; else -> R.string.poll_one_time }),
-                size = 12.sp, color = Lw.MutedFg,
+                size = 12.sp, color = Lw.Text3,
             )
         }
     }
@@ -370,19 +372,19 @@ private fun PollRow(
     trail: (@Composable () -> Unit)? = null,
     struck: Boolean = false,
 ) {
-    val brand = LocalBrand.current
+    val tone = LocalTone.current
     Row(
         modifier.fillMaxWidth().height(64.dp)
-            .glass(RoundedCornerShape(20.dp), if (highlight > 0.5f) GlassLevel.Strong else GlassLevel.Regular, tint = brand.t400.copy(alpha = 0.10f * highlight))
+            .glass(LwShape.Control, if (highlight > 0.5f) GlassLevel.Strong else GlassLevel.Regular, tint = tone.base.copy(alpha = 0.10f * highlight))
             .padding(start = 12.dp, end = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         lead()
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
-            Txt(label, size = 16.sp, weight = if (struck) FontWeight.Normal else FontWeight.SemiBold, maxLines = 1, color = if (struck) Lw.MutedFg else Lw.Foreground,
+            Txt(label, size = 16.sp, weight = if (struck) FontWeight.Normal else FontWeight.SemiBold, maxLines = 1, color = if (struck) Lw.Text2 else Lw.Text,
                 decoration = if (struck) TextDecoration.LineThrough else null)
-            if (custom) Txt(stringResource(R.string.poll_custom_tag), size = 11.sp, color = Lw.MutedFg)
+            if (custom) Txt(stringResource(R.string.poll_custom_tag), size = 11.sp, color = Lw.Text3)
         }
         if (onRemove != null) GlassIconButton(L.drawable.lucide_ic_x, onRemove, Modifier.testTag(removeTag), size = 30.dp, contentDescription = removeLabel)
         trail?.invoke()
@@ -391,35 +393,35 @@ private fun PollRow(
 
 @Composable
 private fun RankBadge(index: Int) {
-    val tint = rankColor(index)
+    val tint = rankColor(index, LocalTone.current)
     Box(
         Modifier.size(34.dp).clip(CircleShape).background(tint.copy(alpha = if (index < 3) 0.18f else 0.08f)).border(1.dp, tint.copy(alpha = if (index < 3) 0.55f else 0.2f), CircleShape),
         contentAlignment = Alignment.Center,
-    ) { Txt("${index + 1}", size = 15.sp, weight = FontWeight.Bold, color = if (index < 3) tint else Lw.Foreground) }
+    ) { Txt("${index + 1}", size = 15.sp, weight = FontWeight.Bold, color = if (index < 3) tint else Lw.Text) }
 }
 
 @Composable
 private fun Radio(checked: Boolean) {
-    val brand = LocalBrand.current
-    Box(Modifier.size(24.dp).clip(CircleShape).border(2.dp, if (checked) brand.t400 else Lw.MutedFg.copy(alpha = 0.5f), CircleShape), contentAlignment = Alignment.Center) {
-        if (checked) Box(Modifier.size(12.dp).clip(CircleShape).background(brand.t400))
+    val tone = LocalTone.current
+    Box(Modifier.size(24.dp).clip(CircleShape).border(2.dp, if (checked) tone.base else Lw.Text2.copy(alpha = 0.5f), CircleShape), contentAlignment = Alignment.Center) {
+        if (checked) Box(Modifier.size(12.dp).clip(CircleShape).background(tone.base))
     }
 }
 
 /** Dashed glass row that opens the custom-answer modal. */
 @Composable
 private fun AddOwnRow(onClick: () -> Unit) {
-    Box(Modifier.fillMaxWidth().height(56.dp).clip(RoundedCornerShape(20.dp)).clickable(onClick = onClick).testTag("poll-add-custom")) {
+    Box(Modifier.fillMaxWidth().height(56.dp).clip(LwShape.Control).clickable(onClick = onClick).testTag("poll-add-custom")) {
         Canvas(Modifier.matchParentSize()) {
             drawRoundRect(
-                Lw.MutedFg.copy(alpha = 0.45f), cornerRadius = androidx.compose.ui.geometry.CornerRadius(20.dp.toPx()),
+                Lw.Text2.copy(alpha = 0.45f), cornerRadius = androidx.compose.ui.geometry.CornerRadius(16.dp.toPx()),
                 style = Stroke(1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(8.dp.toPx(), 6.dp.toPx()))),
             )
         }
         Row(Modifier.matchParentSize(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-            LwIcon(L.drawable.lucide_ic_plus, size = 18.dp, tint = Lw.MutedFg)
+            LwIcon(L.drawable.lucide_ic_plus, size = 18.dp, tint = Lw.Text2)
             Spacer(Modifier.width(8.dp))
-            Txt(stringResource(R.string.poll_custom_cta), size = 14.sp, weight = FontWeight.Medium, color = Lw.MutedFg)
+            Txt(stringResource(R.string.poll_custom_cta), size = 14.sp, weight = FontWeight.Medium, color = Lw.Text2)
         }
     }
 }
@@ -427,11 +429,11 @@ private fun AddOwnRow(onClick: () -> Unit) {
 @Composable
 private fun SavedBanner(locked: Boolean, updatable: Boolean) {
     Row(
-        Modifier.fillMaxWidth().padding(bottom = 10.dp).glass(RoundedCornerShape(16.dp), GlassLevel.Thin, tint = Lw.Green.copy(alpha = 0.14f)).padding(horizontal = 14.dp, vertical = 10.dp).testTag("poll-saved"),
+        Modifier.fillMaxWidth().padding(bottom = 10.dp).glass(LwShape.Control, GlassLevel.Thin, tint = Lw.Success.copy(alpha = 0.14f)).padding(horizontal = 14.dp, vertical = 10.dp).testTag("poll-saved"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        LwIcon(L.drawable.lucide_ic_circle_check, size = 18.dp, tint = Lw.Green)
+        LwIcon(L.drawable.lucide_ic_circle_check, size = 18.dp, tint = Lw.Success)
         Spacer(Modifier.width(10.dp))
-        Txt(stringResource(if (locked && !updatable) R.string.poll_saved_locked else R.string.poll_saved), size = 13.sp, color = Lw.Foreground)
+        Txt(stringResource(if (locked && !updatable) R.string.poll_saved_locked else R.string.poll_saved), size = 13.sp, color = Lw.Text)
     }
 }

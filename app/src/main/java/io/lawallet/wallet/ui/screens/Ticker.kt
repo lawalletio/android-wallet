@@ -1,5 +1,11 @@
 package io.lawallet.wallet.ui.screens
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import io.lawallet.wallet.ui.components.Pill
+import io.lawallet.wallet.ui.theme.LwType
+import io.lawallet.wallet.ui.theme.Tone
+import io.lawallet.wallet.ui.theme.card
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -23,18 +29,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -54,13 +57,13 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -89,7 +92,6 @@ import io.lawallet.wallet.ui.components.MutedText
 import io.lawallet.wallet.ui.components.TabSwitch
 import io.lawallet.wallet.ui.components.Txt
 import io.lawallet.wallet.ui.theme.GlassLevel
-import io.lawallet.wallet.ui.theme.Inter
 import io.lawallet.wallet.ui.theme.Lw
 import io.lawallet.wallet.ui.theme.glass
 import kotlinx.coroutines.delay
@@ -103,8 +105,8 @@ import kotlin.math.abs
 /** Bitcoin's ₿, Lightning's bolt for a sat, Tether's ₮. */
 @Composable
 internal fun AssetMark(a: Asset, size: Dp) = when (a) {
-    Asset.BTC -> LwIcon(L.drawable.lucide_ic_bitcoin, size = size, tint = Lw.Bitcoin)
-    Asset.SAT -> LwIcon(L.drawable.lucide_ic_zap, size = size, tint = Lw.Lightning)
+    Asset.BTC -> LwIcon(L.drawable.lucide_ic_bitcoin, size = size, tint = Tone.Bitcoin.base)
+    Asset.SAT -> LwIcon(L.drawable.lucide_ic_zap, size = size, tint = Tone.Lightning.base)
     Asset.USDT -> Image(painterResource(R.drawable.ic_usdt), null, Modifier.size(size))
 }
 
@@ -123,10 +125,10 @@ internal fun TickerBadge(asset: Asset, code: String, active: List<String>, rates
     val p = Market.price(asset, quote, rates) ?: return
     val nav = LocalNav.current
     val text = Market.short(p, quote) + " " + Currencies.unitLabel(quote)
-    StatusBadge(text, Lw.Foreground, stringResource(R.string.ticker_badge, asset.unit, text), "ticker-badge-${asset.name.lowercase()}", enabled, { nav.navigate(R0.ticker(asset)) { launchSingleTop = true } }) {
+    StatusBadge(text, Lw.Text, stringResource(R.string.ticker_badge, asset.unit, text), "ticker-badge-${asset.name.lowercase()}", enabled, { nav.navigate(R0.ticker(asset)) { launchSingleTop = true } }) {
         AssetMark(asset, 16.dp)
         Spacer(Modifier.width(5.dp))
-        Txt(asset.unit, size = 12.sp, weight = FontWeight.SemiBold, color = Lw.MutedFg)
+        Txt(asset.unit, size = 12.sp, weight = FontWeight.SemiBold, color = Lw.Text3)
     }
 }
 
@@ -182,7 +184,7 @@ fun TickerScreen(assetName: String) {
     val open = pts.firstOrNull()?.p
     val change = if (open != null && shown != null) shown - open else null
     val up = (change ?: 0.0) >= 0
-    val tint = if (up) Lw.Green else Lw.Red
+    val tint = if (up) Lw.Success else Lw.Danger
     val unit = Currencies.unitLabel(quote)
     fun fmt(v: Double) = Market.full(v, quote)
 
@@ -198,14 +200,14 @@ fun TickerScreen(assetName: String) {
         }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
             Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
-                Txt(stringResource(R.string.ticker_one, asset.unit), size = 14.sp, color = Lw.MutedFg)
+                Txt(stringResource(R.string.ticker_one, asset.unit), size = 14.sp, color = Lw.Text3)
                 Row(verticalAlignment = Alignment.Bottom) {
                     val figure = shown?.let(::fmt) ?: "—"
                     // Odometer rolls with the live price; a scrub jumps straight to the point under the finger.
-                    if (at != null || shown == null) Txt(figure, Modifier.testTag("ticker-price"), size = 40.sp, weight = FontWeight.SemiBold, letterSpacing = (-1).sp, lineHeight = 48.sp, maxLines = 1)
-                    else Odometer(figure, Modifier.testTag("ticker-price"), 40.sp, (-1).sp, Lw.Foreground, fromZero = false, lineHeight = 48.sp)
+                    if (at != null || shown == null) Txt(figure, Modifier.testTag("ticker-price"), size = 40.sp, weight = FontWeight.SemiBold, letterSpacing = (-0.03).em, lineHeight = 48.sp, maxLines = 1)
+                    else Odometer(figure, Modifier.testTag("ticker-price"), 40.sp, (-0.03).em, Lw.Text, fromZero = false, lineHeight = 48.sp)
                     Spacer(Modifier.width(8.dp))
-                    Txt(unit, Modifier.padding(bottom = 8.dp), size = 18.sp, weight = FontWeight.Medium, color = Lw.MutedFg)
+                    Txt(unit, Modifier.padding(bottom = 8.dp), size = 18.sp, weight = FontWeight.Medium, color = Lw.Text3)
                 }
                 Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (change != null && open != null && open > 0) {
@@ -214,7 +216,7 @@ fun TickerScreen(assetName: String) {
                         Txt((if (up) "+" else "−") + fmt(abs(change)), size = 14.sp, weight = FontWeight.Medium, color = tint)
                         Spacer(Modifier.width(8.dp))
                     }
-                    Txt(at?.let { pointTime(it.t, range) } ?: stringResource(range.past()), size = 14.sp, color = Lw.MutedFg, maxLines = 1)
+                    Txt(at?.let { pointTime(it.t, range) } ?: stringResource(range.past()), size = 14.sp, color = Lw.Text3, maxLines = 1)
                 }
             }
             Spacer(Modifier.height(12.dp))
@@ -235,7 +237,7 @@ fun TickerScreen(assetName: String) {
                 Modifier.align(Alignment.CenterHorizontally).padding(top = 16.dp),
             )
             if (pts.size >= 2) Column(
-                Modifier.padding(16.dp).fillMaxWidth().glass(RoundedCornerShape(20.dp), GlassLevel.Thin).padding(16.dp).testTag("ticker-stats"),
+                Modifier.padding(16.dp).fillMaxWidth().card().padding(16.dp).testTag("ticker-stats"),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 KeyValueRow(stringResource(R.string.ticker_open), fmt(pts.first().p) + " " + unit)
@@ -259,22 +261,16 @@ private fun pointTime(t: Long, range: ChartRange): String {
 
 /** "▲ 5.11%" in green, "▼ 0.42%" in red. */
 @Composable
-private fun ChangePill(pct: Double, tint: Color, up: Boolean) = Row(
-    Modifier.glass(CircleShape, GlassLevel.Thin, tint = tint.copy(alpha = 0.16f)).padding(start = 7.dp, end = 9.dp, top = 3.dp, bottom = 3.dp).testTag("ticker-change"),
-    verticalAlignment = Alignment.CenterVertically,
-) {
-    LwIcon(if (up) L.drawable.lucide_ic_trending_up else L.drawable.lucide_ic_trending_down, size = 14.dp, tint = tint)
-    Spacer(Modifier.width(4.dp))
-    Txt("%.2f%%".format(abs(pct)), size = 13.sp, weight = FontWeight.SemiBold, color = tint)
-}
+private fun ChangePill(pct: Double, tint: Color, up: Boolean) =
+    Pill("%.2f%%".format(abs(pct)), tint, Modifier.testTag("ticker-change"), if (up) L.drawable.lucide_ic_trending_up else L.drawable.lucide_ic_trending_down)
 
 /** "● Live": the dot breathes while the exchange feed is up, grey while it (re)connects. */
 @Composable
 private fun LiveTag(on: Boolean, modifier: Modifier) {
-    val beat = rememberInfiniteTransition("live").animateFloat(1f, 0.3f, infiniteRepeatable(tween(900), RepeatMode.Reverse), "beat")
-    val tint = if (on) Lw.Green else Lw.MutedFg
+    val beat = if (on) rememberInfiniteTransition("live").animateFloat(1f, 0.3f, infiniteRepeatable(tween(900), RepeatMode.Reverse), "beat") else null
+    val tint = if (on) Lw.Success else Lw.Text2
     Row(modifier.glass(CircleShape, GlassLevel.Thin).padding(horizontal = 10.dp, vertical = 5.dp).testTag("ticker-live"), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(7.dp).drawBehind { drawCircle(tint, alpha = if (on) beat.value else 1f) })
+        Box(Modifier.size(7.dp).drawBehind { drawCircle(tint, alpha = beat?.value ?: 1f) })
         Spacer(Modifier.width(6.dp))
         Txt(stringResource(R.string.ticker_live), size = 12.sp, weight = FontWeight.SemiBold, color = tint)
     }
@@ -291,7 +287,7 @@ private fun PriceChart(pts: List<PricePoint>, tint: Color, label: (Double) -> St
     val pulse = rememberInfiniteTransition("pulse").animateFloat(0f, 1f, infiniteRepeatable(tween(1_600), RepeatMode.Restart), "pulse")
     val measurer = rememberTextMeasurer()
     val haptic = LocalHapticFeedback.current
-    val style = TextStyle(fontFamily = Inter, fontSize = 11.sp, fontWeight = FontWeight.Medium, fontFeatureSettings = "tnum")
+    val style = LwType.Body.copy(fontSize = 11.sp, fontWeight = FontWeight.Medium)
     Box(
         modifier.testTag("ticker-chart")
             .pointerInput(pts) {
@@ -344,14 +340,14 @@ private fun PriceChart(pts: List<PricePoint>, tint: Color, label: (Double) -> St
                     drawPath(fill, Brush.verticalGradient(listOf(c.copy(alpha = 0.26f), c.copy(alpha = 0f)), startY = top, endY = h))
                     drawLine(Color.White.copy(alpha = 0.16f), Offset(0f, openY), Offset(w, openY), 1.dp.toPx(), pathEffect = dash)
                     drawPath(line, c, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
-                    drawText(hiText, Lw.MutedFg, hiAt)
-                    drawText(loText, Lw.MutedFg, loAt)
+                    drawText(hiText, Lw.Text3, hiAt)
+                    drawText(loText, Lw.Text3, loAt)
                     val s = scrub()?.let { pts.getOrNull(it) }
                     if (s != null) {
                         val p = Offset(x(s.t), y(s.p))
                         drawLine(Color.White.copy(alpha = 0.35f), Offset(p.x, 0f), Offset(p.x, h), 1.dp.toPx())
                         drawCircle(c.copy(alpha = 0.25f), 12.dp.toPx(), p)
-                        drawCircle(Lw.Background, 6.dp.toPx(), p)
+                        drawCircle(Lw.Night, 6.dp.toPx(), p)
                         drawCircle(c, 6.dp.toPx(), p, style = Stroke(2.5.dp.toPx()))
                     } else {
                         val k = pulse.value
