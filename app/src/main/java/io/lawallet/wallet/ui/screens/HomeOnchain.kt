@@ -109,7 +109,6 @@ import io.lawallet.wallet.ui.components.holdProgress
 import io.lawallet.wallet.ui.theme.GlassLevel
 import io.lawallet.wallet.ui.theme.Lw
 import io.lawallet.wallet.ui.theme.glass
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import com.composables.icons.lucide.R as L
@@ -180,10 +179,7 @@ internal fun OnchainPage(current: Boolean, anchors: HomePages) {
     LaunchedEffect(Unit) {
         val reopen = revealSaved || c.flow.revealOnchain
         c.flow.revealOnchain = false
-        if (reopen) {
-            snapshotFlow { reveal.range }.first { it > 0f }
-            if (revealSaved) reveal.snapTo(1f) else reveal.settleTo(1f)
-        }
+        if (reopen) reveal.reopen(animate = !revealSaved)
         snapshotFlow { reveal.progress >= 1f }.collect { revealSaved = it }
     }
     var deleting by remember { mutableStateOf<OnchainWallet?>(null) }

@@ -86,7 +86,6 @@ import io.lawallet.wallet.ui.components.BtnVariant
 import io.lawallet.wallet.ui.components.Callout
 import io.lawallet.wallet.ui.components.LwBottomSheet
 import io.lawallet.wallet.ui.components.LwButton
-import kotlinx.coroutines.flow.first
 import com.composables.icons.lucide.R as L
 
 /*
@@ -122,10 +121,7 @@ internal fun UsdtPage(current: Boolean, anchors: HomePages) {
     LaunchedEffect(Unit) {
         val reopen = revealSaved || c.flow.revealUsdt
         c.flow.revealUsdt = false
-        if (reopen) {
-            snapshotFlow { reveal.range }.first { it > 0f }
-            if (revealSaved) reveal.snapTo(1f) else reveal.settleTo(1f)
-        }
+        if (reopen) reveal.reopen(animate = !revealSaved)
         snapshotFlow { reveal.progress >= 1f }.collect { revealSaved = it }
     }
     var deleting by remember { mutableStateOf<TokenWallet?>(null) }
