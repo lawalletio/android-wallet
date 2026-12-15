@@ -64,6 +64,8 @@ class FakeInstance(nip44: Boolean = true) : Closeable {
 
     /** True: every request is dropped at the socket, like an unreachable server. */
     @Volatile var offline = false
+    /** How long `/api/jwt` holds its answer, to keep a mint in flight. */
+    @Volatile var jwtDelayMs = 0L
 
     @Volatile var username = "satoshi"
     /** The JWT's `pubkey` claim; null = the signer's own key. Set it to simulate a passkey (secondary key) login. */
@@ -125,7 +127,7 @@ class FakeInstance(nip44: Boolean = true) : Closeable {
         return when {
             path == "/api/settings" -> ok(JsonObject(settings.mapValues { kotlinx.serialization.json.JsonPrimitive(it.value) }).toString())
             path == "/api/version" -> ok("""{"currentVersion":"test"}""")
-            path == "/api/jwt" && method == "POST" -> ok("""{"token":"${jwtFor(req)}"}""")
+            path == "/api/jwt" && method == "POST" -> ok("""{"token":"${jwtFor(req)}"}""").setBodyDelay(jwtDelayMs, java.util.concurrent.TimeUnit.MILLISECONDS)
             path == "/api/users/me" -> ok(apiJson.encodeToString(CurrentUser.serializer(), me()))
             path == "/api/nostr/profiles" -> {
                 val wanted = apiJson.parseToJsonElement(req.body).jsonObject["pubkeys"]?.let { apiJson.decodeFromJsonElement(ListSerializer(kotlinx.serialization.serializer<String>()), it) }.orEmpty()
