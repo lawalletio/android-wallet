@@ -1,7 +1,11 @@
 package io.lawallet.wallet.ui.screens
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import io.lawallet.wallet.ui.components.BtnSize
+import io.lawallet.wallet.ui.theme.LwShape
+import io.lawallet.wallet.ui.theme.LocalTone
 import io.lawallet.wallet.ui.components.SettingsPage
-import io.lawallet.wallet.ui.components.lwFieldColors
 import io.lawallet.wallet.ui.components.ConfirmDialog
 import io.lawallet.wallet.ui.components.SettingsSwitchRow
 import android.net.Uri
@@ -23,11 +27,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.RadioButton
@@ -35,9 +36,7 @@ import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -66,9 +65,13 @@ import io.lawallet.wallet.ui.R0
 import io.lawallet.wallet.ui.components.BrandImage
 import io.lawallet.wallet.ui.components.BtnVariant
 import io.lawallet.wallet.ui.components.ErrorText
+import io.lawallet.wallet.ui.components.FieldCaption
 import io.lawallet.wallet.ui.components.GroupDivider
+import io.lawallet.wallet.ui.components.IconDisc
 import io.lawallet.wallet.ui.components.LwButton
+import io.lawallet.wallet.ui.components.LwField
 import io.lawallet.wallet.ui.components.LwIcon
+import io.lawallet.wallet.ui.components.LwProgress
 import io.lawallet.wallet.ui.components.MutedText
 import io.lawallet.wallet.ui.components.SettingsGroup
 import io.lawallet.wallet.ui.components.SettingsHeader
@@ -80,6 +83,7 @@ import io.lawallet.wallet.ui.components.toast
 import io.lawallet.wallet.ui.theme.LocalBrand
 import io.lawallet.wallet.ui.theme.Lw
 import io.lawallet.wallet.ui.theme.Glass
+import io.lawallet.wallet.ui.theme.card
 import io.lawallet.wallet.ui.theme.glass
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -131,12 +135,12 @@ fun SettingsScreen() {
                 SettingsRow(stringResource(R.string.update_title), { nav.navigate(R0.UPDATES) }, Modifier.testTag("settings-updates"), icon = L.drawable.lucide_ic_download, value = "v${BuildConfig.VERSION_NAME}")
             }
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                BrandImage(brand.isotype, "isotype.svg", Modifier.size(32.dp))
-                Txt(brand.name ?: stringResource(R.string.settings_communityBy), size = 13.sp, color = Lw.MutedFg)
-                Txt(stringResource(R.string.settings_version, BuildConfig.VERSION_NAME), size = 12.sp, color = Lw.MutedFg)
+                BrandImage(brand.isotype, R.drawable.ic_isotype, Modifier.size(32.dp))
+                Txt(brand.name ?: stringResource(R.string.settings_communityBy), size = 13.sp, color = Lw.Text3)
+                Txt(stringResource(R.string.settings_version, BuildConfig.VERSION_NAME), size = 12.sp, color = Lw.Text3)
             }
             SettingsGroup(stringResource(R.string.settings_dangerZone)) {
-                SettingsRow(stringResource(R.string.settings_removeWallet), { confirm = true }, Modifier.testTag("settings-remove"), labelColor = Lw.Red, icon = L.drawable.lucide_ic_log_out)
+                SettingsRow(stringResource(R.string.settings_removeWallet), { confirm = true }, Modifier.testTag("settings-remove"), labelColor = Lw.Danger, icon = L.drawable.lucide_ic_log_out)
             }
         }
     }
@@ -174,7 +178,7 @@ fun CurrenciesScreen() {
                         else -> Currencies.displayName(code)
                     },
                     leading = {
-                        if (code == "SAT") LwIcon(L.drawable.lucide_ic_lock, size = 18.dp, tint = Lw.MutedFg)
+                        if (code == "SAT") LwIcon(L.drawable.lucide_ic_lock, size = 18.dp, tint = Lw.Text2)
                         else Box(Modifier.size(28.dp).pointerInput(state.active) {
                             detectDragGesturesAfterLongPress(
                                 onDragStart = { dragging = code; dragY = 0f },
@@ -186,26 +190,24 @@ fun CurrenciesScreen() {
                                 },
                                 onDragCancel = { dragging = null; dragY = 0f },
                             ) { _, d -> dragY += d.y }
-                        }, contentAlignment = Alignment.Center) { LwIcon(L.drawable.lucide_ic_grip_vertical, size = 18.dp, tint = Lw.MutedFg) }
+                        }, contentAlignment = Alignment.Center) { LwIcon(L.drawable.lucide_ic_grip_vertical, size = 18.dp, tint = Lw.Text2) }
                     },
                 ) {
-                    if (code == "USD" && usdLocked) LwIcon(L.drawable.lucide_ic_lock, size = 18.dp, tint = Lw.MutedFg, modifier = Modifier.testTag("locked-USD"))
-                    else if (code != "SAT") Box(Modifier.size(28.dp).clip(CircleShape).background(Lw.Red.copy(alpha = 0.15f)).clickable { update(state.active - code) }.testTag("remove-$code"), contentAlignment = Alignment.Center) {
-                        LwIcon(L.drawable.lucide_ic_minus, size = 16.dp, tint = Lw.Red)
-                    }
+                    if (code == "USD" && usdLocked) LwIcon(L.drawable.lucide_ic_lock, size = 18.dp, tint = Lw.Text2, modifier = Modifier.testTag("locked-USD"))
+                    else if (code != "SAT") IconDisc(L.drawable.lucide_ic_minus, Modifier.clip(LwShape.Pill).clickable { update(state.active - code) }.testTag("remove-$code"), size = 28.dp, tint = Lw.Danger)
                 }
             }
         }
         MutedText(stringResource(R.string.settings_currenciesScreen_hint), size = 12.sp)
-        OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), placeholder = { Txt(stringResource(R.string.settings_currenciesScreen_searchPlaceholder), color = Lw.MutedFg) }, singleLine = true, shape = RoundedCornerShape(12.dp), colors = lwFieldColors(),
-            leadingIcon = { LwIcon(L.drawable.lucide_ic_search, size = 18.dp, tint = Lw.MutedFg) })
+        LwField(query, { query = it }, Modifier.fillMaxWidth(), placeholder = { Txt(stringResource(R.string.settings_currenciesScreen_searchPlaceholder), color = Lw.Text3) }, singleLine = true,
+            leadingIcon = { LwIcon(L.drawable.lucide_ic_search, size = 18.dp, tint = Lw.Text3) })
         SettingsGroup(stringResource(R.string.settings_currenciesScreen_available)) {
             val available = Currencies.CATALOG.filter { it !in state.active }.filter { query.isBlank() || it.contains(query, true) || Currencies.displayName(it).contains(query, true) }
             if (available.isEmpty()) MutedText(stringResource(R.string.settings_currenciesScreen_noMatch), Modifier.padding(16.dp))
             available.forEachIndexed { i, code ->
                 if (i > 0) GroupDivider()
                 SettingsRow("$code · ${Currencies.displayName(code)}", { update(state.active + code) }, Modifier.testTag("add-$code")) {
-                    Box(Modifier.size(28.dp).clip(CircleShape).background(Lw.Green.copy(alpha = 0.15f)), contentAlignment = Alignment.Center) { LwIcon(L.drawable.lucide_ic_plus, size = 16.dp, tint = Lw.Green) }
+                    IconDisc(L.drawable.lucide_ic_plus, size = 28.dp, tint = Lw.Success)
                 }
             }
         }
@@ -222,29 +224,29 @@ private fun LanguageMenu() {
     val options = listOf("auto" to stringResource(R.string.settings_languageScreen_automatic), "en" to "English", "es" to "Español")
     Box {
         Row(
-            Modifier.height(40.dp).glass(CircleShape).clickable { open = true }.padding(start = 12.dp, end = 10.dp).testTag("settings-language"),
+            Modifier.height(40.dp).glass(LwShape.Pill).clickable { open = true }.padding(start = 12.dp, end = 10.dp).testTag("settings-language"),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             LwIcon(L.drawable.lucide_ic_languages, size = 18.dp)
             Spacer(Modifier.width(8.dp))
             Txt(if (selected == "auto") stringResource(R.string.settings_languageScreen_automatic) else selected.uppercase(), size = 14.sp, weight = FontWeight.SemiBold)
             Spacer(Modifier.width(4.dp))
-            LwIcon(L.drawable.lucide_ic_chevron_down, size = 16.dp, tint = Lw.MutedFg)
+            LwIcon(L.drawable.lucide_ic_chevron_down, size = 16.dp, tint = Lw.Text2)
         }
-        DropdownMenu(open, { open = false }, containerColor = Glass.Dialog, shape = RoundedCornerShape(16.dp)) {
+        DropdownMenu(open, { open = false }, containerColor = Glass.Dialog, shape = LwShape.Control) {
             options.forEach { (tag, label) ->
                 DropdownMenuItem(
                     text = {
                         Column {
                             Txt(label, size = 15.sp, weight = if (tag == selected) FontWeight.SemiBold else FontWeight.Normal)
-                            if (tag == "auto") Txt(deviceLocale.displayLanguage, size = 12.sp, color = Lw.MutedFg)
+                            if (tag == "auto") Txt(deviceLocale.displayLanguage, size = 12.sp, color = Lw.Text3)
                         }
                     },
                     onClick = {
                         open = false; selected = tag
                         AppCompatDelegate.setApplicationLocales(if (tag == "auto") LocaleListCompat.getEmptyLocaleList() else LocaleListCompat.forLanguageTags(tag))
                     },
-                    trailingIcon = { if (tag == selected) LwIcon(L.drawable.lucide_ic_check, size = 18.dp, tint = LocalBrand.current.t400) },
+                    trailingIcon = { if (tag == selected) LwIcon(L.drawable.lucide_ic_check, size = 18.dp, tint = LocalTone.current.light) },
                     modifier = Modifier.testTag("language-$tag"),
                 )
             }
@@ -267,7 +269,7 @@ private fun PaymentSoundGroup() {
             ).forEachIndexed { i, (k, labels) ->
                 if (i > 0) GroupDivider()
                 SettingsRow(stringResource(labels.first), { c.prefs.setPaymentSound(k); PaymentSound.play(context, k) }, Modifier.testTag("sound-$k"), subtitle = stringResource(labels.second)) {
-                    RadioButton(sound == k, null, colors = RadioButtonDefaults.colors(selectedColor = LocalBrand.current.t400))
+                    RadioButton(sound == k, null, colors = RadioButtonDefaults.colors(selectedColor = LocalTone.current.base))
                 }
             }
         }
@@ -299,12 +301,15 @@ fun InstanceScreen() {
         Column(Modifier.weight(1f).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             MutedText(stringResource(R.string.instance_description))
             SettingsGroup { SettingsRow(stringResource(R.string.instance_current), null, value = c.session.instanceUrl) }
-            OutlinedTextField(url, { url = it.trim(); error = null }, Modifier.fillMaxWidth().testTag("instance-input"), enabled = !loading, label = { Txt(stringResource(R.string.instance_url)) }, singleLine = true, shape = RoundedCornerShape(12.dp), colors = lwFieldColors(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                FieldCaption(stringResource(R.string.instance_url))
+                LwField(url, { url = it.trim(); error = null }, Modifier.fillMaxWidth().testTag("instance-input"), enabled = !loading, singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), label = stringResource(R.string.instance_url))
+            }
             ErrorText(error, Modifier.fillMaxWidth())
-            if (c.session.instanceUrl != BuildConfig.DEFAULT_INSTANCE) LwButton(stringResource(R.string.instance_reset, BuildConfig.DEFAULT_INSTANCE.removePrefix("https://")), { url = BuildConfig.DEFAULT_INSTANCE; switch(BuildConfig.DEFAULT_INSTANCE) }, Modifier.fillMaxWidth(), BtnVariant.Ghost)
+            if (c.session.instanceUrl != BuildConfig.DEFAULT_INSTANCE) LwButton(stringResource(R.string.instance_reset, BuildConfig.DEFAULT_INSTANCE.removePrefix("https://")), { url = BuildConfig.DEFAULT_INSTANCE; switch(BuildConfig.DEFAULT_INSTANCE) }, Modifier.fillMaxWidth(), BtnVariant.Text)
         }
-        LwButton(stringResource(R.string.instance_save), { switch(url) }, Modifier.fillMaxWidth().padding(16.dp).testTag("instance-save"), BtnVariant.Theme, enabled = url.isNotBlank(), loading = loading)
+        LwButton(stringResource(R.string.instance_save), { switch(url) }, Modifier.fillMaxWidth().padding(16.dp).testTag("instance-save"), BtnVariant.Primary, enabled = url.isNotBlank(), loading = loading, size = BtnSize.Lg)
     }
 }
 
@@ -323,11 +328,14 @@ fun PaymentsScreen() {
             Spacer(Modifier.height(16.dp))
             SettingsGroup {
                 SettingsSwitchRow(stringResource(R.string.nfc_autopay_title), auto.enabled, { c.prefs.setNfcAutoPay(auto.copy(enabled = it)) }, icon = L.drawable.lucide_ic_nfc, switchModifier = Modifier.testTag("nfc-autopay"))
-                if (auto.enabled) OutlinedTextField(maxText, { v ->
-                    maxText = v.filter(Char::isDigit).take(10)
-                    c.prefs.setNfcAutoPay(auto.copy(maxSats = maxText.toLongOrNull() ?: 0))
-                }, Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 14.dp).testTag("nfc-autopay-max"), label = { Txt(stringResource(R.string.nfc_autopay_max)) }, singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), colors = lwFieldColors())
+                if (auto.enabled) Column(Modifier.padding(start = 14.dp, end = 14.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FieldCaption(stringResource(R.string.nfc_autopay_max))
+                    LwField(maxText, { v ->
+                        maxText = v.filter(Char::isDigit).take(10)
+                        c.prefs.setNfcAutoPay(auto.copy(maxSats = maxText.toLongOrNull() ?: 0))
+                    }, Modifier.fillMaxWidth().testTag("nfc-autopay-max"), singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), label = stringResource(R.string.nfc_autopay_max))
+                }
             }
             MutedText(stringResource(R.string.nfc_autopay_body), Modifier.padding(horizontal = 6.dp), size = 12.sp)
             Spacer(Modifier.height(16.dp))
@@ -358,13 +366,13 @@ fun DiagnosticsScreen() {
                     exits.isEmpty() -> MutedText(stringResource(R.string.diag_exits_empty), Modifier.padding(16.dp))
                     else -> exits.forEachIndexed { i, e ->
                         if (i > 0) GroupDivider()
-                        SettingsRow(e.reason.replace('_', ' ').uppercase(), null, Modifier.testTag("exit-$i"), labelColor = if (e.abnormal) Lw.Red else Lw.Foreground, subtitle = Diagnostics.summary(e))
+                        SettingsRow(e.reason.replace('_', ' ').uppercase(), null, Modifier.testTag("exit-$i"), labelColor = if (e.abnormal) Lw.Danger else Lw.Text, subtitle = Diagnostics.summary(e))
                     }
                 }
             }
             MutedText(stringResource(R.string.diag_exits_hint), Modifier.padding(horizontal = 6.dp), size = 12.sp)
         }
-        LwButton(stringResource(R.string.diag_copy), { context.copyToClipboard(Diagnostics.report(c.prefs), copied) }, Modifier.fillMaxWidth().testTag("diag-copy"), BtnVariant.Secondary)
+        LwButton(stringResource(R.string.diag_copy), { context.copyToClipboard(Diagnostics.report(c.prefs), copied) }, Modifier.fillMaxWidth().testTag("diag-copy"), BtnVariant.Glass)
     }
 }
 
@@ -376,8 +384,8 @@ fun UpdatesScreen() {
     val state by c.updater.state.collectAsState()
     LaunchedEffect(Unit) { if (state is Updater.State.Idle || state is Updater.State.Failed) c.updater.checkNow() }
     SettingsPage(stringResource(R.string.update_title)) {
-        Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(20.dp)).padding(16.dp).testTag("update-status"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Txt(stringResource(R.string.update_installed, BuildConfig.VERSION_NAME), size = 13.sp, color = Lw.MutedFg)
+        Column(Modifier.fillMaxWidth().card().padding(16.dp).testTag("update-status"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Txt(stringResource(R.string.update_installed, BuildConfig.VERSION_NAME), size = 13.sp, color = Lw.Text3)
             when (val s = state) {
                 Updater.State.Idle, Updater.State.Checking -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Spinner(16.dp); Txt(stringResource(R.string.update_checking))
@@ -386,11 +394,11 @@ fun UpdatesScreen() {
                 is Updater.State.Available -> {
                     Txt(if (s.via == Updater.Via.PLAY) stringResource(R.string.update_available_play) else stringResource(R.string.update_available, s.version), weight = FontWeight.Medium)
                     val label = when (s.via) { Updater.Via.PLAY -> R.string.update_play; Updater.Via.DOWNLOAD -> R.string.update_download; Updater.Via.RELEASE_PAGE -> R.string.update_page }
-                    LwButton(stringResource(label), { activity?.let { c.updater.start(it, c.scope) } }, Modifier.fillMaxWidth().testTag("update-start"), BtnVariant.Theme, icon = L.drawable.lucide_ic_download)
+                    LwButton(stringResource(label), { activity?.let { c.updater.start(it, c.scope) } }, Modifier.fillMaxWidth().testTag("update-start"), BtnVariant.Primary, icon = L.drawable.lucide_ic_download, size = BtnSize.Lg)
                 }
                 is Updater.State.Downloading -> {
                     Txt(stringResource(R.string.update_downloading, (s.progress * 100).roundToInt()))
-                    androidx.compose.material3.LinearProgressIndicator(progress = { s.progress }, modifier = Modifier.fillMaxWidth(), color = LocalBrand.current.t400, trackColor = Color.White.copy(alpha = 0.08f))
+                    LwProgress(Modifier.fillMaxWidth()) { s.progress }
                 }
                 Updater.State.Installing -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Spinner(16.dp); Txt(stringResource(R.string.update_installing))
@@ -399,6 +407,6 @@ fun UpdatesScreen() {
             }
         }
         val busy = state is Updater.State.Checking || state is Updater.State.Downloading || state is Updater.State.Installing
-        LwButton(stringResource(R.string.update_check), { scope.launch { c.updater.checkNow() } }, Modifier.fillMaxWidth().testTag("update-check"), BtnVariant.Secondary, enabled = !busy)
+        LwButton(stringResource(R.string.update_check), { scope.launch { c.updater.checkNow() } }, Modifier.fillMaxWidth().testTag("update-check"), BtnVariant.Glass, enabled = !busy)
     }
 }

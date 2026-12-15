@@ -2,12 +2,19 @@
 
 package io.lawallet.wallet.ui.screens
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import io.lawallet.wallet.ui.components.BtnSize
+import io.lawallet.wallet.ui.theme.LocalTone
+import io.lawallet.wallet.ui.theme.LwShape
+import io.lawallet.wallet.ui.theme.LwType
+import io.lawallet.wallet.ui.theme.Motion
+import io.lawallet.wallet.ui.theme.card
 import androidx.compose.foundation.Canvas
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextAlign
 import io.lawallet.wallet.ui.components.GlassIconButton
@@ -47,22 +54,18 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -76,6 +79,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavHostController
 import io.lawallet.wallet.BuildConfig
@@ -99,14 +103,17 @@ import io.lawallet.wallet.ui.LocalNav
 import io.lawallet.wallet.ui.R0
 import io.lawallet.wallet.ui.components.AmountDisplay
 import io.lawallet.wallet.ui.components.BtnVariant
+import io.lawallet.wallet.ui.components.Callout
 import io.lawallet.wallet.ui.components.DialogTitle
 import io.lawallet.wallet.ui.components.ErrorText
 import io.lawallet.wallet.ui.components.FieldCaption
 import io.lawallet.wallet.ui.components.GroupDivider
+import io.lawallet.wallet.ui.components.IconDisc
 import io.lawallet.wallet.ui.components.LoadingBox
 import io.lawallet.wallet.ui.components.LwAlertDialog
 import io.lawallet.wallet.ui.components.LwBottomSheet
 import io.lawallet.wallet.ui.components.LwButton
+import io.lawallet.wallet.ui.components.LwField
 import io.lawallet.wallet.ui.components.LwIcon
 import io.lawallet.wallet.ui.components.ModalAction
 import io.lawallet.wallet.ui.components.MutedText
@@ -118,7 +125,6 @@ import io.lawallet.wallet.ui.components.SettingsRow
 import io.lawallet.wallet.ui.components.TextPrompt
 import io.lawallet.wallet.ui.components.Txt
 import io.lawallet.wallet.ui.components.copyToClipboard
-import io.lawallet.wallet.ui.components.lwFieldColors
 import io.lawallet.wallet.ui.goHome
 import io.lawallet.wallet.ui.theme.GlassLevel
 import io.lawallet.wallet.ui.theme.Lw
@@ -148,16 +154,16 @@ internal fun UsdtMark(n: TokenNetwork, size: Int, sel: Float = 1f) = Box(Modifie
     Image(painterResource(R.drawable.ic_usdt), null, Modifier.size(size.dp).alpha(0.55f + 0.45f * sel))
     Image(
         painterResource(n.mark), null,
-        Modifier.size((size * 0.42f).dp).align(Alignment.BottomEnd).border(1.5.dp, Lw.Background, CircleShape).clip(CircleShape),
+        Modifier.size((size * 0.42f).dp).align(Alignment.BottomEnd).border(1.5.dp, Lw.Night, CircleShape).clip(CircleShape),
     )
 }
 
 /** Green with room to spare, amber when few are left, red when the next transfer can't go. */
 internal fun fuelColor(left: Int?): Color = when {
-    left == null -> Lw.MutedFg
-    left == 0 -> Lw.Red
-    left < 5 -> Lw.Orange
-    else -> Lw.Green
+    left == null -> Lw.Text2
+    left == 0 -> Lw.Danger
+    left < 5 -> Lw.Warning
+    else -> Lw.Success
 }
 
 /** "≈ 3 transfers left", "Top up TRX to send", or null before the fee model is known. */
@@ -191,16 +197,14 @@ internal fun FeeTankCard(w: TokenWallet, s: TokenState?, onWithdraw: (() -> Unit
     val left = s?.transfersLeft
     val tint = fuelColor(left)
     Column(
-        Modifier.fillMaxWidth().glass(RoundedCornerShape(24.dp), tint = tint.copy(alpha = 0.07f)).padding(16.dp).testTag("usdt-fee-tank"),
+        Modifier.fillMaxWidth().card().padding(16.dp).testTag("usdt-fee-tank"),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(40.dp).glass(CircleShape, GlassLevel.Thin, tint = tint.copy(alpha = 0.18f)), contentAlignment = Alignment.Center) {
-                LwIcon(L.drawable.lucide_ic_fuel, size = 20.dp, tint = tint)
-            }
+            IconDisc(L.drawable.lucide_ic_fuel, tint = tint)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Txt(stringResource(R.string.usdt_fees_title), size = 13.sp, weight = FontWeight.Medium, color = Lw.MutedFg)
+                Txt(stringResource(R.string.usdt_fees_title), size = 13.sp, weight = FontWeight.Medium, color = Lw.Text3)
                 Txt(s?.let { n.formatNative(it.native) + " " + n.native } ?: "—", Modifier.testTag("usdt-fee-balance"), size = 20.sp, weight = FontWeight.SemiBold)
             }
             Image(painterResource(n.mark), null, Modifier.size(28.dp))
@@ -216,9 +220,9 @@ internal fun FeeTankCard(w: TokenWallet, s: TokenState?, onWithdraw: (() -> Unit
         MutedText(stringResource(R.string.usdt_fees_body, n.native, n.label), size = 12.sp)
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             if (onWithdraw != null && (s?.native?.signum() ?: 0) > 0) LwButton(stringResource(R.string.withdraw_cta), onWithdraw, Modifier.weight(1f).testTag("usdt-withdraw"),
-                BtnVariant.Secondary, height = 42.dp, icon = L.drawable.lucide_ic_arrow_up_right)
+                BtnVariant.Glass, size = BtnSize.Md, icon = L.drawable.lucide_ic_arrow_up_right)
             LwButton(stringResource(R.string.usdt_topUp, n.native), onTopUp, Modifier.weight(1f).testTag("usdt-topup"),
-                if (left == 0) BtnVariant.Theme else BtnVariant.Secondary, height = 42.dp, icon = L.drawable.lucide_ic_plus)
+                if (left == 0) BtnVariant.Primary else BtnVariant.Glass, size = BtnSize.Md, icon = L.drawable.lucide_ic_plus)
         }
     }
 }
@@ -277,11 +281,11 @@ internal fun GasSheet(w: TokenWallet, s: TokenState?, code: String, rates: Rates
             DialogTitle(stringResource(R.string.usdt_gas_title))
             GasBattery(GasLevel.of(left ?: 0), tint, Modifier.size(64.dp, 32.dp))
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Txt(s?.let { n.formatNative(it.native) + " " + n.native } ?: "—", Modifier.testTag("usdt-gas-balance"), size = 26.sp, weight = FontWeight.SemiBold)
+                Txt(s?.let { n.formatNative(it.native) + " " + n.native } ?: "—", Modifier.testTag("usdt-gas-balance"), size = 26.sp, weight = FontWeight.SemiBold, letterSpacing = (-0.03).em)
                 transfersText(n, left)?.let { Txt(it, size = 14.sp, weight = FontWeight.Medium, color = tint) }
-                perTransfer?.let { Txt(stringResource(R.string.usdt_gas_perTransferLong, it), Modifier.testTag("usdt-gas-cost"), size = 13.sp, color = Lw.MutedFg) }
+                perTransfer?.let { Txt(stringResource(R.string.usdt_gas_perTransferLong, it), Modifier.testTag("usdt-gas-cost"), size = 13.sp, color = Lw.Text3) }
             }
-            Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(20.dp), GlassLevel.Thin).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.fillMaxWidth().glass(LwShape.Control, GlassLevel.Thin).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 val fees = s?.fees
                 KeyValueRow(stringResource(R.string.usdt_gas_perTransfer), fees?.let { listOfNotNull("≈ " + n.formatNative(it.perTransfer, 2) + " " + n.native, perTransfer).joinToString(" · ") } ?: "—")
                 KeyValueRow(stringResource(R.string.usdt_gas_price), fees?.price?.takeIf { it.signum() > 0 }?.let { n.formatGasPrice(it) } ?: "—")
@@ -295,7 +299,7 @@ internal fun GasSheet(w: TokenWallet, s: TokenState?, code: String, rates: Rates
             }
             MutedText(stringResource(R.string.usdt_fees_body, n.native, n.label), align = TextAlign.Center, size = 12.sp)
             LwButton(stringResource(R.string.usdt_topUp, n.native), onTopUp, Modifier.fillMaxWidth().testTag("usdt-gas-topup"),
-                if (left == 0) BtnVariant.Theme else BtnVariant.Secondary, height = 44.dp, icon = L.drawable.lucide_ic_plus)
+                if (left == 0) BtnVariant.Primary else BtnVariant.Glass, size = BtnSize.Lg, icon = L.drawable.lucide_ic_plus)
         }
     }
 }
@@ -329,10 +333,10 @@ fun AddUsdtWalletScreen() {
     Column(Modifier.fillMaxSize()) {
         SettingsHeader(stringResource(R.string.usdt_add_title), { nav.popBackStack() })
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            OptionCard(L.drawable.lucide_ic_sparkles, stringResource(R.string.usdt_add_create_title), stringResource(R.string.usdt_add_create_body), "usdt-add-create", Lw.Tether) { nav.navigate(R0.USDT_CREATE) }
-            OptionCard(L.drawable.lucide_ic_import, stringResource(R.string.usdt_add_import_title), stringResource(R.string.usdt_add_import_body), "usdt-add-import", Lw.Tether) { nav.navigate(R0.USDT_IMPORT) }
+            OptionCard(L.drawable.lucide_ic_sparkles, stringResource(R.string.usdt_add_create_title), stringResource(R.string.usdt_add_create_body), "usdt-add-create") { nav.navigate(R0.USDT_CREATE) }
+            OptionCard(L.drawable.lucide_ic_import, stringResource(R.string.usdt_add_import_title), stringResource(R.string.usdt_add_import_body), "usdt-add-import") { nav.navigate(R0.USDT_IMPORT) }
             Row(Modifier.padding(start = 6.dp, end = 6.dp, top = 8.dp)) {
-                LwIcon(L.drawable.lucide_ic_shield_check, Modifier.padding(top = 2.dp), size = 16.dp, tint = Lw.MutedFg)
+                LwIcon(L.drawable.lucide_ic_shield_check, Modifier.padding(top = 2.dp), size = 16.dp, tint = Lw.Text2)
                 Spacer(Modifier.width(10.dp))
                 MutedText(stringResource(R.string.usdt_add_note), size = 12.sp)
             }
@@ -350,7 +354,7 @@ internal fun UsdtNetworkPicker(selected: TokenNetwork, onSelect: (TokenNetwork) 
             SettingsRow(
                 n.label, { onSelect(n) }, Modifier.testTag("usdt-network-${n.name}"), subtitle = networkBody(n),
                 leading = { Image(painterResource(n.mark), null, Modifier.size(32.dp)) },
-                trailing = { RadioButton(n == selected, { onSelect(n) }, colors = RadioButtonDefaults.colors(selectedColor = Lw.Tether, unselectedColor = Lw.MutedFg)) },
+                trailing = { RadioButton(n == selected, { onSelect(n) }, colors = RadioButtonDefaults.colors(selectedColor = LocalTone.current.base, unselectedColor = Lw.Text2)) },
             )
         }
     }
@@ -385,7 +389,7 @@ fun CreateUsdtWalletScreen() {
                     nav.navigate(R0.usdtBackup(w.id)) { popUpTo(R0.HOME) }
                 }
             },
-            Modifier.fillMaxWidth().padding(16.dp).testTag("usdt-create"), BtnVariant.Theme, enabled = !busy, loading = busy, icon = L.drawable.lucide_ic_sparkles,
+            Modifier.fillMaxWidth().padding(16.dp).testTag("usdt-create"), BtnVariant.Primary, enabled = !busy, loading = busy, icon = L.drawable.lucide_ic_sparkles, size = BtnSize.Lg,
         )
     }
 }
@@ -433,10 +437,11 @@ fun ImportUsdtWalletScreen() {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 FieldCaption(stringResource(R.string.usdt_import_field))
-                OutlinedTextField(
+                LwField(
                     text, { text = it }, Modifier.fillMaxWidth().testTag("usdt-import-field"), minLines = 3, maxLines = 6,
-                    colors = lwFieldColors(), shape = RoundedCornerShape(20.dp),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
+                    textStyle = LwType.Mono.copy(fontSize = 16.sp, lineHeight = 24.sp),
+                    label = stringResource(R.string.usdt_import_field),
                 )
                 when {
                     input is UsdtInput.Phrase -> MutedText(stringResource(R.string.usdt_import_phrase, input.words.size), size = 12.sp)
@@ -446,8 +451,8 @@ fun ImportUsdtWalletScreen() {
             }
             UsdtNetworkPicker(network) { network = it }
             address?.let { a ->
-                Row(Modifier.fillMaxWidth().glass(RoundedCornerShape(16.dp), GlassLevel.Thin, tint = (if (exists) Lw.Orange else Lw.Green).copy(alpha = 0.10f)).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    LwIcon(if (exists) L.drawable.lucide_ic_circle_alert else L.drawable.lucide_ic_circle_check, size = 18.dp, tint = if (exists) Lw.Orange else Lw.Green)
+                Row(Modifier.fillMaxWidth().glass(LwShape.Control, GlassLevel.Thin, tint = (if (exists) Lw.Warning else Lw.Success).copy(alpha = 0.10f)).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    LwIcon(if (exists) L.drawable.lucide_ic_circle_alert else L.drawable.lucide_ic_circle_check, size = 18.dp, tint = if (exists) Lw.Warning else Lw.Success)
                     Spacer(Modifier.width(10.dp))
                     Txt(if (exists) stringResource(R.string.usdt_import_exists) else stringResource(R.string.usdt_import_address, short(a)), Modifier.testTag("usdt-import-address"), size = 14.sp, mono = !exists, maxLines = 2)
                 }
@@ -471,8 +476,8 @@ fun ImportUsdtWalletScreen() {
                     nav.backToUsdt(c)
                 }
             },
-            Modifier.fillMaxWidth().padding(16.dp).testTag("usdt-import"), BtnVariant.Theme,
-            enabled = address != null && !exists && !busy && (!usePass || pass.isNotEmpty() || input !is UsdtInput.Phrase), loading = busy, icon = L.drawable.lucide_ic_import,
+            Modifier.fillMaxWidth().padding(16.dp).testTag("usdt-import"), BtnVariant.Primary,
+            enabled = address != null && !exists && !busy && (!usePass || pass.isNotEmpty() || input !is UsdtInput.Phrase), loading = busy, icon = L.drawable.lucide_ic_import, size = BtnSize.Lg,
         )
     }
 }
@@ -501,13 +506,13 @@ fun UsdtBackupScreen(id: String) {
             verifying,
             transitionSpec = {
                 val dir = if (targetState) 1 else -1
-                (slideInHorizontally(tween(320)) { dir * it / 4 } + fadeIn(tween(220, 80))).togetherWith(slideOutHorizontally(tween(260)) { -dir * it / 4 } + fadeOut(tween(120)))
+                (slideInHorizontally(tween(Motion.Base, easing = Motion.Out)) { dir * it / 4 } + fadeIn(tween(Motion.Fast, 80))).togetherWith(slideOutHorizontally(tween(Motion.Fast, easing = Motion.In)) { -dir * it / 4 } + fadeOut(tween(Motion.Control)))
             },
             label = "usdtBackupStep",
         ) { v ->
             if (!v) PhraseStep(s.first, s.second != null, fresh, onWritten = { verifying = true }, onLater = { nav.backToUsdt(c) }, onDone = { nav.popBackStack() },
-                tint = Lw.Tether, body = stringResource(R.string.usdt_backup_body))
-            else VerifyStep(s.first, c.bip39, Lw.Tether) {
+                body = stringResource(R.string.usdt_backup_body))
+            else VerifyStep(s.first, c.bip39) {
                 c.tokens.update(id) { it.copy(backedUp = true) }
                 nav.backToUsdt(c)
             }
@@ -521,6 +526,7 @@ fun UsdtBackupScreen(id: String) {
 fun UsdtWalletScreen(id: String) {
     val c = LocalContainer.current
     val nav = LocalNav.current
+    val tone = LocalTone.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val wallets by c.tokens.wallets.collectAsState()
@@ -542,41 +548,32 @@ fun UsdtWalletScreen(id: String) {
         })
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
             Column(
-                Modifier.fillMaxWidth().glass(RoundedCornerShape(28.dp), tint = Lw.Tether.copy(alpha = 0.06f)).padding(vertical = 22.dp, horizontal = 20.dp),
+                Modifier.fillMaxWidth().card().padding(vertical = 22.dp, horizontal = 20.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 UsdtMark(n, 52)
                 Spacer(Modifier.height(12.dp))
-                Txt(stringResource(R.string.remote_wallet_balance), size = 14.sp, weight = FontWeight.Medium, color = Lw.MutedFg)
+                Txt(stringResource(R.string.remote_wallet_balance), size = 14.sp, weight = FontWeight.Medium, color = Lw.Text3)
                 AmountDisplay(s?.let { Usdt.format(it.usdt) } ?: "—", "USDT", size = 36.sp, unitSize = 14.sp, figureTag = "usdt-wallet-balance")
                 Spacer(Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Pill("${n.label} · ${n.standard}", n.tone)
-                    if (w.isPrimary) Pill(stringResource(R.string.remoteWallets_list_primary), Lw.Tether)
-                    if (!w.backedUp) Pill(stringResource(R.string.onchain_notBackedUp), Lw.Orange)
+                    if (w.isPrimary) Pill(stringResource(R.string.remoteWallets_list_primary), tone.light)
+                    if (!w.backedUp) Pill(stringResource(R.string.onchain_notBackedUp), Lw.Warning)
                 }
                 Spacer(Modifier.height(16.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    LwButton(stringResource(R.string.home_receive), { nav.navigate(R0.usdtReceive(id)) }, Modifier.weight(1f).testTag("usdt-detail-receive"), BtnVariant.Secondary, height = 42.dp, icon = L.drawable.lucide_ic_arrow_down_left)
-                    LwButton(stringResource(R.string.home_send), { c.flow.usdtSend = null; nav.navigate(R0.usdtSend(id)) }, Modifier.weight(1f).testTag("usdt-detail-send"), BtnVariant.Secondary, height = 42.dp, icon = L.drawable.lucide_ic_arrow_up_right)
+                    LwButton(stringResource(R.string.home_receive), { nav.navigate(R0.usdtReceive(id)) }, Modifier.weight(1f).testTag("usdt-detail-receive"), BtnVariant.Glass, size = BtnSize.Md, icon = L.drawable.lucide_ic_arrow_down_right)
+                    LwButton(stringResource(R.string.home_send), { c.flow.usdtSend = null; nav.navigate(R0.usdtSend(id)) }, Modifier.weight(1f).testTag("usdt-detail-send"), BtnVariant.Glass, size = BtnSize.Md, icon = L.drawable.lucide_ic_arrow_up_right)
                 }
             }
-            if (!w.backedUp) Row(
-                Modifier.fillMaxWidth().glass(RoundedCornerShape(20.dp), tint = Lw.Orange.copy(alpha = 0.10f)).clickable { nav.navigate(R0.usdtBackup(id)) }.padding(14.dp).testTag("usdt-detail-backup"),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                LwIcon(L.drawable.lucide_ic_shield_alert, size = 20.dp, tint = Lw.Orange)
-                Spacer(Modifier.width(12.dp))
-                Txt(stringResource(R.string.usdt_backup_warning), Modifier.weight(1f), size = 13.sp, lineHeight = 18.sp)
-                Spacer(Modifier.width(8.dp))
-                LwIcon(L.drawable.lucide_ic_chevron_right, size = 18.dp, tint = Lw.MutedFg)
-            }
+            if (!w.backedUp) Callout(L.drawable.lucide_ic_shield_alert, stringResource(R.string.usdt_backup_warning), Lw.Warning, { nav.navigate(R0.usdtBackup(id)) }, Modifier.testTag("usdt-detail-backup"))
             FeeTankCard(w, s, onWithdraw = { nav.navigate(R0.usdtWithdraw(id)) }) { topUp = true }
             SettingsGroup(stringResource(R.string.onchain_details)) {
                 SettingsRow(stringResource(R.string.usdt_network), null, icon = L.drawable.lucide_ic_layers, value = "${n.label} · ${n.standard}")
                 GroupDivider()
                 SettingsRow(stringResource(R.string.onchain_address), { context.copyToClipboard(w.address, copied) }, Modifier.testTag("usdt-address-row"), icon = L.drawable.lucide_ic_at_sign, value = short(w.address)) {
-                    LwIcon(R.drawable.ic_copy, size = 18.dp, tint = Lw.MutedFg)
+                    LwIcon(R.drawable.ic_copy, size = 18.dp, tint = Lw.Text2)
                 }
                 if (!w.keyOnly) {
                     GroupDivider()
@@ -597,7 +594,7 @@ fun UsdtWalletScreen(id: String) {
                     value = stringResource(when { s?.syncing == true -> R.string.onchain_server_syncing; s?.error != null -> R.string.usdt_settings_unreachable; else -> R.string.onchain_server_online }))
             }
             if (!w.isPrimary) SettingsGroup { SettingsRow(stringResource(R.string.remoteWallets_list_setPrimary), { c.tokens.setPrimary(id) }, icon = L.drawable.lucide_ic_check) }
-            SettingsGroup { SettingsRow(stringResource(R.string.onchain_remove), { removing = true }, Modifier.testTag("usdt-remove"), labelColor = Lw.Red, icon = L.drawable.lucide_ic_trash_2) }
+            SettingsGroup { SettingsRow(stringResource(R.string.onchain_remove), { removing = true }, Modifier.testTag("usdt-remove"), labelColor = Lw.Danger, icon = L.drawable.lucide_ic_trash_2) }
         }
     }
     if (topUp) TopUpSheet(w, s) { topUp = false }
@@ -607,7 +604,7 @@ fun UsdtWalletScreen(id: String) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).navigationBarsPadding().padding(bottom = 16.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 DialogTitle(stringResource(R.string.onchain_privateKey))
                 QrDisplay(key, null)
-                Txt(key, Modifier.fillMaxWidth().glass(RoundedCornerShape(16.dp), GlassLevel.Thin).padding(12.dp), size = 12.sp, mono = true, lineHeight = 17.sp)
+                Txt(key, Modifier.fillMaxWidth().glass(LwShape.Control, GlassLevel.Thin).padding(12.dp), size = 12.sp, mono = true, lineHeight = 17.sp)
             }
         }
     }
@@ -626,7 +623,7 @@ internal fun RemoveUsdtDialog(w: TokenWallet, onDismiss: () -> Unit, onConfirm: 
     text = {
         Txt(
             stringResource(when { w.keyOnly -> R.string.usdt_remove_key; !w.backedUp -> R.string.usdt_remove_notBackedUp; else -> R.string.usdt_remove_seed }),
-            color = if (!w.backedUp) Lw.Orange else Lw.MutedFg,
+            color = if (!w.backedUp) Lw.Warning else Lw.Text2,
         )
     },
     confirmButton = { ModalAction(stringResource(R.string.onchain_remove), onConfirm, Modifier.testTag("usdt-remove-confirm"), destructive = true) },
@@ -635,17 +632,15 @@ internal fun RemoveUsdtDialog(w: TokenWallet, onDismiss: () -> Unit, onConfirm: 
 /** A transfer in a list: direction, who, when (or that it's pending / failed), ±amount. A fee top-up gets a battery-plus. */
 @Composable
 internal fun TokenTxRow(tx: TokenTx, n: TokenNetwork, onClick: () -> Unit) {
-    val color = when { tx.state == TxState.FAILED -> Lw.Red; tx.incoming -> Lw.Green; else -> Lw.Orange }
+    val color = when { tx.state == TxState.FAILED -> Lw.Danger; tx.incoming -> Lw.Success; else -> Lw.Text }
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 12.dp).testTag(if (tx.topUp) "usdt-topup-row" else "usdt-tx-row"), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(36.dp).glass(CircleShape, GlassLevel.Thin, tint = color.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
-            LwIcon(
-                when {
-                    tx.state == TxState.PENDING -> L.drawable.lucide_ic_clock; tx.state == TxState.FAILED -> L.drawable.lucide_ic_x
-                    tx.topUp -> L.drawable.lucide_ic_battery_plus; tx.incoming -> L.drawable.lucide_ic_arrow_down_left; else -> L.drawable.lucide_ic_arrow_up_right
-                },
-                size = 18.dp, tint = color,
-            )
-        }
+        IconDisc(
+            when {
+                tx.state == TxState.PENDING -> L.drawable.lucide_ic_clock; tx.state == TxState.FAILED -> L.drawable.lucide_ic_x
+                tx.topUp -> L.drawable.lucide_ic_battery_plus; tx.incoming -> L.drawable.lucide_ic_arrow_down_right; else -> L.drawable.lucide_ic_arrow_up_right
+            },
+            size = 36.dp, tint = color,
+        )
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Txt(txTitle(tx, n), size = 15.sp, weight = FontWeight.Medium, maxLines = 1)
@@ -654,11 +649,11 @@ internal fun TokenTxRow(tx: TokenTx, n: TokenNetwork, onClick: () -> Unit) {
                 TxState.FAILED -> stringResource(R.string.usdt_tx_failed)
                 TxState.CONFIRMED -> DateUtils.getRelativeTimeSpanString(tx.time, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS).toString()
             }
-            Txt(listOfNotNull(tx.counterpart.takeIf { it.isNotEmpty() }?.let(::short), `when`).joinToString(" · "), size = 12.sp, color = Lw.MutedFg, maxLines = 1)
+            Txt(listOfNotNull(tx.counterpart.takeIf { it.isNotEmpty() }?.let(::short), `when`).joinToString(" · "), size = 12.sp, color = Lw.Text3, maxLines = 1)
         }
         Spacer(Modifier.width(8.dp))
         val figure = tx.native?.toBigIntegerOrNull()?.let { "+" + n.formatNative(it) + " " + n.native } ?: ((if (tx.incoming) "+" else "−") + Usdt.format(kotlin.math.abs(tx.amount)))
-        Txt(figure, size = 15.sp, weight = FontWeight.SemiBold, color = if (tx.state == TxState.FAILED) Lw.MutedFg else color, maxLines = 1)
+        Txt(figure, size = 15.sp, weight = FontWeight.SemiBold, color = if (tx.state == TxState.FAILED) Lw.Text2 else color, maxLines = 1)
     }
 }
 
@@ -706,7 +701,7 @@ fun UsdtSettingsScreen() {
                         GroupDivider()
                         SettingsRow(stringResource(R.string.usdt_settings_apiKey), { editingKey = n }, Modifier.testTag("usdt-apikey-${n.name}"), icon = L.drawable.lucide_ic_key_round,
                             subtitle = stringResource(R.string.usdt_settings_apiKey_body), value = key?.let { "••••" + it.takeLast(4) } ?: stringResource(R.string.usdt_settings_none),
-                            trailing = key?.let { { Box(Modifier.clip(CircleShape).clickable { c.tokens.setApiKey(n, null) }.padding(6.dp).testTag("usdt-apikey-clear")) { LwIcon(L.drawable.lucide_ic_x, size = 16.dp, tint = Lw.MutedFg) } } })
+                            trailing = key?.let { { Box(Modifier.clip(CircleShape).clickable { c.tokens.setApiKey(n, null) }.padding(6.dp).testTag("usdt-apikey-clear")) { LwIcon(L.drawable.lucide_ic_x, size = 16.dp, tint = Lw.Text2) } } })
                     }
                 }
             }

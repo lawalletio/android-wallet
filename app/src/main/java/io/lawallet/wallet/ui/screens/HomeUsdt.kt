@@ -1,7 +1,12 @@
 package io.lawallet.wallet.ui.screens
 
+import io.lawallet.wallet.ui.theme.LwType
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
+import io.lawallet.wallet.ui.components.BtnSize
+import io.lawallet.wallet.ui.theme.LocalTone
+import io.lawallet.wallet.ui.theme.Motion
+import io.lawallet.wallet.ui.theme.card
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
@@ -12,11 +17,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
@@ -35,6 +38,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import io.lawallet.wallet.R
 import io.lawallet.wallet.core.fx.Asset
@@ -45,22 +49,16 @@ import io.lawallet.wallet.ui.R0
 import io.lawallet.wallet.ui.components.CurrencyToggle
 import io.lawallet.wallet.ui.components.Txt
 import io.lawallet.wallet.ui.theme.Lw
-import io.lawallet.wallet.ui.theme.glass
 import kotlinx.coroutines.launch
-import androidx.compose.ui.draw.alpha
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
-import io.lawallet.wallet.ui.theme.GlassLevel
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.PaddingValues
@@ -70,7 +68,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.selected
@@ -185,7 +182,7 @@ internal fun UsdtPage(current: Boolean, anchors: HomePages) {
                         ) {
                             FigureStrut()
                             val text = if (hidden) "•••••" else usdtFigure(ps?.usdt ?: 0, code, rates)
-                            Odometer(text, Modifier, 56.sp, (-1.5).sp, Lw.Foreground, fromZero = false)
+                            Odometer(text, Modifier, LwType.Balance.fontSize, LwType.Balance.letterSpacing, Lw.Text, fromZero = false)
                         }
                         if (currencies.active.size >= 2) CurrencyToggle(
                             currencies.active, code, { cc -> c.prefs.setCurrencies(currencies.copy(selected = cc, localEdit = true)) }, Modifier.padding(top = 12.dp).pinnedGlide(anchors, USDT, anchors.toggleY),
@@ -200,11 +197,11 @@ internal fun UsdtPage(current: Boolean, anchors: HomePages) {
                 when {
                     wallets.isEmpty() -> UsdtCta(Modifier.revealAside(reveal)) { heroExtra = it }
                     primary?.backedUp == false -> Callout(
-                        L.drawable.lucide_ic_shield_alert, stringResource(R.string.usdt_backup_warning), Lw.Orange, { nav.navigate(R0.usdtBackup(primary.id)) },
+                        L.drawable.lucide_ic_shield_alert, stringResource(R.string.usdt_backup_warning), Lw.Warning, { nav.navigate(R0.usdtBackup(primary.id)) },
                         Modifier.revealAside(reveal).padding(start = 16.dp, end = 16.dp, top = 12.dp).testTag("usdt-backup-nudge"),
                     )
                     primary != null && ps?.transfersLeft == 0 -> Callout(
-                        L.drawable.lucide_ic_fuel, stringResource(R.string.usdt_transfers_none, primary.network.native), Lw.Orange, { topUp = primary },
+                        L.drawable.lucide_ic_fuel, stringResource(R.string.usdt_transfers_none, primary.network.native), Lw.Warning, { topUp = primary },
                         Modifier.revealAside(reveal).padding(start = 16.dp, end = 16.dp, top = 12.dp).testTag("usdt-fuel-nudge"),
                     )
                 }
@@ -266,14 +263,13 @@ private fun UsdtRevealCard(
 ) {
     var menu by remember { mutableStateOf(false) }
     val haptics = LocalHapticFeedback.current
-    val sel by animateFloatAsState(if (w.isPrimary) 1f else 0f, spring(0.85f, Spring.StiffnessMediumLow), label = "selected")
-    val shape = RoundedCornerShape(24.dp)
+    // Read when drawing (the surface, the mark's and the texts' layers): the card changing state never recomposes per frame.
+    val sel = animateFloatAsState(if (w.isPrimary) 1f else 0f, Motion.touch(), label = "selected")
+    val tone = LocalTone.current
     Box {
         Row(
             Modifier.fillMaxWidth()
-                .graphicsLayer { alpha = 0.7f + 0.3f * sel }
-                .glass(shape, if (sel > 0.5f) GlassLevel.Regular else GlassLevel.Thin, tint = Lw.Tether.copy(alpha = 0.09f * sel))
-                .border(1.dp, lerp(Color.White.copy(alpha = 0.05f), Lw.Tether.copy(alpha = 0.55f), sel), shape)
+                .deckCard(tone) { sel.value }
                 .combinedClickable(
                     onClick = { if (w.isPrimary) onOpen() else { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove); onSetPrimary() } },
                     onLongClick = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); menu = true },
@@ -284,19 +280,19 @@ private fun UsdtRevealCard(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             // The deck is all USDT already: the avatar tells the wallets apart by network.
-            Image(painterResource(w.network.mark), null, Modifier.size(44.dp).alpha(0.55f + 0.45f * sel))
+            Image(painterResource(w.network.mark), null, Modifier.size(44.dp).graphicsLayer { alpha = 0.55f + 0.45f * sel.value.coerceIn(0f, 1f) })
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
-                Txt(w.name, size = 16.sp, weight = FontWeight.SemiBold, maxLines = 1, color = lerp(Lw.MutedFg, Lw.Foreground, sel))
+                Txt(w.name, Modifier.deckText { sel.value }, size = 16.sp, weight = FontWeight.SemiBold, maxLines = 1)
                 Spacer(Modifier.height(4.dp))
                 FuelLine(w, s)
             }
             Spacer(Modifier.width(12.dp))
-            val figure = lerp(Lw.MutedFg, Lw.Foreground, sel)
+            val figure = Modifier.deckText { sel.value }
             when {
-                s == null -> Txt("—", size = CARD_FIGURE, color = Lw.MutedFg)
-                hidden -> Txt("•••••", size = CARD_FIGURE, weight = FontWeight.SemiBold, color = figure)
-                else -> Odometer(usdtFigure(s.usdt, code, rates), Modifier, CARD_FIGURE, 0.sp, figure, fromZero = false, lineHeight = 24.sp)
+                s == null -> Txt("—", size = CARD_FIGURE, color = Lw.Neutral400)
+                hidden -> Txt("•••••", figure, size = CARD_FIGURE, weight = FontWeight.SemiBold)
+                else -> Odometer(usdtFigure(s.usdt, code, rates), figure, CARD_FIGURE, 0.sp, Lw.Text, fromZero = false, lineHeight = 24.sp)
             }
         }
         if (menu) UsdtActionsSheet(w, { menu = false }, onOpen, onTopUp, onBackup, onDelete, current, onReceiveFrom, onWithdrawTo, onGasFrom, onGasTo)
@@ -314,6 +310,7 @@ private fun UsdtActionsSheet(
 ) {
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
+    val tone = LocalTone.current
     fun then(action: () -> Unit) { scope.launch { state.hide() }.invokeOnCompletion { onDismiss(); action() } }
     LwBottomSheet(onDismiss, "usdt-wallet-menu", state) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -321,20 +318,20 @@ private fun UsdtActionsSheet(
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
                 Txt(w.name, size = 17.sp, weight = FontWeight.SemiBold, maxLines = 1)
-                Txt("${w.network.label} · ${w.network.standard}", size = 13.sp, color = if (!w.backedUp) Lw.Orange else Lw.MutedFg, maxLines = 1)
+                Txt("${w.network.label} · ${w.network.standard}", size = 13.sp, color = if (!w.backedUp) Lw.Warning else Lw.Text3, maxLines = 1)
             }
         }
-        Box(Modifier.fillMaxWidth().padding(vertical = 8.dp).height(1.dp).background(Color.White.copy(alpha = 0.08f)))
-        SheetAction(L.drawable.lucide_ic_info, stringResource(R.string.sweep_menu_details), Lw.Foreground, "usdt-menu-details") { then(onDetails) }
+        Box(Modifier.fillMaxWidth().padding(vertical = 8.dp).height(1.dp).background(Lw.RimSoft))
+        SheetAction(L.drawable.lucide_ic_info, stringResource(R.string.sweep_menu_details), Lw.Text, "usdt-menu-details") { then(onDetails) }
         if (current != null) {
-            SheetAction(L.drawable.lucide_ic_arrow_up, stringResource(R.string.usdt_menu_receiveFrom, current.name), Lw.Foreground, "usdt-menu-receive-from") { then(onReceiveFrom) }
-            SheetAction(L.drawable.lucide_ic_arrow_down, stringResource(R.string.usdt_menu_withdrawTo, current.name), Lw.Foreground, "usdt-menu-withdraw-to") { then(onWithdrawTo) }
-            SheetAction(L.drawable.lucide_ic_fuel, stringResource(R.string.usdt_menu_gasFrom, w.network.native, current.name), Lw.Foreground, "usdt-menu-gas-from") { then(onGasFrom) }
-            SheetAction(L.drawable.lucide_ic_fuel, stringResource(R.string.usdt_menu_gasTo, w.network.native, current.name), Lw.Foreground, "usdt-menu-gas-to") { then(onGasTo) }
+            SheetAction(L.drawable.lucide_ic_arrow_down_right, stringResource(R.string.usdt_menu_receiveFrom, current.name), Lw.Text, "usdt-menu-receive-from") { then(onReceiveFrom) }
+            SheetAction(L.drawable.lucide_ic_arrow_up_right, stringResource(R.string.usdt_menu_withdrawTo, current.name), Lw.Text, "usdt-menu-withdraw-to") { then(onWithdrawTo) }
+            SheetAction(L.drawable.lucide_ic_fuel, stringResource(R.string.usdt_menu_gasFrom, w.network.native, current.name), Lw.Text, "usdt-menu-gas-from") { then(onGasFrom) }
+            SheetAction(L.drawable.lucide_ic_fuel, stringResource(R.string.usdt_menu_gasTo, w.network.native, current.name), Lw.Text, "usdt-menu-gas-to") { then(onGasTo) }
         }
-        SheetAction(L.drawable.lucide_ic_fuel, stringResource(R.string.usdt_topUp, w.network.native), Lw.Foreground, "usdt-menu-topup") { then(onTopUp) }
-        if (!w.keyOnly) SheetAction(L.drawable.lucide_ic_key_round, stringResource(if (w.backedUp) R.string.onchain_showPhrase else R.string.onchain_backupNow), Lw.Tether, "usdt-menu-backup") { then(onBackup) }
-        SheetAction(L.drawable.lucide_ic_trash_2, stringResource(R.string.onchain_remove), Lw.Red, "usdt-menu-remove", Lw.Red) { then(onDelete) }
+        SheetAction(L.drawable.lucide_ic_fuel, stringResource(R.string.usdt_topUp, w.network.native), Lw.Text, "usdt-menu-topup") { then(onTopUp) }
+        if (!w.keyOnly) SheetAction(L.drawable.lucide_ic_key_round, stringResource(if (w.backedUp) R.string.onchain_showPhrase else R.string.onchain_backupNow), tone.light, "usdt-menu-backup") { then(onBackup) }
+        SheetAction(L.drawable.lucide_ic_trash_2, stringResource(R.string.onchain_remove), Lw.Danger, "usdt-menu-remove", Lw.Danger) { then(onDelete) }
         Spacer(Modifier.height(16.dp).navigationBarsPadding())
     }
 }
@@ -375,7 +372,7 @@ private fun UsdtCta(modifier: Modifier, onExtra: (Float) -> Unit) {
     Column(
         modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp).fillMaxWidth()
             .onSizeChanged { onExtra((it.height - with(density) { ROW_H.toPx() }).coerceAtLeast(0f)) }
-            .glass(RoundedCornerShape(24.dp), tint = Lw.Tether.copy(alpha = 0.10f)).padding(12.dp).testTag("usdt-cta"),
+            .card().padding(12.dp).testTag("usdt-cta"),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Row(Modifier.padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -384,8 +381,8 @@ private fun UsdtCta(modifier: Modifier, onExtra: (Float) -> Unit) {
             Txt(stringResource(R.string.usdt_cta_title), size = 14.sp, weight = FontWeight.SemiBold, maxLines = 1)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            LwButton(stringResource(R.string.onchain_create), { nav.navigate(R0.USDT_CREATE) }, Modifier.weight(1f).testTag("usdt-cta-create"), BtnVariant.Secondary, height = 40.dp, icon = L.drawable.lucide_ic_plus)
-            LwButton(stringResource(R.string.onchain_import), { nav.navigate(R0.USDT_IMPORT) }, Modifier.weight(1f).testTag("usdt-cta-import"), BtnVariant.Secondary, height = 40.dp, icon = L.drawable.lucide_ic_import)
+            LwButton(stringResource(R.string.onchain_create), { nav.navigate(R0.USDT_CREATE) }, Modifier.weight(1f).testTag("usdt-cta-create"), BtnVariant.Glass, size = BtnSize.Md, icon = L.drawable.lucide_ic_plus)
+            LwButton(stringResource(R.string.onchain_import), { nav.navigate(R0.USDT_IMPORT) }, Modifier.weight(1f).testTag("usdt-cta-import"), BtnVariant.Glass, size = BtnSize.Md, icon = L.drawable.lucide_ic_import)
         }
     }
 }

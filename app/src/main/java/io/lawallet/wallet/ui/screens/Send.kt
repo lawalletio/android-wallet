@@ -1,6 +1,16 @@
 package io.lawallet.wallet.ui.screens
 
-import io.lawallet.wallet.ui.components.lwFieldColors
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import io.lawallet.wallet.ui.components.BtnSize
+import io.lawallet.wallet.ui.theme.LwShape
+import io.lawallet.wallet.ui.components.FieldCaption
+import io.lawallet.wallet.ui.components.IconDisc
+import io.lawallet.wallet.ui.components.LwField
+import io.lawallet.wallet.ui.components.MonoLabel
+import io.lawallet.wallet.ui.theme.LocalTone
+import io.lawallet.wallet.ui.theme.Tone
+import io.lawallet.wallet.ui.theme.card
 import io.lawallet.wallet.ui.components.DialogTitle
 import io.lawallet.wallet.core.api.RemoteWallet
 import android.content.ClipboardManager
@@ -21,20 +31,16 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -233,23 +239,26 @@ internal fun AddressEntry(
     Column(Modifier.fillMaxSize().imePadding()) {
         ScreenHeader(title, { nav.popBackStack() }, close = true)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Txt(prompt, size = 14.sp, weight = FontWeight.Medium, color = Lw.MutedFg)
-            OutlinedTextField(
-                input, { input = it; error = null }, Modifier.fillMaxWidth().autoFocus().testTag("recipient-input"), enabled = !loading,
-                placeholder = { Txt("satoshi@lawallet.io", color = Lw.MutedFg) },
-                singleLine = true, shape = RoundedCornerShape(12.dp), colors = lwFieldColors(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Go),
-                keyboardActions = KeyboardActions(onGo = { if (input.isNotBlank()) submit() }),
-                trailingIcon = {
-                    Row {
-                        Box(Modifier.size(40.dp).testTag("recipient-paste").clickable(enabled = !loading) {
-                            val clip = context.getSystemService(ClipboardManager::class.java).primaryClip?.getItemAt(0)?.coerceToText(context)?.toString()?.trim()
-                            if (!clip.isNullOrBlank()) { input = clip; if (accepts(clip)) submit(clip) }
-                        }, contentAlignment = Alignment.Center) { LwIcon(L.drawable.lucide_ic_clipboard, size = 20.dp, tint = Lw.MutedFg) }
-                        if (scan != null) Box(Modifier.size(40.dp).clickable(enabled = !loading, onClick = scan), contentAlignment = Alignment.Center) { LwIcon(L.drawable.lucide_ic_scan_qr_code, size = 20.dp, tint = Lw.MutedFg) }
-                    }
-                },
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                FieldCaption(prompt)
+                LwField(
+                    input, { input = it; error = null }, Modifier.fillMaxWidth().autoFocus().testTag("recipient-input"), enabled = !loading,
+                    placeholder = { Txt("satoshi@lawallet.io", size = 16.sp, color = Lw.Text3) },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Go),
+                    keyboardActions = KeyboardActions(onGo = { if (input.isNotBlank()) submit() }),
+                    trailingIcon = {
+                        Row {
+                            Box(Modifier.size(40.dp).testTag("recipient-paste").clickable(enabled = !loading) {
+                                val clip = context.getSystemService(ClipboardManager::class.java).primaryClip?.getItemAt(0)?.coerceToText(context)?.toString()?.trim()
+                                if (!clip.isNullOrBlank()) { input = clip; if (accepts(clip)) submit(clip) }
+                            }, contentAlignment = Alignment.Center) { LwIcon(L.drawable.lucide_ic_clipboard, size = 20.dp, tint = Lw.Text2) }
+                            if (scan != null) Box(Modifier.size(40.dp).clickable(enabled = !loading, onClick = scan), contentAlignment = Alignment.Center) { LwIcon(L.drawable.lucide_ic_scan_qr_code, size = 20.dp, tint = Lw.Text2) }
+                        }
+                    },
+                    label = prompt,
+                )
+            }
             ErrorText(error, Modifier.fillMaxWidth())
             notice?.invoke(input.trim()) { error = it }
             if (bank) BankSuggestions(input, enabled = !loading) { account, name -> nav.navigate(startCashOut(c, account, name)) }
@@ -262,7 +271,7 @@ internal fun AddressEntry(
         clip?.takeIf { it != input.trim() }?.let { value ->
             ClipboardRow(value, Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp)) { if (!loading) { input = value; submit(value) } }
         }
-        LwButton(submitLabel, { submit() }, Modifier.fillMaxWidth().padding(16.dp).testTag("recipient-continue"), BtnVariant.Theme, enabled = input.isNotBlank(), loading = loading)
+        LwButton(submitLabel, { submit() }, Modifier.fillMaxWidth().padding(16.dp).testTag("recipient-continue"), BtnVariant.Primary, enabled = input.isNotBlank(), loading = loading, size = BtnSize.Lg)
     }
 }
 
@@ -281,24 +290,24 @@ internal fun isPayableClip(text: String, now: Long = System.currentTimeMillis())
 private fun ClipboardRow(value: String, modifier: Modifier = Modifier, onPick: () -> Unit) {
     val shown = value.removePrefix("lightning:").removePrefix("LIGHTNING:").let { if (it.length > 28) it.take(14) + "…" + it.takeLast(8) else it }
     Row(
-        modifier.fillMaxWidth().glass(RoundedCornerShape(20.dp)).clickable(onClick = onPick).padding(horizontal = 16.dp, vertical = 12.dp).testTag("recipient-clipboard"),
+        modifier.fillMaxWidth().glass(LwShape.Control).clickable(onClick = onPick).padding(horizontal = 16.dp, vertical = 12.dp).testTag("recipient-clipboard"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(32.dp).glass(CircleShape, GlassLevel.Strong), contentAlignment = Alignment.Center) { LwIcon(L.drawable.lucide_ic_clipboard, size = 16.dp, tint = Lw.MutedFg) }
+        IconDisc(L.drawable.lucide_ic_clipboard, size = 32.dp)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Txt(stringResource(R.string.scan_paste), size = 14.sp, weight = FontWeight.Medium, maxLines = 1)
-            Txt(shown, size = 13.sp, color = Lw.MutedFg, maxLines = 1)
+            Txt(shown, size = 13.sp, color = Lw.Text3, maxLines = 1, mono = true)
         }
-        LwIcon(L.drawable.lucide_ic_chevron_right, size = 18.dp, tint = Lw.MutedFg)
+        LwIcon(L.drawable.lucide_ic_chevron_right, size = 18.dp, tint = Lw.Text3)
     }
 }
 
 @Composable
 private fun AddressGroup(title: String, items: List<Pair<String, String>>, expanded: String? = null, onPick: (String) -> Unit) {
     Column {
-        Txt(title, Modifier.padding(start = 6.dp, bottom = 8.dp), size = 13.sp, weight = FontWeight.Medium, color = Lw.MutedFg)
-        Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(20.dp)).animateContentSize()) {
+        MonoLabel(title, Modifier.padding(start = 6.dp, bottom = 10.dp))
+        Column(Modifier.fillMaxWidth().card().animateContentSize()) {
             items.forEach { (address, avatar) ->
                 if (address == expanded) ExpandedAddress(address, avatar) { onPick(address) }
                 else Row(Modifier.fillMaxWidth().clickable { onPick(address) }.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -322,12 +331,12 @@ private fun ExpandedAddress(address: String, fallbackAvatar: String, onClick: ()
         Column(Modifier.weight(1f)) {
             Txt(name ?: address.substringBefore('@'), size = 16.sp, weight = FontWeight.SemiBold, maxLines = 1)
             Row(verticalAlignment = Alignment.CenterVertically) {
-                LwIcon(L.drawable.lucide_ic_zap, size = 12.dp, tint = Lw.Gold)
+                LwIcon(L.drawable.lucide_ic_zap, size = 12.dp, tint = Tone.Lightning.light)
                 Spacer(Modifier.width(4.dp))
-                Txt(address, size = 13.sp, color = Lw.MutedFg, maxLines = 1)
+                Txt(address, size = 13.sp, color = Lw.Text2, maxLines = 1)
             }
         }
-        LwIcon(L.drawable.lucide_ic_chevron_right, size = 18.dp, tint = Lw.MutedFg)
+        LwIcon(L.drawable.lucide_ic_chevron_right, size = 18.dp, tint = Lw.Text3)
     }
 }
 
@@ -341,17 +350,18 @@ private fun kindLabel(d: Destination?) = when (d) {
 @Composable
 private fun RecipientCard(s: FlowStore.Send) {
     val profile = (s.destination as? Destination.LnurlPay)?.address?.let { rememberAddressProfile(it) }
-    Row(Modifier.fillMaxWidth().glass(RoundedCornerShape(20.dp)).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().card(LwShape.Panel).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(40.dp).glass(CircleShape, GlassLevel.Strong), contentAlignment = Alignment.Center) {
             val img = profile?.picture ?: s.meta?.imageDataUri
             if (img != null) AsyncImage(img, null, Modifier.size(40.dp).clip(CircleShape), contentScale = ContentScale.Crop)
-            else LwIcon(when (s.destination) { is Destination.Invoice -> L.drawable.lucide_ic_zap; is Destination.Wallet -> L.drawable.lucide_ic_wallet; else -> L.drawable.lucide_ic_at_sign }, size = 18.dp, tint = Lw.MutedFg)
+            else LwIcon(when (s.destination) { is Destination.Invoice -> L.drawable.lucide_ic_zap; is Destination.Wallet -> L.drawable.lucide_ic_wallet; else -> L.drawable.lucide_ic_at_sign }, size = 18.dp, tint = Lw.Text2)
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Txt(stringResource(kindLabel(s.destination)), size = 12.sp, color = Lw.MutedFg)
-            Txt(profile?.name ?: s.recipientLabel ?: (s.bolt11?.take(18)?.plus("…") ?: ""), size = 16.sp, weight = FontWeight.SemiBold, maxLines = 1)
-            if (profile?.name != null) s.recipientLabel?.let { Txt(it, size = 13.sp, color = Lw.MutedFg, maxLines = 1) }
+            Txt(stringResource(kindLabel(s.destination)), size = 12.sp, color = Lw.Text3)
+            val name = profile?.name ?: s.recipientLabel
+            Txt(name ?: (s.bolt11?.take(18)?.plus("…") ?: ""), size = 16.sp, weight = FontWeight.SemiBold, maxLines = 1, mono = name == null)
+            if (profile?.name != null) s.recipientLabel?.let { Txt(it, size = 13.sp, color = Lw.Text2, maxLines = 1) }
         }
     }
 }
@@ -386,28 +396,27 @@ fun SendAmountScreen() {
                 CurrencyToggle(currencies.active, code, { next -> raw = Currencies.inputFromSats(sats, next, rates); code = next })
                 if (balance != null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     MutedText("${stringResource(R.string.claim_available)}: ${stringResource(R.string.common_sats, Currencies.formatSats(balance!!))}", size = 13.sp)
-                    if (maxSats != null) Txt(
+                    if (maxSats != null) LwButton(
                         stringResource(R.string.send_amount_max),
-                        Modifier.clip(CircleShape).background(Lw.Green.copy(alpha = 0.15f)).clickable { code = "SAT"; raw = Currencies.inputFromSats(maxSats, "SAT", rates) } // sats: a rounded fiat max could land over the balance
-                            .padding(horizontal = 12.dp, vertical = 4.dp).testTag("amount-max"),
-                        size = 13.sp, weight = FontWeight.SemiBold, color = Lw.Green,
+                        { code = "SAT"; raw = Currencies.inputFromSats(maxSats, "SAT", rates) }, // sats: a rounded fiat max could land over the balance
+                        Modifier.testTag("amount-max"), BtnVariant.Outline, size = BtnSize.Sm,
                     )
                 }
                 if (overBalance) ErrorText(stringResource(R.string.send_preview_notEnoughBalance))
                 else if (outOfRange) ErrorText("${(meta!!.minSendableMsat + 999) / 1000} – ${meta.maxSendableMsat / 1000} sats")
             }
-            if ((meta?.commentAllowed ?: 0) > 0) OutlinedTextField(
+            if ((meta?.commentAllowed ?: 0) > 0) LwField(
                 note, { note = it.take(meta!!.commentAllowed) }, Modifier.fillMaxWidth(),
-                placeholder = { Txt(stringResource(R.string.send_amount_notePlaceholder), color = Lw.MutedFg) },
-                supportingText = { Txt(stringResource(R.string.send_amount_noteLeft, (meta!!.commentAllowed - note.length).toString()), size = 12.sp, color = Lw.MutedFg) },
-                singleLine = true, shape = RoundedCornerShape(12.dp), colors = lwFieldColors(),
+                placeholder = { Txt(stringResource(R.string.send_amount_notePlaceholder), size = 16.sp, color = Lw.Text3) },
+                supportingText = { Txt(stringResource(R.string.send_amount_noteLeft, (meta!!.commentAllowed - note.length).toString()), size = 12.sp, color = Lw.Text3) },
+                singleLine = true,
             )
             AmountKeypad(raw, { raw = it }, Currencies.keypadMode(code), Modifier.weight(1f).fillMaxWidth())
         }
         LwButton(stringResource(R.string.common_continue), {
             c.flow.send = s.copy(amountSats = sats, comment = note.ifBlank { null })
             nav.navigate(R0.SEND_PREVIEW)
-        }, Modifier.fillMaxWidth().padding(16.dp).testTag("amount-continue"), BtnVariant.Theme, enabled = sats != null && !outOfRange && !overBalance)
+        }, Modifier.fillMaxWidth().padding(16.dp).testTag("amount-continue"), BtnVariant.Primary, enabled = sats != null && !outOfRange && !overBalance, size = BtnSize.Lg)
     }
 }
 
@@ -515,10 +524,10 @@ fun SendPreviewScreen() {
     Column(Modifier.fillMaxSize()) {
         ScreenHeader(stringResource(R.string.send_previewTitle), { nav.popBackStack() })
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(28.dp)).padding(vertical = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(Modifier.fillMaxWidth().card().padding(vertical = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 if (s.viaNfc) { NfcTappedBadge(); Spacer(Modifier.height(14.dp)) }
                 (s.destination as? Destination.LnurlPay)?.address?.let { RecipientHeader(it, s.meta?.imageDataUri) }
-                Txt(stringResource(R.string.send_preview_sending), size = 14.sp, color = Lw.MutedFg)
+                MonoLabel(stringResource(R.string.send_preview_sending))
                 // Same toggle as Receive; without a rate the fiat view falls back to sats rather than "—".
                 val shown = code.takeIf { Currencies.format(amount, it, rates) != "—" } ?: "SAT"
                 val text = Currencies.format(amount, shown, rates)
@@ -531,11 +540,11 @@ fun SendPreviewScreen() {
                 // Only worth a line once it's close: POS invoices often live a few minutes.
                 if (leftMs != null && leftMs < 10 * 60_000) {
                     Spacer(Modifier.height(8.dp))
-                    if (expired) Txt(stringResource(R.string.send_preview_expired), size = 13.sp, color = Lw.Red)
-                    else Txt(stringResource(R.string.send_preview_expiresIn, "%d:%02d".format(leftMs / 60_000, leftMs / 1000 % 60)), size = 13.sp, color = if (leftMs < 60_000) Lw.Orange else Lw.MutedFg, modifier = Modifier.testTag("preview-expiry"))
+                    if (expired) Txt(stringResource(R.string.send_preview_expired), size = 13.sp, color = Lw.Danger)
+                    else Txt(stringResource(R.string.send_preview_expiresIn, "%d:%02d".format(leftMs / 60_000, leftMs / 1000 % 60)), size = 13.sp, color = if (leftMs < 60_000) Lw.Warning else Lw.Text3, modifier = Modifier.testTag("preview-expiry"))
                 }
             }
-            Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(20.dp)).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.fillMaxWidth().card().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (invoice?.description.isNullOrBlank()) KeyValueRow(stringResource(R.string.send_to), s.recipientLabel ?: "—")
                 else KeyValueRow(stringResource(R.string.send_preview_description), invoice!!.description!!)
                 KeyValueRow(stringResource(R.string.send_preview_type), stringResource(kindLabel(s.destination)))
@@ -543,16 +552,16 @@ fun SendPreviewScreen() {
                 if (sources.isNotEmpty()) {
                     val fromName = sources.find { it.first == from }?.second ?: stringResource(R.string.send_pay_from_account)
                     Row(Modifier.fillMaxWidth().clickable(enabled = !paying && !done) { picking = true }.testTag("pay-from"), verticalAlignment = Alignment.CenterVertically) {
-                        Txt(stringResource(R.string.send_pay_from), size = 14.sp, color = Lw.MutedFg)
+                        Txt(stringResource(R.string.send_pay_from), size = 14.sp, color = Lw.Text2)
                         Spacer(Modifier.weight(1f))
                         from?.let(RemoteWallet::pluginIdOf)?.let { PluginIcon(it, size = 18.dp); Spacer(Modifier.width(6.dp)) }
                         Txt(fromName, size = 14.sp)
-                        LwIcon(L.drawable.lucide_ic_chevron_down, size = 16.dp, tint = Lw.MutedFg)
+                        LwIcon(L.drawable.lucide_ic_chevron_down, size = 16.dp, tint = Lw.Text3)
                     }
                 }
             }
-            Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(20.dp)).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Txt(stringResource(R.string.send_preview_quote), size = 15.sp, weight = FontWeight.SemiBold)
+            Column(Modifier.fillMaxWidth().card().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                MonoLabel(stringResource(R.string.send_preview_quote))
                 KeyValueRow(stringResource(R.string.send_preview_amount), stringResource(R.string.common_sats, Currencies.formatSats(amount)))
                 KeyValueRow(stringResource(R.string.send_networkFee), stringResource(R.string.send_preview_feeNotQuoted))
                 KeyValueRow(stringResource(R.string.send_preview_total), stringResource(R.string.send_preview_plusFee, Currencies.formatSats(amount)))
@@ -562,7 +571,7 @@ fun SendPreviewScreen() {
                 LwButton(stringResource(R.string.plugins_sign_in_to, p.manifest.name), {
                     signInFor = null; error = null
                     signIn(c, context, p.manifest)
-                }, Modifier.fillMaxWidth().testTag("pay-from-sign-in"), BtnVariant.Secondary, leading = { PluginIcon(p.id, size = 20.dp) })
+                }, Modifier.fillMaxWidth().testTag("pay-from-sign-in"), BtnVariant.Glass, leading = { PluginIcon(p.id, size = 20.dp) })
             }
         }
         if (picking) LwAlertDialog(
@@ -571,18 +580,18 @@ fun SendPreviewScreen() {
             confirmButton = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     LwButton(stringResource(R.string.send_pay_from_account), { from = null; error = null; signInFor = null; picking = false }, Modifier.fillMaxWidth().testTag("pay-from-account"),
-                        if (from == null) BtnVariant.Theme else BtnVariant.Secondary)
+                        if (from == null) BtnVariant.Primary else BtnVariant.Glass)
                     sources.forEach { (id, label) ->
                         LwButton(label, { from = id; error = null; signInFor = null; picking = false }, Modifier.fillMaxWidth().testTag("pay-from-$id"),
-                            if (from == id) BtnVariant.Theme else BtnVariant.Secondary, leading = RemoteWallet.pluginIdOf(id)?.let { pid -> { PluginIcon(pid, size = 20.dp) } })
+                            if (from == id) BtnVariant.Primary else BtnVariant.Glass, leading = RemoteWallet.pluginIdOf(id)?.let { pid -> { PluginIcon(pid, size = 20.dp) } })
                     }
                 }
             },
         )
         if (slideToPay) SwipeButton(stringResource(if (short) R.string.send_preview_notEnoughBalance else R.string.send_preview_swipeToPay), ::pay, loading = paying, done = done, modifier = Modifier.padding(16.dp), enabled = !expired && !short)
         else Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            LwButton(stringResource(R.string.common_cancel), { nav.goHome() }, Modifier.weight(1f).testTag("pay-cancel"), BtnVariant.Secondary, enabled = !paying && !done)
-            LwButton(stringResource(if (short) R.string.send_preview_notEnoughBalance else R.string.send_preview_confirm), ::pay, Modifier.weight(1f).testTag("pay-confirm"), BtnVariant.Theme, enabled = !expired && !done && !short, loading = paying)
+            LwButton(stringResource(R.string.common_cancel), { nav.goHome() }, Modifier.testTag("pay-cancel"), BtnVariant.Glass, enabled = !paying && !done, size = BtnSize.Lg)
+            LwButton(stringResource(if (short) R.string.send_preview_notEnoughBalance else R.string.send_preview_confirm), ::pay, Modifier.weight(1f).testTag("pay-confirm"), BtnVariant.Primary, enabled = !expired && !done && !short, loading = paying, size = BtnSize.Lg)
         }
     }
 }
@@ -604,7 +613,7 @@ private fun RecipientHeader(address: String, lnurlImage: String?) {
             }
             Spacer(Modifier.height(10.dp))
             if (name != null) Txt(name, size = 18.sp, weight = FontWeight.SemiBold, maxLines = 1)
-            Txt(address, size = 13.sp, color = Lw.MutedFg, maxLines = 1)
+            Txt(address, size = 13.sp, color = Lw.Text2, maxLines = 1)
         }
     }
 }
@@ -612,15 +621,16 @@ private fun RecipientHeader(address: String, lnurlImage: String?) {
 /** "Tapped via NFC" pill with a ring that ripples out from the icon, echoing the tap. */
 @Composable
 private fun NfcTappedBadge() {
+    val tone = LocalTone.current
     val pulse = rememberInfiniteTransition(label = "nfc")
     val t by pulse.animateFloat(0f, 1f, infiniteRepeatable(tween(1400, easing = LinearEasing)), label = "ring")
-    Row(Modifier.clip(CircleShape).background(Lw.Green.copy(alpha = 0.12f)).padding(start = 6.dp, end = 12.dp, top = 6.dp, bottom = 6.dp).testTag("nfc-tapped"), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.clip(CircleShape).background(tone.base.copy(alpha = 0.16f)).padding(start = 6.dp, end = 12.dp, top = 6.dp, bottom = 6.dp).testTag("nfc-tapped"), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
-            Box(Modifier.size(24.dp).graphicsLayer { scaleX = 0.6f + t * 0.6f; scaleY = scaleX; alpha = 1f - t }.border(1.5.dp, Lw.Green, CircleShape))
-            LwIcon(L.drawable.lucide_ic_nfc, size = 14.dp, tint = Lw.Green)
+            Box(Modifier.size(24.dp).graphicsLayer { scaleX = 0.6f + t * 0.6f; scaleY = scaleX; alpha = 1f - t }.border(1.5.dp, tone.light, CircleShape))
+            LwIcon(L.drawable.lucide_ic_nfc, size = 14.dp, tint = tone.light)
         }
         Spacer(Modifier.width(6.dp))
-        Txt(stringResource(R.string.nfc_tapped), size = 12.sp, weight = FontWeight.Medium, color = Lw.Green)
+        Txt(stringResource(R.string.nfc_tapped), size = 12.sp, weight = FontWeight.Medium, color = tone.light)
     }
 }
 

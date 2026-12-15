@@ -1020,4 +1020,6 @@
     <string name="ticker_low">Low</string>
     <string name="ticker_error">Couldn\'t load the chart. Tap to retry.</string>
     <string name="ticker_sources">Live trades from Kraken, history from CoinGecko, rates from Yadio.</string>
+    <string name="field_invalid">Invalid input</string>
+    <string name="security_revoke">Revoke</string>
 </resources>

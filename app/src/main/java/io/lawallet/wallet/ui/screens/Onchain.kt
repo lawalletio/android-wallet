@@ -2,6 +2,13 @@
 
 package io.lawallet.wallet.ui.screens
 
+import androidx.compose.runtime.setValue
+import io.lawallet.wallet.ui.components.BtnSize
+import io.lawallet.wallet.ui.theme.LwShape
+import io.lawallet.wallet.ui.theme.LocalTone
+import io.lawallet.wallet.ui.theme.LwType
+import io.lawallet.wallet.ui.theme.Motion
+import io.lawallet.wallet.ui.theme.card
 import io.lawallet.wallet.ui.LeaveWhenGone
 import io.lawallet.wallet.ui.components.LoadingBox
 import io.lawallet.wallet.ui.components.AmountDisplay
@@ -9,7 +16,9 @@ import io.lawallet.wallet.ui.components.FieldCaption
 import io.lawallet.wallet.ui.components.Pill
 import io.lawallet.wallet.ui.components.TabSwitch
 import io.lawallet.wallet.ui.components.TextPrompt
-import io.lawallet.wallet.ui.components.lwFieldColors
+import io.lawallet.wallet.ui.components.LwField
+import io.lawallet.wallet.ui.components.Callout
+import io.lawallet.wallet.ui.components.IconDisc
 import io.lawallet.wallet.ui.components.SettingsSwitchRow
 import android.content.ClipboardManager
 import android.os.Build
@@ -39,14 +48,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.runtime.Composable
@@ -60,13 +66,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
@@ -148,7 +152,7 @@ fun AddOnchainWalletScreen() {
             OptionCard(L.drawable.lucide_ic_import, stringResource(R.string.onchain_add_import_title), stringResource(R.string.onchain_add_import_body), "onchain-add-import") { nav.navigate(R0.ONCHAIN_IMPORT) }
             OptionCard(L.drawable.lucide_ic_users, stringResource(R.string.onchain_add_multisig_title), stringResource(R.string.onchain_add_multisig_body), "onchain-add-multisig") { nav.navigate(R0.ONCHAIN_MULTISIG) }
             Row(Modifier.padding(start = 6.dp, end = 6.dp, top = 8.dp)) {
-                LwIcon(L.drawable.lucide_ic_shield_check, Modifier.padding(top = 2.dp), size = 16.dp, tint = Lw.MutedFg)
+                LwIcon(L.drawable.lucide_ic_shield_check, Modifier.padding(top = 2.dp), size = 16.dp, tint = Lw.Text2)
                 Spacer(Modifier.width(10.dp))
                 MutedText(stringResource(R.string.onchain_add_note), size = 12.sp)
             }
@@ -157,12 +161,9 @@ fun AddOnchainWalletScreen() {
 }
 
 @Composable
-internal fun OptionCard(icon: Int, title: String, body: String, tag: String, tint: Color = Lw.Bitcoin, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().glass(RoundedCornerShape(24.dp)).clickable(onClick = onClick).padding(16.dp).testTag(tag), verticalAlignment = Alignment.CenterVertically) {
-        Box(
-            Modifier.size(48.dp).clip(RoundedCornerShape(16.dp)).background(Brush.linearGradient(listOf(tint.copy(alpha = 0.32f), tint.copy(alpha = 0.08f)))),
-            contentAlignment = Alignment.Center,
-        ) { LwIcon(icon, size = 22.dp, tint = tint) }
+internal fun OptionCard(icon: Int, title: String, body: String, tag: String, tint: Color = LocalTone.current.light, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().glass(LwShape.Panel).clickable(onClick = onClick).padding(16.dp).testTag(tag), verticalAlignment = Alignment.CenterVertically) {
+        IconDisc(icon, size = 48.dp, tint = tint, shape = LwShape.Control)
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Txt(title, size = 16.sp, weight = FontWeight.SemiBold)
@@ -170,21 +171,22 @@ internal fun OptionCard(icon: Int, title: String, body: String, tag: String, tin
             MutedText(body, size = 13.sp)
         }
         Spacer(Modifier.width(8.dp))
-        LwIcon(L.drawable.lucide_ic_chevron_right, size = 18.dp, tint = Lw.MutedFg)
+        LwIcon(L.drawable.lucide_ic_chevron_right, size = 18.dp, tint = Lw.Text2)
     }
 }
 
 /** BIP44/49/84/86 as plain choices: name, address look, standard path. [locked] shows the one an import dictates. */
 @Composable
 private fun ScriptPicker(selected: ScriptType, onSelect: (ScriptType) -> Unit, locked: Boolean = false, chain: Chain = Chain.MAINNET, options: List<ScriptType> = ScriptType.on(chain)) {
+    val tone = LocalTone.current
     SettingsGroup(stringResource(R.string.onchain_script)) {
         (if (locked) listOf(selected) else options).forEachIndexed { i, t ->
             if (i > 0) GroupDivider(inset = 14.dp)
             SettingsRow(
                 t.label, if (locked) null else ({ onSelect(t) }), Modifier.testTag("script-${t.name}"), subtitle = "BIP${t.purpose} · ${t.prefix(chain)} · ${t.path(chain)}",
                 trailing = if (locked) null else ({
-                    if (t == ScriptType.P2WPKH) Pill(stringResource(R.string.onchain_recommended), Lw.Bitcoin)
-                    RadioButton(t == selected, { onSelect(t) }, colors = RadioButtonDefaults.colors(selectedColor = Lw.Bitcoin, unselectedColor = Lw.MutedFg))
+                    if (t == ScriptType.P2WPKH) Pill(stringResource(R.string.onchain_recommended), tone.light)
+                    RadioButton(t == selected, { onSelect(t) }, colors = RadioButtonDefaults.colors(selectedColor = tone.base, unselectedColor = Lw.Text2))
                 }),
             )
         }
@@ -198,19 +200,20 @@ private fun SilentNote(chain: Chain) {
     val c = LocalContainer.current
     val nav = LocalNav.current
     val server by c.onchain.frigate(chain).collectAsState()
+    val tone = LocalTone.current
     Column(
-        Modifier.fillMaxWidth().glass(RoundedCornerShape(20.dp), GlassLevel.Thin, tint = Lw.Bitcoin.copy(alpha = 0.08f)).padding(14.dp).testTag("onchain-sp-note"),
+        Modifier.fillMaxWidth().glass(LwShape.Control, GlassLevel.Thin, tint = tone.base.copy(alpha = 0.08f)).padding(14.dp).testTag("onchain-sp-note"),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            LwIcon(L.drawable.lucide_ic_eye_off, size = 18.dp, tint = Lw.Bitcoin)
+            LwIcon(L.drawable.lucide_ic_eye_off, size = 18.dp, tint = tone.light)
             Spacer(Modifier.width(10.dp))
             Txt(stringResource(R.string.onchain_sp_note_title), size = 14.sp, weight = FontWeight.SemiBold)
         }
         MutedText(stringResource(R.string.onchain_sp_note), size = 13.sp)
         val host = server?.removePrefix("ssl://")?.removePrefix("tcp://")?.substringBeforeLast(':')
         if (host != null) MutedText(stringResource(R.string.onchain_sp_note_server, host), size = 12.sp)
-        else Txt(stringResource(R.string.onchain_sp_noServer), Modifier.clip(RoundedCornerShape(8.dp)).clickable { nav.navigate(R0.ONCHAIN_SETTINGS) }, size = 12.sp, color = Lw.Orange, lineHeight = 17.sp)
+        else Txt(stringResource(R.string.onchain_sp_noServer), Modifier.clip(LwShape.Small).clickable { nav.navigate(R0.ONCHAIN_SETTINGS) }, size = 12.sp, color = Lw.Warning, lineHeight = 17.sp)
     }
 }
 
@@ -218,10 +221,11 @@ private fun SilentNote(chain: Chain) {
 @Composable
 private fun BirthdayField(value: String, onValue: (String) -> Unit, chain: Chain) = Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
     FieldCaption(stringResource(R.string.onchain_sp_birthday))
-    OutlinedTextField(
+    LwField(
         value, { v -> onValue(v.filter(Char::isDigit).take(7)) }, Modifier.fillMaxWidth().testTag("onchain-sp-birthday"),
-        placeholder = { Txt(silentFloor(chain).toString(), color = Lw.MutedFg) }, singleLine = true, colors = lwFieldColors(), shape = RoundedCornerShape(16.dp),
+        placeholder = { Txt(silentFloor(chain).toString(), size = 16.sp, color = Lw.Text3) }, singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        label = stringResource(R.string.onchain_sp_birthday),
     )
     MutedText(stringResource(R.string.onchain_sp_birthday_body), Modifier.padding(horizontal = 4.dp), size = 12.sp)
 }
@@ -235,15 +239,15 @@ internal fun PassphraseSection(on: Boolean, onToggle: (Boolean) -> Unit, value: 
     var open by rememberSaveable { mutableStateOf(on) }
     Column(Modifier.animateContentSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(Modifier.clip(CircleShape).clickable { open = !open }.padding(horizontal = 6.dp, vertical = 6.dp).testTag("onchain-advanced"), verticalAlignment = Alignment.CenterVertically) {
-            Txt(stringResource(R.string.onchain_advanced), size = 14.sp, weight = FontWeight.Medium, color = Lw.MutedFg)
-            LwIcon(if (open) L.drawable.lucide_ic_chevron_up else L.drawable.lucide_ic_chevron_down, size = 16.dp, tint = Lw.MutedFg)
+            Txt(stringResource(R.string.onchain_advanced), size = 14.sp, weight = FontWeight.Medium, color = Lw.Text2)
+            LwIcon(if (open) L.drawable.lucide_ic_chevron_up else L.drawable.lucide_ic_chevron_down, size = 16.dp, tint = Lw.Text2)
         }
         if (open) SettingsGroup {
             SettingsSwitchRow(stringResource(R.string.onchain_passphrase), on, onToggle, icon = L.drawable.lucide_ic_lock)
             if (on) Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Txt(stringResource(R.string.onchain_passphrase_body), size = 12.sp, color = Lw.Orange, lineHeight = 17.sp)
-                OutlinedTextField(
-                    value, onValue, Modifier.fillMaxWidth().testTag("onchain-passphrase"), singleLine = true, colors = lwFieldColors(), shape = RoundedCornerShape(16.dp),
+                Txt(stringResource(R.string.onchain_passphrase_body), size = 12.sp, color = Lw.Warning, lineHeight = 17.sp)
+                LwField(
+                    value, onValue, Modifier.fillMaxWidth().testTag("onchain-passphrase"), singleLine = true,
                     visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
                 )
             }
@@ -273,9 +277,10 @@ internal fun NetworkPicker(chain: Chain, quantum: Boolean = true, onChain: (Chai
 @Composable
 internal fun NameField(name: String, onName: (String) -> Unit, placeholder: String) = Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
     FieldCaption(stringResource(R.string.onchain_name))
-    OutlinedTextField(
+    LwField(
         name, { onName(it.take(40)) }, Modifier.fillMaxWidth().testTag("onchain-name"),
-        placeholder = { Txt(placeholder, color = Lw.MutedFg) }, singleLine = true, colors = lwFieldColors(), shape = RoundedCornerShape(16.dp),
+        placeholder = { Txt(placeholder, size = 16.sp, color = Lw.Text3) }, singleLine = true,
+        label = stringResource(R.string.onchain_name),
     )
 }
 
@@ -344,8 +349,8 @@ fun CreateOnchainWalletScreen() {
                     nav.navigate(R0.onchainBackup(w.id)) { popUpTo(R0.HOME) }
                 }
             },
-            Modifier.fillMaxWidth().padding(16.dp).testTag("onchain-create"), BtnVariant.Theme,
-            enabled = !busy && (!usePass || pass.isNotEmpty()), loading = busy, icon = L.drawable.lucide_ic_sparkles,
+            Modifier.fillMaxWidth().padding(16.dp).testTag("onchain-create"), BtnVariant.Primary,
+            enabled = !busy && (!usePass || pass.isNotEmpty()), loading = busy, icon = L.drawable.lucide_ic_sparkles, size = BtnSize.Lg,
         )
     }
 }
@@ -385,7 +390,7 @@ fun OnchainBackupScreen(id: String) {
             verifying,
             transitionSpec = {
                 val dir = if (targetState) 1 else -1
-                (slideInHorizontally(tween(320)) { dir * it / 4 } + fadeIn(tween(220, 80))).togetherWith(slideOutHorizontally(tween(260)) { -dir * it / 4 } + fadeOut(tween(120)))
+                (slideInHorizontally(tween(Motion.Base, easing = Motion.Out)) { dir * it / 4 } + fadeIn(tween(Motion.Fast, 80))).togetherWith(slideOutHorizontally(tween(Motion.Fast, easing = Motion.In)) { -dir * it / 4 } + fadeOut(tween(Motion.Control)))
             },
             label = "backupStep",
         ) { v ->
@@ -399,12 +404,12 @@ fun OnchainBackupScreen(id: String) {
 }
 
 @Composable
-internal fun PhraseStep(words: List<String>, passphrase: Boolean, fresh: Boolean, onWritten: () -> Unit, onLater: () -> Unit, onDone: () -> Unit, tint: Color = Lw.Bitcoin, body: String = stringResource(R.string.onchain_backup_body)) {
+internal fun PhraseStep(words: List<String>, passphrase: Boolean, fresh: Boolean, onWritten: () -> Unit, onLater: () -> Unit, onDone: () -> Unit, tint: Color = LocalTone.current.light, body: String = stringResource(R.string.onchain_backup_body)) {
     var revealed by rememberSaveable { mutableStateOf(false) }
     val sensitiveGate = rememberSensitiveGate()
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Row(Modifier.fillMaxWidth().glass(RoundedCornerShape(20.dp), GlassLevel.Thin, tint = tint.copy(alpha = 0.08f)).padding(14.dp)) {
+            Row(Modifier.fillMaxWidth().glass(LwShape.Control, GlassLevel.Thin, tint = tint.copy(alpha = 0.08f)).padding(14.dp)) {
                 LwIcon(L.drawable.lucide_ic_shield_alert, size = 20.dp, tint = tint)
                 Spacer(Modifier.width(12.dp))
                 Txt(body, size = 13.sp, lineHeight = 19.sp)
@@ -413,7 +418,7 @@ internal fun PhraseStep(words: List<String>, passphrase: Boolean, fresh: Boolean
                 // Column-major, like the paper backup cards: 1–6 down the left, 7–12 down the right.
                 val half = words.size / 2
                 Column(
-                    Modifier.fillMaxWidth().glass(RoundedCornerShape(24.dp)).padding(12.dp)
+                    Modifier.fillMaxWidth().card().padding(12.dp)
                         .then(if (revealed) Modifier else if (Build.VERSION.SDK_INT >= 31) Modifier.blur(14.dp) else Modifier.alpha(0f))
                         .testTag("onchain-words"),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -426,7 +431,7 @@ internal fun PhraseStep(words: List<String>, passphrase: Boolean, fresh: Boolean
                     }
                 }
                 if (!revealed) Box(
-                    Modifier.matchParentSize().clip(RoundedCornerShape(24.dp)).background(Color.Black.copy(alpha = 0.25f)).clickable { sensitiveGate { revealed = true } }.testTag("onchain-reveal"),
+                    Modifier.matchParentSize().clip(LwShape.Card).background(Color.Black.copy(alpha = 0.25f)).clickable { sensitiveGate { revealed = true } }.testTag("onchain-reveal"),
                     contentAlignment = Alignment.Center,
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -437,30 +442,30 @@ internal fun PhraseStep(words: List<String>, passphrase: Boolean, fresh: Boolean
                 }
             }
             if (passphrase) Row(Modifier.padding(horizontal = 6.dp)) {
-                LwIcon(L.drawable.lucide_ic_lock, Modifier.padding(top = 2.dp), size = 15.dp, tint = Lw.Orange)
+                LwIcon(L.drawable.lucide_ic_lock, Modifier.padding(top = 2.dp), size = 15.dp, tint = Lw.Warning)
                 Spacer(Modifier.width(10.dp))
-                Txt(stringResource(R.string.onchain_backup_passphrase), size = 13.sp, color = Lw.Orange, lineHeight = 18.sp)
+                Txt(stringResource(R.string.onchain_backup_passphrase), size = 13.sp, color = Lw.Warning, lineHeight = 18.sp)
             }
         }
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (fresh) {
-                LwButton(stringResource(R.string.onchain_backup_written), onWritten, Modifier.fillMaxWidth().testTag("onchain-written"), BtnVariant.Theme, enabled = revealed)
-                LwButton(stringResource(R.string.onchain_backup_later), onLater, Modifier.fillMaxWidth().testTag("onchain-later"), BtnVariant.Ghost, height = 44.dp)
-            } else LwButton(stringResource(R.string.common_done), onDone, Modifier.fillMaxWidth().testTag("onchain-phrase-done"), BtnVariant.Secondary)
+                LwButton(stringResource(R.string.onchain_backup_written), onWritten, Modifier.fillMaxWidth().testTag("onchain-written"), BtnVariant.Primary, enabled = revealed, size = BtnSize.Lg)
+                LwButton(stringResource(R.string.onchain_backup_later), onLater, Modifier.fillMaxWidth().testTag("onchain-later"), BtnVariant.Text, size = BtnSize.Md)
+            } else LwButton(stringResource(R.string.common_done), onDone, Modifier.fillMaxWidth().testTag("onchain-phrase-done"), BtnVariant.Glass, size = BtnSize.Lg)
         }
     }
 }
 
 @Composable
 private fun RowScope.WordChip(n: Int, word: String) =
-    Row(Modifier.weight(1f).glass(RoundedCornerShape(14.dp), GlassLevel.Thin).padding(horizontal = 12.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
-        Txt("$n", Modifier.width(24.dp), size = 12.sp, color = Lw.MutedFg)
-        Txt(word, size = 16.sp, weight = FontWeight.Medium)
+    Row(Modifier.weight(1f).glass(LwShape.Tile, GlassLevel.Thin).padding(horizontal = 12.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+        Txt("$n", Modifier.width(24.dp), size = 12.sp, color = Lw.Text3, mono = true)
+        Txt(word, size = 16.sp, weight = FontWeight.Medium, mono = true)
     }
 
 /** Three random positions, three candidates each (the right word + two that aren't in the phrase). */
 @Composable
-internal fun VerifyStep(words: List<String>, bip39: Bip39, tint: Color = Lw.Bitcoin, onVerified: () -> Unit) {
+internal fun VerifyStep(words: List<String>, bip39: Bip39, tint: Color = LocalTone.current.base, onVerified: () -> Unit) {
     val haptics = LocalHapticFeedback.current
     val context = LocalContext.current
     val confirmed = stringResource(R.string.onchain_verify_done)
@@ -477,27 +482,27 @@ internal fun VerifyStep(words: List<String>, bip39: Bip39, tint: Color = Lw.Bitc
                         options.getValue(p).forEach { opt ->
                             val on = picked[p] == opt
                             val wrong = on && opt != words[p]
-                            val wash = when { wrong -> Lw.Red; on -> tint; else -> null }
+                            val wash = when { wrong -> Lw.Danger; on -> tint; else -> null }
                             Box(
                                 Modifier.weight(1f).height(48.dp)
-                                    .glass(RoundedCornerShape(14.dp), if (on) GlassLevel.Strong else GlassLevel.Thin, tint = wash?.copy(alpha = 0.16f))
-                                    .border(1.dp, wash?.copy(alpha = 0.6f) ?: Color.Transparent, RoundedCornerShape(14.dp))
+                                    .glass(LwShape.Tile, if (on) GlassLevel.Strong else GlassLevel.Thin, tint = wash?.copy(alpha = 0.16f))
+                                    .border(1.dp, wash?.copy(alpha = 0.6f) ?: Color.Transparent, LwShape.Tile)
                                     .clickable {
                                         picked[p] = opt
                                         haptics.performHapticFeedback(if (opt == words[p]) HapticFeedbackType.Confirm else HapticFeedbackType.Reject)
                                     }.testTag("verify-$p-$opt"),
                                 contentAlignment = Alignment.Center,
-                            ) { Txt(opt, size = 15.sp, weight = FontWeight.Medium, color = if (wrong) Lw.Red else Lw.Foreground) }
+                            ) { Txt(opt, size = 15.sp, weight = FontWeight.Medium, color = if (wrong) Lw.Danger else Lw.Text, mono = true) }
                         }
                     }
-                    if (picked[p] != null && picked[p] != words[p]) Txt(stringResource(R.string.onchain_verify_wrong), Modifier.padding(start = 4.dp), size = 12.sp, color = Lw.Red)
+                    if (picked[p] != null && picked[p] != words[p]) Txt(stringResource(R.string.onchain_verify_wrong), Modifier.padding(start = 4.dp), size = 12.sp, color = Lw.Danger)
                 }
             }
         }
         LwButton(
             stringResource(R.string.common_done), { context.toast(confirmed); onVerified() },
-            Modifier.fillMaxWidth().padding(16.dp).testTag("onchain-verify"), BtnVariant.Theme,
-            enabled = positions.all { picked[it] == words[it] }, icon = L.drawable.lucide_ic_check,
+            Modifier.fillMaxWidth().padding(16.dp).testTag("onchain-verify"), BtnVariant.Primary,
+            enabled = positions.all { picked[it] == words[it] }, icon = L.drawable.lucide_ic_check, size = BtnSize.Lg,
         )
     }
 }
@@ -563,44 +568,44 @@ fun ImportOnchainWalletScreen() {
 
     Column(Modifier.fillMaxSize().imePadding()) {
         SettingsHeader(stringResource(R.string.onchain_import_title), { nav.popBackStack() })
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp).animateContentSize(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).animateContentSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             if (scanning) QrReader({ error = it; scanning = false }) { raw ->
                 if (!scanning) return@QrReader
                 scanning = false
                 val read = io.lawallet.wallet.core.btc.SeedQr.read(raw, bip39)?.first?.joinToString(" ") ?: raw.trim()
                 text = TextFieldValue(read, TextRange(read.length))
             }
-            OutlinedTextField(
+            LwField(
                 text, { text = it }, Modifier.fillMaxWidth().testTag("onchain-import-field"),
-                placeholder = { Txt(stringResource(R.string.onchain_import_field), color = Lw.MutedFg) },
-                minLines = 3, maxLines = 6, colors = lwFieldColors(), shape = RoundedCornerShape(20.dp),
+                placeholder = { Txt(stringResource(R.string.onchain_import_field), size = 16.sp, color = Lw.Text3, lineHeight = 24.sp) },
+                minLines = 3, maxLines = 6,
                 // Password-class input: keyboards don't learn or suggest a recovery phrase. Our own chips suggest instead.
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
-                textStyle = androidx.compose.material3.LocalTextStyle.current.copy(fontSize = 16.sp, lineHeight = 24.sp),
+                textStyle = LwType.Mono.copy(fontSize = 16.sp, lineHeight = 24.sp),
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 LwButton(stringResource(R.string.onchain_import_paste), {
                     context.getSystemService(ClipboardManager::class.java).primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()?.trim()?.let {
                         text = TextFieldValue(it, TextRange(it.length))
                     }
-                }, Modifier.weight(1f).testTag("onchain-paste"), BtnVariant.Secondary, height = 42.dp, icon = L.drawable.lucide_ic_clipboard_paste)
+                }, Modifier.weight(1f).testTag("onchain-paste"), BtnVariant.Glass, size = BtnSize.Md, icon = L.drawable.lucide_ic_clipboard_paste)
                 LwButton(stringResource(R.string.onchain_psbt_file), { openFile.launch(arrayOf("*/*")) }, Modifier.weight(1f).testTag("onchain-file"),
-                    BtnVariant.Secondary, height = 42.dp, icon = L.drawable.lucide_ic_folder_open)
+                    BtnVariant.Glass, size = BtnSize.Md, icon = L.drawable.lucide_ic_folder_open)
                 LwButton(stringResource(if (scanning) R.string.common_cancel else R.string.scan_short), { scanning = !scanning }, Modifier.weight(1f).testTag("onchain-scan"),
-                    BtnVariant.Secondary, height = 42.dp, icon = if (scanning) L.drawable.lucide_ic_x else L.drawable.lucide_ic_scan_qr_code)
+                    BtnVariant.Glass, size = BtnSize.Md, icon = if (scanning) L.drawable.lucide_ic_x else L.drawable.lucide_ic_scan_qr_code)
             }
             // What the field holds, live.
             when (val d = detected) {
-                null -> if (text.text.trim().length > 8) Detected(L.drawable.lucide_ic_circle_alert, stringResource(R.string.onchain_reject_invalid), Lw.Red)
+                null -> if (text.text.trim().length > 8) Detected(L.drawable.lucide_ic_circle_alert, stringResource(R.string.onchain_reject_invalid), Lw.Danger)
                 is BtcInput.Phrase -> {
                     val unknown = d.words.withIndex().firstOrNull { (i, w) -> !bip39.isWord(w) && !(typing && i == d.words.lastIndex) }?.value
                     val count = pluralStringResource(R.plurals.onchain_word_count, d.words.size, d.words.size)
                     when {
-                        d.problem == null -> Detected(L.drawable.lucide_ic_circle_check, stringResource(R.string.onchain_detect_phrase, d.words.size) + " · BIP39", Lw.Green)
-                        unknown != null -> Detected(L.drawable.lucide_ic_circle_alert, stringResource(R.string.onchain_detect_unknown, unknown), Lw.Red)
-                        d.problem == PhraseProblem.CHECKSUM && !typing -> Detected(L.drawable.lucide_ic_circle_alert, stringResource(R.string.onchain_detect_checksum), Lw.Red)
-                        d.words.size > 24 -> Detected(L.drawable.lucide_ic_circle_alert, stringResource(R.string.onchain_detect_length), Lw.Red)
-                        else -> Detected(L.drawable.lucide_ic_list_ordered, "$count · " + stringResource(R.string.onchain_detect_length), Lw.MutedFg)
+                        d.problem == null -> Detected(L.drawable.lucide_ic_circle_check, stringResource(R.string.onchain_detect_phrase, d.words.size) + " · BIP39", Lw.Success)
+                        unknown != null -> Detected(L.drawable.lucide_ic_circle_alert, stringResource(R.string.onchain_detect_unknown, unknown), Lw.Danger)
+                        d.problem == PhraseProblem.CHECKSUM && !typing -> Detected(L.drawable.lucide_ic_circle_alert, stringResource(R.string.onchain_detect_checksum), Lw.Danger)
+                        d.words.size > 24 -> Detected(L.drawable.lucide_ic_circle_alert, stringResource(R.string.onchain_detect_length), Lw.Danger)
+                        else -> Detected(L.drawable.lucide_ic_list_ordered, "$count · " + stringResource(R.string.onchain_detect_length), Lw.Text2)
                     }
                     val last = d.words.last()
                     val suggestions = if (typing) bip39.suggest(last).filter { it != last || bip39.suggest(last).size > 1 } else emptyList()
@@ -610,35 +615,35 @@ fun ImportOnchainWalletScreen() {
                         }
                     }
                 }
-                is BtcInput.WatchOnly -> if (watch == null) Detected(L.drawable.lucide_ic_circle_alert, stringResource(R.string.onchain_reject_testnet), Lw.Red) else {
+                is BtcInput.WatchOnly -> if (watch == null) Detected(L.drawable.lucide_ic_circle_alert, stringResource(R.string.onchain_reject_testnet), Lw.Danger) else {
                     val kind = stringResource(when (d.kind) { WatchKind.XPUB -> R.string.onchain_kind_xpub; WatchKind.DESCRIPTOR -> R.string.onchain_kind_descriptor; WatchKind.ADDRESS -> R.string.onchain_kind_address; WatchKind.MULTISIG -> R.string.onchain_kind_multisig; WatchKind.SILENT -> R.string.onchain_kind_silent })
                     val what = if (d.kind == WatchKind.MULTISIG) Descriptors.quorum(BtcImport.normalizeKeys(d.value))?.let { (m, n) -> stringResource(R.string.onchain_multisig_label, m, n) } ?: "" else d.script?.label ?: stringResource(R.string.onchain_address)
                     val net = if (d.chain.test) " · " + chainName(d.chain) else ""
-                    Detected(if (d.kind == WatchKind.MULTISIG) L.drawable.lucide_ic_users else L.drawable.lucide_ic_eye, "$kind · $what$net", Lw.Green)
+                    Detected(if (d.kind == WatchKind.MULTISIG) L.drawable.lucide_ic_users else L.drawable.lucide_ic_eye, "$kind · $what$net", Lw.Success)
                     MutedText(stringResource(when (d.kind) { WatchKind.MULTISIG -> R.string.onchain_detect_multisig; WatchKind.SILENT -> R.string.onchain_detect_silentWatch; else -> R.string.onchain_detect_watch }), Modifier.padding(horizontal = 4.dp), size = 13.sp)
                 }
                 is BtcInput.Export -> when {
                     export == null && d.export.cosigner != null && d.export.accounts.isEmpty() && d.export.multisig == null ->
-                        Detected(L.drawable.lucide_ic_users, stringResource(R.string.onchain_reject_multisig), Lw.Orange)
-                    export == null -> Detected(L.drawable.lucide_ic_circle_alert, stringResource(R.string.onchain_reject_testnet), Lw.Red)
+                        Detected(L.drawable.lucide_ic_users, stringResource(R.string.onchain_reject_multisig), Lw.Warning)
+                    export == null -> Detected(L.drawable.lucide_ic_circle_alert, stringResource(R.string.onchain_reject_testnet), Lw.Danger)
                     else -> {
                         val what = if (export.multisig != null) Descriptors.quorum(BtcImport.normalizeKeys(export.multisig))?.let { (m, n) -> stringResource(R.string.onchain_multisig_label, m, n) }.orEmpty()
                             else pluralStringResource(R.plurals.onchain_export_accounts, export.accounts.size, export.accounts.size)
                         val net = if (export.chain.test) " · " + chainName(export.chain) else ""
-                        Detected(if (export.multisig != null) L.drawable.lucide_ic_users else L.drawable.lucide_ic_file_check, stringResource(R.string.onchain_kind_export, export.source) + " · " + what + net, Lw.Green)
+                        Detected(if (export.multisig != null) L.drawable.lucide_ic_users else L.drawable.lucide_ic_file_check, stringResource(R.string.onchain_kind_export, export.source) + " · " + what + net, Lw.Success)
                         MutedText(stringResource(if (export.multisig != null) R.string.onchain_detect_multisig else R.string.onchain_detect_watch), Modifier.padding(horizontal = 4.dp), size = 13.sp)
                     }
                 }
-                is BtcInput.PrivateKey -> if (priv == null) Detected(L.drawable.lucide_ic_circle_alert, stringResource(R.string.onchain_reject_testnet), Lw.Red) else {
+                is BtcInput.PrivateKey -> if (priv == null) Detected(L.drawable.lucide_ic_circle_alert, stringResource(R.string.onchain_reject_testnet), Lw.Danger) else {
                     val net = if (d.chain.test) " · " + chainName(d.chain) else ""
-                    Detected(L.drawable.lucide_ic_key_round, stringResource(if (d.script == ScriptType.SILENT) R.string.onchain_kind_silentSpend else R.string.onchain_kind_xprv) + " · " + effective.label + net, Lw.Green)
+                    Detected(L.drawable.lucide_ic_key_round, stringResource(if (d.script == ScriptType.SILENT) R.string.onchain_kind_silentSpend else R.string.onchain_kind_xprv) + " · " + effective.label + net, Lw.Success)
                     MutedText(stringResource(R.string.onchain_detect_private), Modifier.padding(horizontal = 4.dp), size = 13.sp)
                 }
-                is BtcInput.ShrincsWeb -> if (web == null) Detected(L.drawable.lucide_ic_circle_alert, stringResource(R.string.onchain_shrincs_backup_unsupported), Lw.Red) else {
-                    Detected(L.drawable.lucide_ic_atom, stringResource(R.string.onchain_shrincs_backup_detected) + " · " + web.address.take(10) + "…", Lw.Green)
-                    OutlinedTextField(
-                        webPass, { webPass = it }, Modifier.fillMaxWidth().testTag("onchain-shrincs-pass"), singleLine = true, colors = lwFieldColors(), shape = RoundedCornerShape(16.dp),
-                        placeholder = { Txt(stringResource(R.string.onchain_shrincs_backup_password), color = Lw.MutedFg) },
+                is BtcInput.ShrincsWeb -> if (web == null) Detected(L.drawable.lucide_ic_circle_alert, stringResource(R.string.onchain_shrincs_backup_unsupported), Lw.Danger) else {
+                    Detected(L.drawable.lucide_ic_atom, stringResource(R.string.onchain_shrincs_backup_detected) + " · " + web.address.take(10) + "…", Lw.Success)
+                    LwField(
+                        webPass, { webPass = it }, Modifier.fillMaxWidth().testTag("onchain-shrincs-pass"), singleLine = true,
+                        placeholder = { Txt(stringResource(R.string.onchain_shrincs_backup_password), size = 16.sp, color = Lw.Text3) },
                         visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
                     )
                     MutedText(stringResource(R.string.onchain_shrincs_restored), Modifier.padding(horizontal = 4.dp), size = 12.sp)
@@ -646,7 +651,7 @@ fun ImportOnchainWalletScreen() {
                 is BtcInput.Rejected -> Detected(
                     L.drawable.lucide_ic_circle_alert,
                     stringResource(when (d.reason) { Unsupported.PRIVATE_KEY -> R.string.onchain_reject_private; Unsupported.TESTNET -> R.string.onchain_reject_testnet; Unsupported.MULTISIG -> R.string.onchain_reject_multisig; Unsupported.INVALID -> R.string.onchain_reject_invalid }),
-                    Lw.Red,
+                    Lw.Danger,
                 )
             }
             if (ready) {
@@ -749,7 +754,7 @@ fun ImportOnchainWalletScreen() {
                     result.onSuccess { if (it) nav.backToOnchain(c) else error = exists }.onFailure { error = if (it is WrongPassphrase) wrongPass else unreadable }
                 }
             },
-            Modifier.fillMaxWidth().padding(16.dp).testTag("onchain-import"), BtnVariant.Theme, enabled = ready && !busy, loading = busy, icon = L.drawable.lucide_ic_import,
+            Modifier.fillMaxWidth().padding(16.dp).testTag("onchain-import"), BtnVariant.Primary, enabled = ready && !busy, loading = busy, icon = L.drawable.lucide_ic_import, size = BtnSize.Lg,
         )
     }
 }
@@ -759,7 +764,7 @@ private class WrongPassphrase : Exception()
 @Composable
 private fun Detected(icon: Int, text: String, color: Color) =
     Row(
-        Modifier.fillMaxWidth().glass(RoundedCornerShape(16.dp), GlassLevel.Thin, tint = color.copy(alpha = 0.10f)).padding(horizontal = 14.dp, vertical = 12.dp).testTag("onchain-detected"),
+        Modifier.fillMaxWidth().glass(LwShape.Control, GlassLevel.Thin, tint = color.copy(alpha = 0.10f)).padding(horizontal = 14.dp, vertical = 12.dp).testTag("onchain-detected"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         LwIcon(icon, size = 18.dp, tint = color)
@@ -787,7 +792,7 @@ fun OnchainWalletDetailScreen(id: String) {
     LaunchedEffect(id) { runCatching { c.onchainWallets.refresh(id) } }
     val state = states[id]
     val online by c.onchainWallets.connected(w).collectAsState()
-    val accent = chainTone(w.chain)
+    val tone = LocalTone.current
     val watchKeyTitle = stringResource(R.string.onchain_sp_watchKey)
     val cosignerTitle = stringResource(R.string.onchain_cosigner)
     val descriptorTitle = stringResource(R.string.onchain_descriptor)
@@ -795,53 +800,41 @@ fun OnchainWalletDetailScreen(id: String) {
         SettingsHeader(w.name, { nav.popBackStack() })
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
             Column(
-                Modifier.fillMaxWidth().glass(RoundedCornerShape(28.dp), tint = accent.copy(alpha = 0.06f)).padding(vertical = 22.dp, horizontal = 20.dp),
+                Modifier.fillMaxWidth().card().padding(vertical = 22.dp, horizontal = 20.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 OnchainMark(w, 52)
                 Spacer(Modifier.height(12.dp))
-                Txt(stringResource(R.string.remote_wallet_balance), size = 14.sp, weight = FontWeight.Medium, color = Lw.MutedFg)
+                Txt(stringResource(R.string.remote_wallet_balance), size = 14.sp, weight = FontWeight.Medium, color = Lw.Text3)
                 AmountDisplay(state?.balance?.let { Currencies.formatSats(it.total) } ?: "—", "sats", size = 36.sp, unitSize = 14.sp, figureTag = "onchain-wallet-balance")
                 state?.balance?.pending?.takeIf { it != 0L }?.let { p ->
-                    Txt(stringResource(R.string.onchain_balance_pending, Currencies.formatSats(p)), size = 13.sp, color = Lw.MutedFg)
+                    Txt(stringResource(R.string.onchain_balance_pending, Currencies.formatSats(p)), size = 13.sp, color = Lw.Text3)
                 }
                 Spacer(Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    if (w.isPrimary) Pill(stringResource(R.string.remoteWallets_list_primary), Lw.Bitcoin)
-                    if (w.chain.test) Pill(chainName(w.chain), chainTone(w.chain))
-                    if (w.multisig) w.quorum?.let { (m, n) -> Pill(stringResource(R.string.onchain_multisig_label, m, n), Lw.Bitcoin) }
-                    if (w.watchOnly) Pill(stringResource(R.string.onchain_watchOnly), Lw.MutedFg)
-                    if (!w.backedUp) Pill(stringResource(R.string.onchain_notBackedUp), Lw.Orange)
+                    if (w.isPrimary) Pill(stringResource(R.string.remoteWallets_list_primary), tone.light)
+                    if (w.chain.test) Pill(chainName(w.chain), chainTone(w.chain).light)
+                    if (w.multisig) w.quorum?.let { (m, n) -> Pill(stringResource(R.string.onchain_multisig_label, m, n), tone.light) }
+                    if (w.watchOnly) Pill(stringResource(R.string.onchain_watchOnly), Lw.Text2)
+                    if (!w.backedUp) Pill(stringResource(R.string.onchain_notBackedUp), Lw.Warning)
                 }
                 Spacer(Modifier.height(16.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    LwButton(stringResource(R.string.home_receive), { nav.navigate(R0.onchainReceive(id)) }, Modifier.weight(1f).testTag("onchain-detail-receive"), BtnVariant.Secondary, height = 42.dp, icon = L.drawable.lucide_ic_arrow_down_left)
+                    LwButton(stringResource(R.string.home_receive), { nav.navigate(R0.onchainReceive(id)) }, Modifier.weight(1f).testTag("onchain-detail-receive"), BtnVariant.Glass, size = BtnSize.Md, icon = L.drawable.lucide_ic_arrow_down_right)
                     if (w.canSend) LwButton(stringResource(R.string.home_send), {
                         c.flow.onchainSend = null
                         nav.navigate(R0.onchainSend(id))
-                    }, Modifier.weight(1f).testTag("onchain-detail-send"), BtnVariant.Secondary, height = 42.dp, icon = L.drawable.lucide_ic_arrow_up_right)
+                    }, Modifier.weight(1f).testTag("onchain-detail-send"), BtnVariant.Glass, size = BtnSize.Md, icon = L.drawable.lucide_ic_arrow_up_right)
                 }
             }
-            if (!w.backedUp) Row(
-                Modifier.fillMaxWidth().glass(RoundedCornerShape(20.dp), tint = Lw.Orange.copy(alpha = 0.10f)).clickable { nav.navigate(R0.onchainBackup(id)) }.padding(14.dp).testTag("onchain-detail-backup"),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                LwIcon(L.drawable.lucide_ic_shield_alert, size = 20.dp, tint = Lw.Orange)
-                Spacer(Modifier.width(12.dp))
-                Txt(stringResource(R.string.onchain_backup_warning), Modifier.weight(1f), size = 13.sp, lineHeight = 18.sp)
-                Spacer(Modifier.width(8.dp))
-                LwIcon(L.drawable.lucide_ic_chevron_right, size = 18.dp, tint = Lw.MutedFg)
-            }
-            if (w.silent && state?.error == io.lawallet.wallet.app.SilentRepository.NO_SERVER) Row(
-                Modifier.fillMaxWidth().glass(RoundedCornerShape(20.dp), tint = Lw.Orange.copy(alpha = 0.10f)).clickable { nav.navigate(R0.ONCHAIN_SETTINGS) }.padding(14.dp).testTag("onchain-sp-noServer"),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                LwIcon(L.drawable.lucide_ic_server_off, size = 20.dp, tint = Lw.Orange)
-                Spacer(Modifier.width(12.dp))
-                Txt(stringResource(R.string.onchain_sp_noServer), Modifier.weight(1f), size = 13.sp, lineHeight = 18.sp)
-                Spacer(Modifier.width(8.dp))
-                LwIcon(L.drawable.lucide_ic_chevron_right, size = 18.dp, tint = Lw.MutedFg)
-            }
+            if (!w.backedUp) Callout(
+                L.drawable.lucide_ic_shield_alert, stringResource(R.string.onchain_backup_warning), Lw.Warning, { nav.navigate(R0.onchainBackup(id)) },
+                Modifier.testTag("onchain-detail-backup"),
+            )
+            if (w.silent && state?.error == io.lawallet.wallet.app.SilentRepository.NO_SERVER) Callout(
+                L.drawable.lucide_ic_server_off, stringResource(R.string.onchain_sp_noServer), Lw.Warning, { nav.navigate(R0.ONCHAIN_SETTINGS) },
+                Modifier.testTag("onchain-sp-noServer"),
+            )
             SettingsGroup(stringResource(R.string.onchain_details)) {
                 SettingsRow(stringResource(R.string.onchain_type), null, icon = L.drawable.lucide_ic_layers, value = if (w.multisig) "P2WSH" else w.script?.label ?: stringResource(R.string.onchain_address))
                 w.path?.let { GroupDivider(); SettingsRow(stringResource(R.string.onchain_path), null, icon = L.drawable.lucide_ic_hash, value = it) }
@@ -863,7 +856,7 @@ fun OnchainWalletDetailScreen(id: String) {
                     (state?.receive ?: w.address)?.let { a ->
                         GroupDivider()
                         SettingsRow(stringResource(R.string.onchain_address), { context.copyToClipboard(a, copied) }, Modifier.testTag("onchain-sp-address-row"), icon = L.drawable.lucide_ic_at_sign, value = a.take(8) + "…" + a.takeLast(6)) {
-                            LwIcon(R.drawable.ic_copy, size = 18.dp, tint = Lw.MutedFg)
+                            LwIcon(R.drawable.ic_copy, size = 18.dp, tint = Lw.Text2)
                         }
                     }
                     GroupDivider()
@@ -875,7 +868,7 @@ fun OnchainWalletDetailScreen(id: String) {
                     w.address?.let { a ->
                         GroupDivider()
                         SettingsRow(stringResource(R.string.onchain_address), { context.copyToClipboard(a, copied) }, Modifier.testTag("onchain-p2mr-address-row"), icon = L.drawable.lucide_ic_at_sign, value = a.take(8) + "…" + a.takeLast(6)) {
-                            LwIcon(R.drawable.ic_copy, size = 18.dp, tint = Lw.MutedFg)
+                            LwIcon(R.drawable.ic_copy, size = 18.dp, tint = Lw.Text2)
                         }
                     }
                     w.source?.let { d -> GroupDivider(); SettingsRow(descriptorTitle, { showing = descriptorTitle to d }, icon = L.drawable.lucide_ic_file_text, modifier = Modifier.testTag("onchain-p2mr-descriptor")) }
@@ -890,7 +883,7 @@ fun OnchainWalletDetailScreen(id: String) {
                     GroupDivider()
                     val kind = stringResource(if (w.watch == WatchKind.ADDRESS) R.string.onchain_kind_address else R.string.onchain_kind_xpub)
                     SettingsRow(kind, { context.copyToClipboard(src, copied) }, icon = L.drawable.lucide_ic_eye, value = src.take(8) + "…" + src.takeLast(6)) {
-                        LwIcon(R.drawable.ic_copy, size = 18.dp, tint = Lw.MutedFg)
+                        LwIcon(R.drawable.ic_copy, size = 18.dp, tint = Lw.Text2)
                     }
                 }
                 GroupDivider()
@@ -917,7 +910,7 @@ fun OnchainWalletDetailScreen(id: String) {
                 if (!w.isPrimary) { SettingsRow(stringResource(R.string.remoteWallets_list_setPrimary), { c.onchain.setPrimary(id) }, icon = L.drawable.lucide_ic_check); GroupDivider() }
                 SettingsRow(stringResource(R.string.rw_rename), { renaming = true }, icon = L.drawable.lucide_ic_pencil)
             }
-            SettingsGroup { SettingsRow(stringResource(R.string.onchain_remove), { removing = true }, labelColor = Lw.Red, icon = L.drawable.lucide_ic_trash_2) }
+            SettingsGroup { SettingsRow(stringResource(R.string.onchain_remove), { removing = true }, labelColor = Lw.Danger, icon = L.drawable.lucide_ic_trash_2) }
         }
     }
     showing?.let { (title, value) ->
@@ -927,7 +920,7 @@ fun OnchainWalletDetailScreen(id: String) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).navigationBarsPadding().padding(bottom = 16.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 DialogTitle(title)
                 QrDisplay(value, null)
-                Txt(value, Modifier.fillMaxWidth().glass(RoundedCornerShape(16.dp), GlassLevel.Thin).padding(12.dp), size = 12.sp, mono = true, lineHeight = 17.sp)
+                Txt(value, Modifier.fillMaxWidth().glass(LwShape.Control, GlassLevel.Thin).padding(12.dp), size = 12.sp, mono = true, lineHeight = 17.sp)
             }
         }
     }

@@ -1,6 +1,15 @@
 package io.lawallet.wallet.ui.screens
 
-import androidx.compose.foundation.background
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import io.lawallet.wallet.ui.theme.LwShape
+import io.lawallet.wallet.ui.theme.LocalTone
+import io.lawallet.wallet.ui.theme.LwType
+import io.lawallet.wallet.ui.theme.glass
+import io.lawallet.wallet.ui.components.DialogTitle
+import io.lawallet.wallet.ui.components.IconDisc
+import io.lawallet.wallet.ui.components.MonoLabel
+import io.lawallet.wallet.ui.components.Pill
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -8,29 +17,24 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import io.lawallet.wallet.ui.components.LwAlertDialog
 import io.lawallet.wallet.ui.components.ModalAction
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
 import io.lawallet.wallet.R
@@ -44,7 +48,6 @@ import io.lawallet.wallet.ui.components.LwCard
 import io.lawallet.wallet.ui.components.LwIcon
 import io.lawallet.wallet.ui.components.MutedText
 import io.lawallet.wallet.ui.components.Txt
-import io.lawallet.wallet.ui.theme.LocalBrand
 import io.lawallet.wallet.ui.theme.Lw
 import kotlinx.coroutines.launch
 import java.text.DateFormat
@@ -63,17 +66,17 @@ private fun counts(cards: Int, wallets: Int) =
 /** recover-merge-dialog.tsx — a RECOVER claim into an account that already has data. */
 @Composable
 fun RecoverMergeDialog(existing: RecoverySide, incoming: RecoverySide, onConfirm: () -> Unit, onCancel: () -> Unit) {
-    val brand = LocalBrand.current
+    val tone = LocalTone.current
     LwAlertDialog(
         onDismissRequest = onCancel,
-        title = { Txt(stringResource(R.string.activate_recover_merge_title), size = 20.sp, weight = FontWeight.SemiBold) },
+        title = { DialogTitle(stringResource(R.string.activate_recover_merge_title)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 MutedText(stringResource(R.string.activate_recover_merge_body))
                 MergeSide(stringResource(R.string.activate_recover_merge_yours), existing, Modifier)
                 MergeSide(
                     stringResource(R.string.activate_recover_merge_incoming), incoming,
-                    Modifier.border(1.dp, brand.t400.copy(alpha = 0.5f), RoundedCornerShape(16.dp)),
+                    Modifier.border(1.dp, tone.base.copy(alpha = 0.5f), LwShape.Control),
                 )
                 MutedText(stringResource(R.string.activate_recover_merge_keepsPrimary), size = 12.sp)
             }
@@ -86,13 +89,11 @@ fun RecoverMergeDialog(existing: RecoverySide, incoming: RecoverySide, onConfirm
 
 @Composable
 private fun MergeSide(label: String, side: RecoverySide, modifier: Modifier) {
-    LwCard(modifier.fillMaxWidth(), radius = 16.dp) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Txt(label.uppercase(), size = 11.sp, color = Lw.MutedFg, letterSpacing = 0.6.sp)
-            if (side.lightningAddresses.isEmpty()) MutedText(stringResource(R.string.activate_recover_merge_noAddress))
-            side.lightningAddresses.forEach { Txt(it, weight = FontWeight.Medium, maxLines = 1) }
-            MutedText(counts(side.cards, side.remoteWallets), size = 13.sp)
-        }
+    Column(modifier.fillMaxWidth().glass(LwShape.Control).padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        MonoLabel(label)
+        if (side.lightningAddresses.isEmpty()) MutedText(stringResource(R.string.activate_recover_merge_noAddress))
+        side.lightningAddresses.forEach { Txt(it, weight = FontWeight.Medium, maxLines = 1) }
+        MutedText(counts(side.cards, side.remoteWallets), size = 13.sp)
     }
 }
 
@@ -104,7 +105,7 @@ private fun MergeSide(label: String, side: RecoverySide, modifier: Modifier) {
 @Composable
 fun RecoveredContent(recovery: RecoveredAccount) {
     val c = LocalContainer.current
-    val brand = LocalBrand.current
+    val tone = LocalTone.current
     // Absent = still loading; null = unavailable.
     val balances = remember { mutableStateMapOf<String, Long?>() }
     LaunchedEffect(recovery) {
@@ -115,21 +116,19 @@ fun RecoveredContent(recovery: RecoveredAccount) {
     val unavailable = stringResource(R.string.activate_recover_done_unavailable)
     val loaded = recovery.remoteWallets.mapNotNull { balances[it.id] }
 
-    Box(Modifier.size(80.dp).clip(CircleShape).background(brand.t400.copy(alpha = 0.15f)), contentAlignment = Alignment.Center) {
-        LwIcon(L.drawable.lucide_ic_life_buoy, size = 40.dp, tint = brand.t400)
-    }
-    Txt(stringResource(R.string.activate_recover_done_title), size = 24.sp, weight = FontWeight.SemiBold, modifier = Modifier.testTag("recover-success"))
+    IconDisc(L.drawable.lucide_ic_life_buoy, size = 80.dp, tint = Lw.Success)
+    Txt(stringResource(R.string.activate_recover_done_title), style = LwType.Title, modifier = Modifier.testTag("recover-success"))
     MutedText(
         stringResource(if (recovery.mergedIntoExisting) R.string.activate_recover_done_merged else R.string.activate_recover_done_body),
         align = TextAlign.Center,
     )
     LwCard(Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Txt(stringResource(R.string.activate_recover_done_totalBalance).uppercase(), size = 11.sp, color = Lw.MutedFg, letterSpacing = 0.6.sp)
+            MonoLabel(stringResource(R.string.activate_recover_done_totalBalance))
             Txt(
                 if (recovery.remoteWallets.isNotEmpty() && loaded.isEmpty() && balances.size == recovery.remoteWallets.size) unavailable
                 else Currencies.formatSats(loaded.sum()) + " sats",
-                size = 28.sp, weight = FontWeight.SemiBold, modifier = Modifier.testTag("recover-total"),
+                size = 28.sp, weight = FontWeight.SemiBold, letterSpacing = (-0.03).em, modifier = Modifier.testTag("recover-total"),
             )
         }
     }
@@ -146,19 +145,14 @@ fun RecoveredContent(recovery: RecoveredAccount) {
         recovery.remoteWallets.forEach { w ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Txt(w.name, Modifier.weight(1f), weight = FontWeight.Medium, maxLines = 1)
-                if (w.isDefault) {
-                    Txt(
-                        stringResource(R.string.activate_recover_done_defaultWallet), size = 11.sp, color = brand.t400,
-                        modifier = Modifier.padding(horizontal = 8.dp).background(brand.t400.copy(alpha = 0.12f), RoundedCornerShape(50)).padding(horizontal = 8.dp, vertical = 2.dp),
-                    )
-                }
+                if (w.isDefault) Pill(stringResource(R.string.activate_recover_done_defaultWallet), tone.light, Modifier.padding(horizontal = 8.dp))
                 Txt(
                     when {
                         !balances.containsKey(w.id) -> "…"
                         balances[w.id] == null -> unavailable
                         else -> Currencies.formatSats(balances[w.id]!!) + " sats"
                     },
-                    color = Lw.MutedFg,
+                    color = Lw.Text2,
                 )
             }
         }
@@ -170,12 +164,12 @@ fun RecoveredContent(recovery: RecoveredAccount) {
 private fun RecoveredSection(icon: Int, title: String, content: @Composable () -> Unit) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            LwIcon(icon, size = 14.dp, tint = Lw.MutedFg)
+            LwIcon(icon, size = 14.dp, tint = LocalTone.current.light)
             Box(Modifier.width(6.dp))
-            Txt(title.uppercase(), size = 11.sp, color = Lw.MutedFg, letterSpacing = 0.6.sp)
+            MonoLabel(title)
         }
-        LwCard(Modifier.fillMaxWidth(), radius = 16.dp) {
-            Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { content() }
+        LwCard(Modifier.fillMaxWidth()) {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { content() }
         }
     }
 }
@@ -198,17 +192,15 @@ fun AccountTransferredDialog(transfer: AccountTransfer) {
     LwAlertDialog(
         onDismissRequest = {},
         properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false),
-        icon = { LwIcon(L.drawable.lucide_ic_shield_alert, size = 28.dp, tint = Lw.Red) },
-        title = { Txt(stringResource(R.string.settings_accountTransfer_title), size = 20.sp, weight = FontWeight.SemiBold, align = TextAlign.Center) },
+        icon = { LwIcon(L.drawable.lucide_ic_shield_alert, size = 28.dp, tint = Lw.Danger) },
+        title = { Txt(stringResource(R.string.settings_accountTransfer_title), size = 19.sp, weight = FontWeight.SemiBold, align = TextAlign.Center) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 MutedText(stringResource(R.string.settings_accountTransfer_body, date, card))
-                LwCard(Modifier.fillMaxWidth(), radius = 16.dp) {
-                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Txt(stringResource(R.string.settings_accountTransfer_moved).uppercase(), size = 11.sp, color = Lw.MutedFg, letterSpacing = 0.6.sp)
-                        transfer.lightningAddresses.forEach { Txt(it, weight = FontWeight.Medium, maxLines = 1) }
-                        MutedText(counts(transfer.cards, transfer.remoteWallets), size = 13.sp)
-                    }
+                Column(Modifier.fillMaxWidth().glass(LwShape.Control).padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    MonoLabel(stringResource(R.string.settings_accountTransfer_moved))
+                    transfer.lightningAddresses.forEach { Txt(it, weight = FontWeight.Medium, maxLines = 1) }
+                    MutedText(counts(transfer.cards, transfer.remoteWallets), size = 13.sp)
                 }
                 MutedText(stringResource(R.string.settings_accountTransfer_notYou), size = 12.sp)
                 ErrorText(error)

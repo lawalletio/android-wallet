@@ -1,10 +1,12 @@
-<!-- Onchain payments' notification icon: the ₿ (Lucide "bitcoin"), white like every status-bar icon. -->
+<!-- Onchain payments' status-bar icon: the brand kit's Bitcoin symbol (ic_symbol_bitcoin) at 85%, inside the small-icon safe area. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
-    <path
-        android:strokeColor="#FFFFFFFF"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round"
-        android:strokeWidth="2.2"
-        android:pathData="M11.767,19.089c4.924,0.868 6.14,-6.025 1.216,-6.894m-1.216,6.894L5.86,18.047m5.908,1.042l-0.347,1.97m1.563,-8.864c4.924,0.869 6.14,-6.025 1.215,-6.893m-1.215,6.893l-3.94,-0.694m5.155,-6.2L8.29,4.26m5.908,1.042l0.348,-1.97M7.48,20.364l3.126,-17.727" />
+    android:width="24dp" android:height="24dp" android:viewportWidth="100" android:viewportHeight="100">
+    <group android:pivotX="50" android:pivotY="50" android:scaleX="0.85" android:scaleY="0.85">
+        <group android:pivotX="50" android:pivotY="50" android:rotation="14" android:translateX="4">
+            <path android:strokeColor="#FFFFFFFF" android:strokeWidth="13" android:pathData="M33,18V82" />
+            <path android:strokeColor="#FFFFFFFF" android:strokeWidth="13" android:pathData="M16,24.5H56a12,12 0,0 1,0 24H33" />
+            <path android:strokeColor="#FFFFFFFF" android:strokeWidth="13" android:pathData="M33,48.5H60a13.5,13.5 0,0 1,0 27H16" />
+            <path android:fillColor="#FFFFFFFF" android:pathData="M37,3h8v16h-8zM53,3h8v16h-8zM37,81h8v16h-8zM53,81h8v16h-8z" />
+        </group>
+    </group>
 </vector>

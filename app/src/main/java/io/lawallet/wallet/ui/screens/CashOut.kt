@@ -1,14 +1,21 @@
 package io.lawallet.wallet.ui.screens
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import io.lawallet.wallet.ui.components.BtnSize
+import io.lawallet.wallet.ui.theme.LwShape
+import io.lawallet.wallet.ui.theme.LwType
+import io.lawallet.wallet.ui.theme.LocalTone
+import io.lawallet.wallet.ui.theme.Motion
+import io.lawallet.wallet.ui.theme.Tone
+import io.lawallet.wallet.ui.theme.card
 import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
@@ -17,8 +24,6 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -41,19 +46,16 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -73,6 +75,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import io.lawallet.wallet.R
@@ -104,12 +107,16 @@ import io.lawallet.wallet.ui.components.AmountDisplay
 import io.lawallet.wallet.ui.components.AmountKeypad
 import io.lawallet.wallet.ui.components.BankAvatar
 import io.lawallet.wallet.ui.components.BtnVariant
+import io.lawallet.wallet.ui.components.DialogTitle
 import io.lawallet.wallet.ui.components.ErrorText
+import io.lawallet.wallet.ui.components.FieldCaption
+import io.lawallet.wallet.ui.components.IconDisc
 import io.lawallet.wallet.ui.components.KeyValueRow
 import io.lawallet.wallet.ui.components.LoadingBox
 import io.lawallet.wallet.ui.components.LwBottomSheet
 import io.lawallet.wallet.ui.components.LwButton
 import io.lawallet.wallet.ui.components.LwIcon
+import io.lawallet.wallet.ui.components.MonoLabel
 import io.lawallet.wallet.ui.components.MutedText
 import io.lawallet.wallet.ui.components.Pill
 import io.lawallet.wallet.ui.components.ProviderLogo
@@ -123,7 +130,6 @@ import io.lawallet.wallet.ui.components.providerName
 import io.lawallet.wallet.ui.components.toastError
 import io.lawallet.wallet.ui.goHome
 import io.lawallet.wallet.ui.theme.GlassLevel
-import io.lawallet.wallet.ui.theme.LocalBrand
 import io.lawallet.wallet.ui.theme.Lw
 import io.lawallet.wallet.ui.theme.glass
 import kotlinx.coroutines.Dispatchers
@@ -240,8 +246,8 @@ internal fun BankSuggestions(input: String, enabled: Boolean, onPick: (BankAccou
     }
     if (saved.isEmpty() && lookup == Lookup.Idle) return
     Column {
-        Txt(stringResource(R.string.swap_bankAccounts), Modifier.padding(start = 6.dp, bottom = 8.dp), size = 13.sp, weight = FontWeight.Medium, color = Lw.MutedFg)
-        Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(20.dp)).animateContentSize().testTag("bank-suggestions")) {
+        MonoLabel(stringResource(R.string.swap_bankAccounts), Modifier.padding(start = 6.dp, bottom = 10.dp))
+        Column(Modifier.fillMaxWidth().card().animateContentSize().testTag("bank-suggestions")) {
             saved.forEach { r -> BankRow(r.account, r.holderName, enabled = enabled, onLongClick = { menuFor = r }) { onPick(r.account, r.holderName) } }
             when (val l = lookup) {
                 is Lookup.Found -> if (saved.none { it.account.cvu == l.account.cvu }) BankRow(l.account, l.account.owners.firstOrNull()?.name, expanded = true, enabled = enabled) { onPick(l.account, null) }
@@ -257,7 +263,7 @@ internal fun BankSuggestions(input: String, enabled: Boolean, onPick: (BankAccou
 @Composable
 private fun StatusRow(text: String, loading: Boolean = false) = Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
     Box(Modifier.size(40.dp).glass(CircleShape, GlassLevel.Strong), contentAlignment = Alignment.Center) {
-        if (loading) Spinner(18.dp, Lw.MutedFg) else LwIcon(L.drawable.lucide_ic_landmark, size = 18.dp, tint = Lw.MutedFg)
+        if (loading) Spinner(18.dp, Lw.Text2) else LwIcon(L.drawable.lucide_ic_landmark, size = 18.dp, tint = Lw.Text2)
     }
     Spacer(Modifier.width(12.dp))
     MutedText(text)
@@ -274,15 +280,15 @@ private fun BankRow(account: BankAccount, name: String?, expanded: Boolean = fal
         Column(Modifier.weight(1f)) {
             Txt(name?.ifBlank { null } ?: stringResource(R.string.swap_bankAccount), size = if (expanded) 16.sp else 14.sp, weight = FontWeight.SemiBold, maxLines = 1)
             val meta = listOfNotNull(account.bank, owner?.let(BankDestination::ownerId)).joinToString(" · ")
-            if (meta.isNotEmpty()) Txt(meta, size = 12.sp, color = Lw.MutedFg, maxLines = 1)
-            if (note != null) Txt(note, size = 12.sp, color = Lw.Orange, maxLines = 1)
+            if (meta.isNotEmpty()) Txt(meta, size = 12.sp, color = Lw.Text3, maxLines = 1)
+            if (note != null) Txt(note, size = 12.sp, color = Lw.Warning, maxLines = 1)
             Row(verticalAlignment = Alignment.CenterVertically) {
-                LwIcon(L.drawable.lucide_ic_landmark, size = 12.dp, tint = Lw.Gold)
+                LwIcon(L.drawable.lucide_ic_landmark, size = 12.dp, tint = Tone.Bank.light)
                 Spacer(Modifier.width(4.dp))
-                Txt(account.alias ?: BankDestination.formatCbu(account.cvu), size = 13.sp, color = Lw.MutedFg, maxLines = 1)
+                Txt(account.alias ?: BankDestination.formatCbu(account.cvu), size = 13.sp, color = Lw.Text2, maxLines = 1)
             }
         }
-        LwIcon(L.drawable.lucide_ic_chevron_right, size = 18.dp, tint = Lw.MutedFg)
+        LwIcon(L.drawable.lucide_ic_chevron_right, size = 18.dp, tint = Lw.Text2)
     }
 }
 
@@ -295,7 +301,7 @@ private fun SavedRecipientSheet(r: io.lawallet.wallet.app.BankRecipient, onDismi
     LwBottomSheet(onDismiss, "bank-recipient-menu", state) {
         BankRow(r.account, r.holderName, expanded = true, enabled = false) {}
         Box(Modifier.fillMaxWidth().padding(vertical = 8.dp).height(1.dp).background(Color.White.copy(alpha = 0.08f)))
-        SheetAction(L.drawable.lucide_ic_trash_2, stringResource(R.string.swap_removeSaved), Lw.Red, "bank-recipient-remove", Lw.Red) {
+        SheetAction(L.drawable.lucide_ic_trash_2, stringResource(R.string.swap_removeSaved), Lw.Danger, "bank-recipient-remove", Lw.Danger) {
             onRemove()
             scope.launch { state.hide() }.invokeOnCompletion { onDismiss() }
         }
@@ -305,13 +311,13 @@ private fun SavedRecipientSheet(r: io.lawallet.wallet.app.BankRecipient, onDismi
 
 /** Compact "who gets the pesos" card at the top of each step. */
 @Composable
-private fun RecipientStrip(account: BankAccount, name: String) = Row(Modifier.fillMaxWidth().glass(RoundedCornerShape(20.dp)).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+private fun RecipientStrip(account: BankAccount, name: String) = Row(Modifier.fillMaxWidth().card(LwShape.Panel).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
     BankAvatar(account.icon)
     Spacer(Modifier.width(12.dp))
     Column(Modifier.weight(1f)) {
-        Txt(stringResource(R.string.swap_bankAccount), size = 12.sp, color = Lw.MutedFg)
+        Txt(stringResource(R.string.swap_bankAccount), size = 12.sp, color = Lw.Text3)
         Txt(name.ifBlank { account.alias ?: BankDestination.formatCbu(account.cvu) }, size = 16.sp, weight = FontWeight.SemiBold, maxLines = 1)
-        if (name.isNotBlank()) Txt(listOfNotNull(account.bank, account.alias ?: BankDestination.formatCbu(account.cvu)).joinToString(" · "), size = 13.sp, color = Lw.MutedFg, maxLines = 1)
+        if (name.isNotBlank()) Txt(listOfNotNull(account.bank, account.alias ?: BankDestination.formatCbu(account.cvu)).joinToString(" · "), size = 13.sp, color = Lw.Text2, maxLines = 1)
     }
 }
 
@@ -369,7 +375,7 @@ fun CashOutAmountScreen() {
             }
             AmountKeypad(raw, { raw = it }, Currencies.keypadMode("SAT"), Modifier.weight(1f).fillMaxWidth())
         }
-        LwButton(stringResource(R.string.cashOut_continue), { picking = true }, Modifier.fillMaxWidth().padding(16.dp).testTag("cashout-amount-continue"), BtnVariant.Theme, enabled = amount != null && !over)
+        LwButton(stringResource(R.string.cashOut_continue), { picking = true }, Modifier.fillMaxWidth().padding(16.dp).testTag("cashout-amount-continue"), BtnVariant.Primary, enabled = amount != null && !over, size = BtnSize.Lg)
     }
     // Picking an exchange locks its rate: the order is created here and the review shows who gets the pesos.
     // Onchain asks for a payjoin deposit when this wallet can make one (it signs alone); a switch in the sheet.
@@ -428,19 +434,19 @@ private fun ProviderSheet(
     }
     LwBottomSheet(onDismiss, tag = "cashout-providers") {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Txt(stringResource(R.string.swap_chooseProvider), size = 20.sp, weight = FontWeight.SemiBold)
+            DialogTitle(stringResource(R.string.swap_chooseProvider))
             MutedText(if (usdt != null) stringResource(R.string.swap_chooseProviderBodyUsdt, usdt.label) else stringResource(R.string.swap_chooseProviderBody), size = 13.sp)
             Row(verticalAlignment = Alignment.Bottom) {
-                Txt(ars(amountArs), size = 28.sp, weight = FontWeight.SemiBold)
+                Txt(ars(amountArs), size = 28.sp, weight = FontWeight.SemiBold, letterSpacing = (-0.03).em)
                 Spacer(Modifier.width(6.dp))
-                Txt("ARS", Modifier.padding(bottom = 4.dp), size = 14.sp, color = Lw.MutedFg)
+                Txt("ARS", Modifier.padding(bottom = 4.dp), size = 14.sp, color = Lw.Text3)
             }
             // Onchain: only the exchanges that take an onchain payment are offered at all.
             val list = quotes?.let { q -> if (onchain) q.filter { it.provider in ONCHAIN_PROVIDERS } else q }
             // Sized for its exchanges from the start (two on Lightning, one onchain): the sheet opens at its full height instead of growing under the fold.
             Column(Modifier.fillMaxWidth().heightIn(min = if (onchain || usdt != null) 112.dp else 236.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) { when {
                 list == null -> Row(Modifier.fillMaxWidth().padding(vertical = 24.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                    Spinner(18.dp, Lw.MutedFg); Spacer(Modifier.width(10.dp)); MutedText(stringResource(R.string.cashOut_quoting))
+                    Spinner(18.dp, Lw.Text2); Spacer(Modifier.width(10.dp)); MutedText(stringResource(R.string.cashOut_quoting))
                 }
                 list.isEmpty() -> MutedText(stringResource(R.string.cashOut_noProviders), Modifier.padding(vertical = 24.dp))
                 else -> {
@@ -449,7 +455,7 @@ private fun ProviderSheet(
                     list.forEachIndexed { i, q -> ProviderRow(q, reasons[i], q.provider == best && list.size > 1, i, creating, onchain, BankDestination.markupPct(q.arsPerBtc ?: q.arsPerUsdt, yadio)) { onPick(q.provider) } }
                 }
             } }
-            if (onchain && payjoin != null) Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(20.dp))) {
+            if (onchain && payjoin != null) Column(Modifier.fillMaxWidth().glass(LwShape.Control)) {
                 SettingsSwitchRow(stringResource(R.string.swap_payjoin), payjoin, onPayjoin, Modifier.testTag("cashout-payjoin"), icon = L.drawable.lucide_ic_users,
                     enabled = creating == null, subtitle = stringResource(R.string.swap_payjoinHint))
             }
@@ -462,12 +468,12 @@ private fun ProviderSheet(
 private fun ProviderRow(q: SwapQuote, reason: String?, best: Boolean, index: Int, creating: String?, onchain: Boolean, markup: Double?, onClick: () -> Unit) {
     // Rows land one after another, rising into place.
     val enter = remember { Animatable(0f) }
-    LaunchedEffect(Unit) { delay(index * 70L); enter.animateTo(1f, tween(280, easing = FastOutSlowInEasing)) }
+    LaunchedEffect(Unit) { delay(index * 70L); enter.animateTo(1f, tween(Motion.Base, easing = Motion.Out)) }
     val usable = reason == null
     Row(
         Modifier.fillMaxWidth().graphicsLayer { alpha = enter.value * (if (usable) 1f else 0.5f); translationY = (1f - enter.value) * 24.dp.toPx() }
-            .glass(RoundedCornerShape(20.dp), tint = if (best) Lw.Green.copy(alpha = 0.06f) else null)
-            .then(if (best) Modifier.border(1.dp, Lw.Green.copy(alpha = 0.35f), RoundedCornerShape(20.dp)) else Modifier)
+            .glass(LwShape.Control, tint = if (best) Lw.Success.copy(alpha = 0.06f) else null)
+            .then(if (best) Modifier.border(1.dp, Lw.Success.copy(alpha = 0.35f), LwShape.Control) else Modifier)
             .clickable(enabled = usable && creating == null, onClick = onClick).padding(16.dp).testTag("provider-${q.provider}"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -479,25 +485,25 @@ private fun ProviderRow(q: SwapQuote, reason: String?, best: Boolean, index: Int
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Txt(providerName(q.provider), size = 16.sp, weight = FontWeight.SemiBold)
-                if (best) { Spacer(Modifier.width(8.dp)); Pill(stringResource(R.string.swap_bestRate), Lw.Green) }
+                if (best) { Spacer(Modifier.width(8.dp)); Pill(stringResource(R.string.swap_bestRate), Lw.Success) }
             }
-            q.arsPerBtc?.let { Txt(stringResource(R.string.swap_rate, arsPerSat(it)), size = 12.sp, color = Lw.MutedFg) }
-            q.arsPerUsdt?.let { Txt(stringResource(R.string.swap_rateUsdt, arsPerUsdtText(it)), size = 12.sp, color = Lw.MutedFg) }
+            q.arsPerBtc?.let { Txt(stringResource(R.string.swap_rate, arsPerSat(it)), size = 12.sp, color = Lw.Text3) }
+            q.arsPerUsdt?.let { Txt(stringResource(R.string.swap_rateUsdt, arsPerUsdtText(it)), size = 12.sp, color = Lw.Text3) }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                LwIcon(L.drawable.lucide_ic_clock, size = 12.dp, tint = Lw.MutedFg)
+                LwIcon(L.drawable.lucide_ic_clock, size = 12.dp, tint = Lw.Text3)
                 Spacer(Modifier.width(4.dp))
-                Txt(stringResource(etaRes(q.provider, onchain)), size = 12.sp, color = Lw.MutedFg, maxLines = 1)
+                Txt(stringResource(etaRes(q.provider, onchain)), size = 12.sp, color = Lw.Text3, maxLines = 1)
             }
-            if (reason != null) Txt(reason, size = 12.sp, color = Lw.Orange)
+            if (reason != null) Txt(reason, size = 12.sp, color = Lw.Warning)
         }
         if (creating == q.provider) Spinner(22.dp)
         else if (q.sats != null) Column(horizontalAlignment = Alignment.End) {
             Txt(Currencies.formatSats(q.sats), size = 17.sp, weight = FontWeight.SemiBold)
-            Txt("sats", size = 12.sp, color = Lw.MutedFg)
+            Txt("sats", size = 12.sp, color = Lw.Text3)
         } else BankDestination.usdtMicro(q.usdt)?.let { micro ->
             Column(horizontalAlignment = Alignment.End) {
                 Txt(Usdt.format(micro), Modifier.testTag("provider-usdt"), size = 17.sp, weight = FontWeight.SemiBold)
-                Txt("USDT", size = 12.sp, color = Lw.MutedFg)
+                Txt("USDT", size = 12.sp, color = Lw.Text3)
             }
         }
     }
@@ -509,12 +515,12 @@ private fun ProviderRow(q: SwapQuote, reason: String?, best: Boolean, index: Int
  */
 @Composable
 private fun MarkupBadge(pct: Double, modifier: Modifier, tag: String) {
-    val tone = if (Math.round(pct * 10) > 0) Lw.Orange else Lw.Green
+    val tone = if (Math.round(pct * 10) > 0) Lw.Warning else Lw.Success
     Box(
-        modifier.defaultMinSize(24.dp, 24.dp).border(2.dp, Lw.Background, CircleShape).padding(2.dp).clip(CircleShape).background(tone).padding(horizontal = 3.dp),
+        modifier.defaultMinSize(24.dp, 24.dp).border(2.dp, Lw.Night, CircleShape).padding(2.dp).clip(CircleShape).background(tone).padding(horizontal = 3.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Txt(BankDestination.formatPct(pct), Modifier.testTag(tag), size = 9.sp, weight = FontWeight.Bold, color = Lw.Background, maxLines = 1)
+        Txt(BankDestination.formatPct(pct), Modifier.testTag(tag), size = 11.sp, weight = FontWeight.Bold, color = Lw.Night, maxLines = 1)
     }
 }
 
@@ -529,16 +535,16 @@ private fun etaRes(provider: String, onchain: Boolean) = when {
 
 /** Who gets the pesos: bank logo, holder, bank and ID, CBU and alias. */
 @Composable
-internal fun RecipientCard(account: BankAccount, name: String?) = Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(20.dp)).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+internal fun RecipientCard(account: BankAccount, name: String?) = Column(Modifier.fillMaxWidth().card().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
     val owner = account.owners.firstOrNull()
     Row(verticalAlignment = Alignment.CenterVertically) {
         BankAvatar(account.icon, 48.dp)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Txt(stringResource(R.string.swap_recipientTitle), size = 12.sp, color = Lw.MutedFg)
+            Txt(stringResource(R.string.swap_recipientTitle), size = 12.sp, color = Lw.Text3)
             Txt(name?.ifBlank { null } ?: owner?.name ?: stringResource(R.string.swap_bankAccount), size = 16.sp, weight = FontWeight.SemiBold, maxLines = 1)
             val meta = listOfNotNull(account.bank?.ifBlank { null }, owner?.let(BankDestination::ownerId)).joinToString(" · ")
-            if (meta.isNotEmpty()) Txt(meta, size = 12.sp, color = Lw.MutedFg, maxLines = 1)
+            if (meta.isNotEmpty()) Txt(meta, size = 12.sp, color = Lw.Text3, maxLines = 1)
         }
     }
     if (account.cvu.length == 22) KeyValueRow(stringResource(R.string.swap_cbu), BankDestination.formatCbu(account.cvu))
@@ -550,8 +556,8 @@ internal fun ProviderInline(provider: String, onchain: Boolean = false, usdt: To
     ProviderLogo(provider, 22.dp)
     Spacer(Modifier.width(6.dp))
     Txt(providerName(provider), size = 14.sp)
-    if (onchain) { Spacer(Modifier.width(8.dp)); Pill(stringResource(R.string.swap_onchain), Lw.Bitcoin) }
-    if (usdt != null) { Spacer(Modifier.width(8.dp)); Pill("USDT · ${usdt.label}", Lw.Tether) }
+    if (onchain) { Spacer(Modifier.width(8.dp)); Pill(stringResource(R.string.swap_onchain), Tone.Bitcoin.light) }
+    if (usdt != null) { Spacer(Modifier.width(8.dp)); Pill("USDT · ${usdt.label}", Tone.Tether.light) }
 }
 
 // ---------- review ----------
@@ -603,32 +609,33 @@ fun CashOutReviewScreen() {
     Column(Modifier.fillMaxSize()) {
         ScreenHeader(stringResource(R.string.swap_reviewTitle), { if (!paying) leave() })
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(28.dp)).padding(vertical = 24.dp, horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(Modifier.fillMaxWidth().card().padding(vertical = 24.dp, horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 ExchangeFlow(order.provider, account.icon, active = !done)
                 Spacer(Modifier.height(18.dp))
-                Txt(stringResource(R.string.cashOut_theyReceive), size = 14.sp, color = Lw.MutedFg)
+                Txt(stringResource(R.string.cashOut_theyReceive), size = 14.sp, color = Lw.Text3)
                 AmountDisplay(ars(order.amountArs), "ARS", figureTag = "cashout-review-amount")
                 MutedText("${stringResource(R.string.cashOut_youPay)} ${stringResource(R.string.common_sats, Currencies.formatSats(order.amountSats))}")
                 if (leftMs != null) {
                     Spacer(Modifier.height(10.dp))
-                    if (expired) Txt(stringResource(R.string.swap_rateExpired), size = 13.sp, color = Lw.Red)
-                    else Txt(stringResource(R.string.swap_lockedFor, "%d:%02d".format(leftMs / 60_000, leftMs / 1000 % 60)), size = 13.sp, color = if (leftMs < 60_000) Lw.Orange else Lw.MutedFg, modifier = Modifier.testTag("cashout-countdown"))
+                    if (expired) Txt(stringResource(R.string.swap_rateExpired), size = 13.sp, color = Lw.Danger)
+                    else Txt(stringResource(R.string.swap_lockedFor, "%d:%02d".format(leftMs / 60_000, leftMs / 1000 % 60)), size = 13.sp, color = if (leftMs < 60_000) Lw.Warning else Lw.Text3, modifier = Modifier.testTag("cashout-countdown"))
                 }
             }
             RecipientCard(account, order.holderName ?: f.holderName)
-            Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(20.dp)).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.fillMaxWidth().card().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 KeyValueRow(stringResource(R.string.cashOut_via), providerName(order.provider)) { ProviderInline(order.provider) }
                 BankDestination.arsPerBtc(order)?.let { KeyValueRow(stringResource(R.string.swap_rateLabel), stringResource(R.string.swap_rate, arsPerSat(it))) }
                 KeyValueRow(stringResource(R.string.send_networkFee), stringResource(R.string.send_preview_feeNotQuoted))
             }
             ErrorText(error, Modifier.fillMaxWidth())
-            if (expired && !paying && !done) LwButton(stringResource(R.string.swap_newQuote), { leave() }, Modifier.fillMaxWidth(), BtnVariant.Secondary)
+            if (expired && !paying && !done) LwButton(stringResource(R.string.swap_newQuote), { leave() }, Modifier.fillMaxWidth(), BtnVariant.Glass)
         }
         val label = stringResource(if (short) R.string.send_preview_notEnoughBalance else R.string.swap_slideToSend)
         if (slideToPay) SwipeButton(label, ::pay, loading = paying, done = done, modifier = Modifier.padding(16.dp), enabled = !expired && !short)
+        // Two buttons share the row and Pay carries the amount: both at the middle size, so it is never cut.
         else Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            LwButton(stringResource(R.string.common_cancel), { leave() }, Modifier.weight(1f), BtnVariant.Secondary, enabled = !paying && !done)
-            LwButton(if (short) label else stringResource(R.string.cashOut_pay, Currencies.formatSats(order.amountSats)), ::pay, Modifier.weight(1f).testTag("cashout-pay"), BtnVariant.Theme, enabled = !expired && !done && !short, loading = paying)
+            LwButton(stringResource(R.string.common_cancel), { leave() }, variant = BtnVariant.Glass, enabled = !paying && !done)
+            LwButton(if (short) label else stringResource(R.string.cashOut_pay, Currencies.formatSats(order.amountSats)), ::pay, Modifier.weight(1f).testTag("cashout-pay"), BtnVariant.Primary, enabled = !expired && !done && !short, loading = paying)
         }
     }
 }
@@ -710,16 +717,16 @@ private fun OnchainCashOutReview(f: FlowStore.CashOut, order: Swap, account: Ban
     Column(Modifier.fillMaxSize()) {
         ScreenHeader(stringResource(R.string.swap_reviewTitle), { if (!paying) leave() })
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(28.dp)).padding(vertical = 24.dp, horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(Modifier.fillMaxWidth().card().padding(vertical = 24.dp, horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 ExchangeFlow(order.provider, account.icon, active = !done, onchain = true)
                 Spacer(Modifier.height(18.dp))
-                Txt(stringResource(R.string.cashOut_theyReceive), size = 14.sp, color = Lw.MutedFg)
+                Txt(stringResource(R.string.cashOut_theyReceive), size = 14.sp, color = Lw.Text3)
                 AmountDisplay(ars(order.amountArs), "ARS", figureTag = "cashout-review-amount")
                 MutedText("${stringResource(R.string.cashOut_youPay)} ${stringResource(R.string.common_sats, Currencies.formatSats(order.amountSats))}")
                 if (leftMs != null) {
                     Spacer(Modifier.height(10.dp))
-                    if (expired) Txt(stringResource(R.string.swap_rateExpired), size = 13.sp, color = Lw.Red)
-                    else Txt(stringResource(R.string.swap_lockedFor, "%d:%02d".format(leftMs / 60_000, leftMs / 1000 % 60)), size = 13.sp, color = if (leftMs < 60_000) Lw.Orange else Lw.MutedFg, modifier = Modifier.testTag("cashout-countdown"))
+                    if (expired) Txt(stringResource(R.string.swap_rateExpired), size = 13.sp, color = Lw.Danger)
+                    else Txt(stringResource(R.string.swap_lockedFor, "%d:%02d".format(leftMs / 60_000, leftMs / 1000 % 60)), size = 13.sp, color = if (leftMs < 60_000) Lw.Warning else Lw.Text3, modifier = Modifier.testTag("cashout-countdown"))
                 }
             }
             RecipientCard(account, order.holderName ?: f.holderName)
@@ -732,10 +739,10 @@ private fun OnchainCashOutReview(f: FlowStore.CashOut, order: Swap, account: Ban
                 )
             }
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Txt(stringResource(R.string.send_networkFee), Modifier.padding(start = 4.dp), size = 13.sp, weight = FontWeight.Medium, color = Lw.MutedFg)
+                FieldCaption(stringResource(R.string.send_networkFee))
                 FeeTiers(fees, tier, { tier = it }, custom, { custom = it })
             }
-            Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(20.dp)).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.fillMaxWidth().card().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 KeyValueRow(stringResource(R.string.cashOut_via), providerName(order.provider)) { ProviderInline(order.provider, onchain = true) }
                 BankDestination.arsPerBtc(order)?.let { KeyValueRow(stringResource(R.string.swap_rateLabel), stringResource(R.string.swap_rate, arsPerSat(it))) }
                 KeyValueRow(stringResource(R.string.send_networkFee), d?.let { stringResource(R.string.common_sats, Currencies.formatSats(it.fee)) } ?: "…")
@@ -743,20 +750,20 @@ private fun OnchainCashOutReview(f: FlowStore.CashOut, order: Swap, account: Ban
                 KeyValueRow(stringResource(R.string.onchain_send_total), d?.let { stringResource(R.string.common_sats, Currencies.formatSats(it.amount + it.fee)) } ?: "…")
             }
             ErrorText(if (mismatch) stringResource(R.string.swap_amountMismatch) else onchainError(error ?: draft?.exceptionOrNull()), Modifier.fillMaxWidth())
-            if (expired && !paying && !done) LwButton(stringResource(R.string.swap_newQuote), { leave() }, Modifier.fillMaxWidth(), BtnVariant.Secondary)
+            if (expired && !paying && !done) LwButton(stringResource(R.string.swap_newQuote), { leave() }, Modifier.fillMaxWidth(), BtnVariant.Glass)
             Spacer(Modifier.height(4.dp))
         }
         val ready = d != null && !mismatch && !expired && !done
         if (slideToPay) SwipeButton(stringResource(R.string.swap_slideToSend), ::pay, loading = paying, done = done, modifier = Modifier.navigationBarsPadding().padding(16.dp), enabled = ready)
         else Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            LwButton(stringResource(R.string.common_cancel), { leave() }, Modifier.weight(1f), BtnVariant.Secondary, enabled = !paying && !done)
-            LwButton(stringResource(R.string.cashOut_pay, Currencies.formatSats(order.amountSats)), ::pay, Modifier.weight(1f).testTag("cashout-pay"), BtnVariant.Theme, enabled = ready, loading = paying)
+            LwButton(stringResource(R.string.common_cancel), { leave() }, variant = BtnVariant.Glass, enabled = !paying && !done)
+            LwButton(stringResource(R.string.cashOut_pay, Currencies.formatSats(order.amountSats)), ::pay, Modifier.weight(1f).testTag("cashout-pay"), BtnVariant.Primary, enabled = ready, loading = paying)
         }
     }
     if (picking) LwBottomSheet({ picking = false }, "cashout-wallet-sheet") {
         payingWallets(c, Chain.MAINNET).filter { !it.watchOnly && !it.multisig }.forEach { o ->
             SettingsRow(o.name, { walletId = o.id; picking = false }, leading = { OnchainMark(o, 36) }, subtitle = onchainSubtitle(o),
-                value = states[o.id]?.balance?.let { Currencies.formatSats(it.total) }, trailing = { if (o.id == walletId) LwIcon(L.drawable.lucide_ic_check, size = 18.dp, tint = Lw.Bitcoin) })
+                value = states[o.id]?.balance?.let { Currencies.formatSats(it.total) }, trailing = { if (o.id == walletId) LwIcon(L.drawable.lucide_ic_check, size = 18.dp, tint = LocalTone.current.light) })
         }
         Spacer(Modifier.height(16.dp).navigationBarsPadding())
     }
@@ -766,12 +773,9 @@ private fun OnchainCashOutReview(f: FlowStore.CashOut, order: Swap, account: Ban
 @Composable
 internal fun ExchangeFlow(provider: String, bankIcon: String?, active: Boolean, onchain: Boolean = false, usdt: TokenNetwork? = null) {
     val t = if (active) rememberInfiniteTransition(label = "flow").animateFloat(0f, 1f, infiniteRepeatable(tween(1300, easing = LinearEasing)), label = "drift") else null
-    val tone = if (onchain) Lw.Bitcoin else Lw.Gold
     Row(verticalAlignment = Alignment.CenterVertically) {
         if (usdt != null) UsdtMark(usdt, 44)
-        else Box(Modifier.size(44.dp).glass(CircleShape, GlassLevel.Strong, tint = tone.copy(alpha = 0.15f)), contentAlignment = Alignment.Center) {
-            LwIcon(if (onchain) L.drawable.lucide_ic_bitcoin else L.drawable.lucide_ic_zap, size = 20.dp, tint = tone)
-        }
+        else IconDisc(if (onchain) L.drawable.lucide_ic_bitcoin else L.drawable.lucide_ic_zap, size = 44.dp, tint = (if (onchain) Tone.Bitcoin else Tone.Lightning).base)
         Chevrons(t)
         ProviderLogo(provider, 44.dp)
         Chevrons(t)
@@ -784,7 +788,7 @@ private fun Chevrons(t: androidx.compose.runtime.State<Float>?) = Box(Modifier.w
     LwIcon(L.drawable.lucide_ic_chevrons_right, Modifier.graphicsLayer {
         val v = t?.value ?: 0.5f
         translationX = (v - 0.5f) * 14.dp.toPx(); alpha = if (t == null) 0.6f else 0.35f + 0.65f * (1f - kotlin.math.abs(v - 0.5f) * 2f)
-    }, size = 18.dp, tint = Lw.MutedFg)
+    }, size = 18.dp, tint = Lw.Text2)
 }
 
 // ---------- order status ----------
@@ -816,7 +820,7 @@ fun CashOutOrderScreen(id: String) {
             Column(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 StatusHero(phase, swap.provider)
                 Spacer(Modifier.height(16.dp))
-                Txt(stringResource(phaseTitle(phase)), size = 22.sp, weight = FontWeight.SemiBold, align = TextAlign.Center, modifier = Modifier.testTag("cashout-status"))
+                Txt(stringResource(phaseTitle(phase)), align = TextAlign.Center, style = LwType.Title, modifier = Modifier.testTag("cashout-status"))
                 Spacer(Modifier.height(6.dp))
                 MutedText(stringResource(phaseBody(phase, swap.usdt)), align = TextAlign.Center, size = 13.sp)
                 Spacer(Modifier.height(14.dp))
@@ -825,7 +829,7 @@ fun CashOutOrderScreen(id: String) {
             }
             Timeline(swap, phase, payin)
             RecipientCard(recipient?.account ?: BankAccount(swap.destination.takeIf { it.length == 22 }.orEmpty(), alias = swap.destination.takeIf { it.length != 22 }), swap.holderName ?: recipient?.holderName)
-            Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(20.dp)).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.fillMaxWidth().card().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Txt(stringResource(R.string.swap_details), size = 15.sp, weight = FontWeight.SemiBold)
                 KeyValueRow(stringResource(R.string.cashOut_via), providerName(swap.provider)) { ProviderInline(swap.provider, swap.onchain, swap.usdtNetwork) }
                 BankDestination.arsPerBtc(swap)?.let { KeyValueRow(stringResource(R.string.swap_rateLabel), stringResource(R.string.swap_rate, arsPerSat(it))) }
@@ -847,14 +851,14 @@ fun CashOutOrderScreen(id: String) {
             val tokenWallets by c.tokens.wallets.collectAsState()
             if (payin != null && c.onchain.wallets.collectAsState().value.any { it.id == payin.walletId }) LwButton(
                 stringResource(R.string.swap_viewTx), { nav.navigate(R0.onchainTx(payin.walletId, payin.txid)) }, Modifier.fillMaxWidth().testTag("cashout-view-tx"),
-                BtnVariant.Secondary, leading = { LwIcon(L.drawable.lucide_ic_bitcoin, size = 18.dp, tint = Lw.Bitcoin) },
+                BtnVariant.Glass, leading = { LwIcon(L.drawable.lucide_ic_bitcoin, size = 18.dp, tint = Tone.Bitcoin.base) },
             ) else if (usdtNet != null && payin != null && tokenWallets.any { it.id == payin.walletId }) LwButton(
                 stringResource(R.string.swap_viewTx), { nav.navigate(R0.usdtTx(payin.walletId, payin.txid)) }, Modifier.fillMaxWidth().testTag("cashout-view-tx"),
-                BtnVariant.Secondary, leading = { UsdtMark(usdtNet, 20) },
+                BtnVariant.Glass, leading = { UsdtMark(usdtNet, 20) },
             ) else swap.payinTx?.explorerUrl?.let { url ->
                 // Paid from another wallet: the deposit the server saw, on the network's explorer.
                 LwButton(stringResource(R.string.usdt_tx_explorer), { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } },
-                    Modifier.fillMaxWidth().testTag("cashout-explorer"), BtnVariant.Secondary, leading = { LwIcon(L.drawable.lucide_ic_external_link, size = 18.dp) })
+                    Modifier.fillMaxWidth().testTag("cashout-explorer"), BtnVariant.Glass, leading = { LwIcon(L.drawable.lucide_ic_external_link, size = 18.dp) })
             }
             // An onchain order left unpaid (the app closed on its review): pay it from here while its rate holds.
             // A USDT order left unpaid: pay it from a USDT wallet on its network.
@@ -863,25 +867,25 @@ fun CashOutOrderScreen(id: String) {
                     c.flow.cashOut = FlowStore.CashOut(recipient?.account ?: BankAccount(swap.destination.takeIf { it.length == 22 }.orEmpty(), alias = swap.destination.takeIf { it.length != 22 }),
                         swap.amountArs, swap.provider, swap.holderName ?: recipient?.holderName.orEmpty(), swap, usdtWallet = payer.id)
                     nav.navigate(R0.CASHOUT_REVIEW)
-                }, Modifier.fillMaxWidth().testTag("cashout-pay-now"), BtnVariant.Theme)
+                }, Modifier.fillMaxWidth().testTag("cashout-pay-now"), BtnVariant.Primary, size = BtnSize.Lg)
             }
             if (phase == Phase.Awaiting && swap.onchain && swap.payinAddress != null) cashOutPayer(c)?.let { payer ->
                 LwButton(stringResource(R.string.swap_payNow), {
                     c.flow.cashOut = FlowStore.CashOut(recipient?.account ?: BankAccount(swap.destination.takeIf { it.length == 22 }.orEmpty(), alias = swap.destination.takeIf { it.length != 22 }),
                         swap.amountArs, swap.provider, swap.holderName ?: recipient?.holderName.orEmpty(), swap, payer.id)
                     nav.navigate(R0.CASHOUT_REVIEW)
-                }, Modifier.fillMaxWidth().testTag("cashout-pay-now"), BtnVariant.Theme)
+                }, Modifier.fillMaxWidth().testTag("cashout-pay-now"), BtnVariant.Primary, size = BtnSize.Lg)
             }
             if (phase == Phase.Completed && (swap.receiptUrl != null || swap.provider == "bullbitcoin")) Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 val receiptFailed = stringResource(R.string.swap_receiptFailed)
                 fun receipt(share: Boolean) { busy = true; scope.launch { runCatching { openReceipt(context, c, swap, share) }.onFailure { context.toastError(it, receiptFailed) }; busy = false } }
-                LwButton(stringResource(R.string.cashOut_receipt), { receipt(false) }, Modifier.weight(1f).testTag("cashout-receipt"), BtnVariant.Secondary, enabled = !busy, leading = { LwIcon(L.drawable.lucide_ic_receipt, size = 18.dp) })
-                LwButton(stringResource(R.string.swap_shareReceipt), { receipt(true) }, Modifier.weight(1f), BtnVariant.Secondary, enabled = !busy, leading = { LwIcon(L.drawable.lucide_ic_share_2, size = 18.dp) })
+                LwButton(stringResource(R.string.cashOut_receipt), { receipt(false) }, Modifier.weight(1f).testTag("cashout-receipt"), BtnVariant.Glass, enabled = !busy, leading = { LwIcon(L.drawable.lucide_ic_receipt, size = 18.dp) })
+                LwButton(stringResource(R.string.swap_shareReceipt), { receipt(true) }, Modifier.weight(1f), BtnVariant.Glass, enabled = !busy, leading = { LwIcon(L.drawable.lucide_ic_share_2, size = 18.dp) })
             }
-            if (phase == Phase.Awaiting) LwButton(stringResource(R.string.swap_cancel), { busy = true; scope.launch { c.swaps.cancel(swap.id); busy = false } }, Modifier.fillMaxWidth(), BtnVariant.Ghost, loading = busy)
+            if (phase == Phase.Awaiting) LwButton(stringResource(R.string.swap_cancel), { busy = true; scope.launch { c.swaps.cancel(swap.id); busy = false } }, Modifier.fillMaxWidth(), BtnVariant.Text, loading = busy)
             Spacer(Modifier.height(8.dp))
         }
-        LwButton(stringResource(R.string.cashOut_done), { if (!nav.popBackStack()) nav.goHome() }, Modifier.fillMaxWidth().padding(16.dp).testTag("cashout-done"), BtnVariant.Theme)
+        LwButton(stringResource(R.string.cashOut_done), { if (!nav.popBackStack()) nav.goHome() }, Modifier.fillMaxWidth().padding(16.dp).testTag("cashout-done"), if (phase == Phase.Awaiting) BtnVariant.Glass else BtnVariant.Primary, size = BtnSize.Lg)
     }
 }
 
@@ -907,11 +911,11 @@ private fun CopyRow(key: String, value: String) {
     val context = LocalContext.current
     val copied = stringResource(R.string.common_copied)
     Row(Modifier.fillMaxWidth().clickable { context.copyToClipboard(value, copied) }, verticalAlignment = Alignment.CenterVertically) {
-        Txt(key, size = 14.sp, color = Lw.MutedFg)
+        Txt(key, size = 14.sp, color = Lw.Text2)
         Spacer(Modifier.width(16.dp))
-        Txt(if (value.length > 20) value.take(8) + "…" + value.takeLast(8) else value, Modifier.weight(1f), size = 14.sp, maxLines = 1, align = TextAlign.End)
+        Txt(if (value.length > 20) value.take(8) + "…" + value.takeLast(8) else value, Modifier.weight(1f), size = 14.sp, maxLines = 1, align = TextAlign.End, mono = true)
         Spacer(Modifier.width(6.dp))
-        LwIcon(R.drawable.ic_copy, size = 14.dp, tint = Lw.MutedFg)
+        LwIcon(R.drawable.ic_copy, size = 14.dp, tint = Lw.Text2)
     }
 }
 
@@ -921,7 +925,7 @@ private fun CopyRow(key: String, value: String) {
  */
 @Composable
 private fun StatusHero(phase: Phase, provider: String) {
-    val brand = LocalBrand.current
+    val tone = LocalTone.current
     val haptics = LocalHapticFeedback.current
     // Landing while on screen is celebrated; an order opened already done just shows its check.
     val landed = remember { Animatable(if (phase == Phase.Completed) 1f else 0f) }
@@ -934,15 +938,12 @@ private fun StatusHero(phase: Phase, provider: String) {
     Box(Modifier.size(128.dp), contentAlignment = Alignment.Center) {
         when (phase) {
             Phase.Awaiting, Phase.Transferring -> {
-                val spin = rememberInfiniteTransition(label = "orbit")
-                val turn by spin.animateFloat(0f, 360f, infiniteRepeatable(tween(1600, easing = LinearEasing)), label = "turn")
-                val glow by spin.animateFloat(0.25f, 0.6f, infiniteRepeatable(tween(1100, easing = FastOutSlowInEasing), androidx.compose.animation.core.RepeatMode.Reverse), label = "glow")
-                val color = if (phase == Phase.Transferring) brand.t400 else Lw.Gold
+                val turn = rememberInfiniteTransition(label = "orbit").animateFloat(0f, 360f, infiniteRepeatable(tween(1600, easing = LinearEasing)), label = "turn")
+                val color = if (phase == Phase.Transferring) tone.base else Lw.Warning
                 Box(Modifier.size(112.dp).drawBehind {
-                    drawCircle(color.copy(alpha = glow * 0.25f), radius = size.minDimension / 2)
                     val stroke = 4.dp.toPx()
                     drawArc(Color.White.copy(alpha = 0.08f), 0f, 360f, false, style = Stroke(stroke), topLeft = Offset(stroke, stroke), size = Size(size.width - stroke * 2, size.height - stroke * 2))
-                    drawArc(color, turn, 90f, false, style = Stroke(stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round), topLeft = Offset(stroke, stroke), size = Size(size.width - stroke * 2, size.height - stroke * 2))
+                    drawArc(color, turn.value, 90f, false, style = Stroke(stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round), topLeft = Offset(stroke, stroke), size = Size(size.width - stroke * 2, size.height - stroke * 2))
                 }, contentAlignment = Alignment.Center) { ProviderLogo(provider, 64.dp) }
             }
             Phase.Completed -> {
@@ -951,16 +952,12 @@ private fun StatusHero(phase: Phase, provider: String) {
                     val v = landed.value
                     for (i in 0..1) {
                         val p = ((v - i * 0.15f) / 0.85f).coerceIn(0f, 1f)
-                        if (p in 0.001f..0.999f) drawCircle(Lw.Green.copy(alpha = (1f - p) * 0.5f), radius = size.minDimension / 2 * (0.55f + p * 0.45f), style = Stroke(3.dp.toPx()))
+                        if (p in 0.001f..0.999f) drawCircle(Lw.Success.copy(alpha = (1f - p) * 0.5f), radius = size.minDimension / 2 * (0.55f + p * 0.45f), style = Stroke(3.dp.toPx()))
                     }
                 })
-                Box(Modifier.size(88.dp).graphicsLayer { scaleX = 0.4f + 0.6f * landed.value; scaleY = scaleX; alpha = landed.value.coerceIn(0f, 1f) }.clip(CircleShape).background(Lw.Green), contentAlignment = Alignment.Center) {
-                    LwIcon(L.drawable.lucide_ic_check, size = 44.dp, tint = Lw.Background)
-                }
+                IconDisc(L.drawable.lucide_ic_check, Modifier.graphicsLayer { scaleX = 0.4f + 0.6f * landed.value; scaleY = scaleX; alpha = landed.value.coerceIn(0f, 1f) }, size = 88.dp, tint = Lw.Success)
             }
-            else -> Box(Modifier.size(88.dp).glass(CircleShape, GlassLevel.Strong, tint = (if (phase == Phase.Failed) Lw.Red else Lw.MutedFg).copy(alpha = 0.18f)), contentAlignment = Alignment.Center) {
-                LwIcon(L.drawable.lucide_ic_x, size = 40.dp, tint = if (phase == Phase.Failed) Lw.Red else Lw.MutedFg)
-            }
+            else -> IconDisc(L.drawable.lucide_ic_x, size = 88.dp, tint = if (phase == Phase.Failed) Lw.Danger else Lw.Text2)
         }
     }
 }
@@ -971,7 +968,7 @@ private fun StatusHero(phase: Phase, provider: String) {
  */
 @Composable
 private fun Timeline(swap: Swap, phase: Phase, payin: io.lawallet.wallet.app.OnchainPayin?) {
-    val brand = LocalBrand.current
+    val tone = LocalTone.current
     val unseen = (swap.onchain || swap.usdt) && swap.paidAt == null && swap.payinTx == null && payin != null
     // Steps done; the one after them is live (or where it stopped).
     val done = when (phase) {
@@ -982,7 +979,7 @@ private fun Timeline(swap: Swap, phase: Phase, payin: io.lawallet.wallet.app.Onc
         Phase.Expired, Phase.Canceled -> 1
     }
     val stopped = phase == Phase.Failed || phase == Phase.Expired || phase == Phase.Canceled
-    val fill by animateFloatAsState(done.toFloat(), tween(700, easing = FastOutSlowInEasing), label = "timeline")
+    val fill = animateFloatAsState(done.toFloat(), tween(Motion.Slow, easing = Motion.InOut), label = "timeline")
     val usdtNet = swap.usdtNetwork
     val steps = listOf(
         stringResource(R.string.swap_step_created) to null,
@@ -994,8 +991,9 @@ private fun Timeline(swap: Swap, phase: Phase, payin: io.lawallet.wallet.app.Onc
         stringResource(R.string.swap_step_bank, providerName(swap.provider)) to listOfNotNull(swap.providerStatus, stringResource(etaRes(swap.provider, swap.onchain)).takeIf { phase == Phase.Transferring }).joinToString(" · ").ifEmpty { null },
         stringResource(R.string.swap_step_delivered) to null,
     )
-    val pulse = rememberInfiniteTransition(label = "step").animateFloat(0.4f, 1f, infiniteRepeatable(tween(900), androidx.compose.animation.core.RepeatMode.Reverse), label = "pulse")
-    Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(20.dp)).padding(horizontal = 16.dp, vertical = 14.dp)) {
+    // Only while a step is live: a finished or stopped order animates nothing.
+    val pulse = if (!stopped && done < steps.size) rememberInfiniteTransition(label = "step").animateFloat(0.4f, 1f, infiniteRepeatable(tween(900), androidx.compose.animation.core.RepeatMode.Reverse), label = "pulse") else null
+    Column(Modifier.fillMaxWidth().card().padding(horizontal = 16.dp, vertical = 14.dp)) {
         steps.forEachIndexed { i, (title, sub) ->
             val isDone = i < done
             val isLive = i == done && !stopped
@@ -1007,21 +1005,21 @@ private fun Timeline(swap: Swap, phase: Phase, payin: io.lawallet.wallet.app.Onc
                         val x = size.width / 2
                         val top = 26.dp.toPx(); val w = 2.dp.toPx()
                         drawRoundRect(Color.White.copy(alpha = 0.1f), Offset(x - w / 2, top), Size(w, size.height - top + 4.dp.toPx()), CornerRadius(w))
-                        val p = (fill - i).coerceIn(0f, 1f)
-                        if (p > 0f) drawRoundRect(Lw.Green, Offset(x - w / 2, top), Size(w, (size.height - top + 4.dp.toPx()) * p), CornerRadius(w))
+                        val p = (fill.value - i).coerceIn(0f, 1f)
+                        if (p > 0f) drawRoundRect(Lw.Success, Offset(x - w / 2, top), Size(w, (size.height - top + 4.dp.toPx()) * p), CornerRadius(w))
                     }
                 }, contentAlignment = Alignment.TopCenter) {
-                    Box(Modifier.padding(top = 4.dp).size(20.dp).graphicsLayer { if (isLive) { alpha = pulse.value } }.clip(CircleShape).background(
-                        when { isDone -> Lw.Green; isLive -> brand.t400; isStop -> if (phase == Phase.Failed) Lw.Red else Lw.MutedFg; else -> Color.White.copy(alpha = 0.08f) },
-                    ), contentAlignment = Alignment.Center) {
-                        if (isDone) LwIcon(L.drawable.lucide_ic_check, size = 12.dp, tint = Lw.Background)
-                        else if (isStop) LwIcon(L.drawable.lucide_ic_x, size = 12.dp, tint = Lw.Background)
+                    val dot = Modifier.padding(top = 4.dp)
+                    when {
+                        isDone -> IconDisc(L.drawable.lucide_ic_check, dot, size = 20.dp, tint = Lw.Success)
+                        isStop -> IconDisc(L.drawable.lucide_ic_x, dot, size = 20.dp, tint = if (phase == Phase.Failed) Lw.Danger else Lw.Text2)
+                        else -> Box(dot.size(20.dp).graphicsLayer { if (isLive) alpha = pulse?.value ?: 1f }.clip(CircleShape).background(if (isLive) tone.base else Color.White.copy(alpha = 0.08f)))
                     }
                 }
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.padding(top = 4.dp)) {
-                    Txt(title, size = 14.sp, weight = if (isLive) FontWeight.SemiBold else FontWeight.Medium, color = if (isDone || isLive) Lw.Foreground else Lw.MutedFg)
-                    if (sub != null && (isLive || isDone || isStop)) Txt(sub, size = 12.sp, color = Lw.MutedFg, maxLines = 2)
+                    Txt(title, size = 14.sp, weight = if (isLive) FontWeight.SemiBold else FontWeight.Medium, color = if (isDone || isLive) Lw.Text else Lw.Text2)
+                    if (sub != null && (isLive || isDone || isStop)) Txt(sub, size = 12.sp, color = Lw.Text3, maxLines = 2)
                 }
             }
         }
@@ -1057,11 +1055,11 @@ private suspend fun openReceipt(context: Context, c: io.lawallet.wallet.app.AppC
 @Composable
 internal fun PendingSwapCard(swap: Swap, onClick: () -> Unit) {
     val c = LocalContainer.current
-    val brand = LocalBrand.current
+    val tone = LocalTone.current
     val icon = c.swaps.recipientFor(swap.destination)?.account?.icon
     val sweep = rememberInfiniteTransition(label = "pending").animateFloat(-0.3f, 1.3f, infiniteRepeatable(tween(1600, easing = LinearEasing)), label = "sweep")
     Column(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).glass(RoundedCornerShape(20.dp), GlassLevel.Regular, tint = brand.t400.copy(alpha = 0.06f))
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).glass(LwShape.Control, GlassLevel.Regular, tint = tone.base.copy(alpha = 0.06f))
             .clickable(onClick = onClick).testTag("pending-swap"),
     ) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1069,17 +1067,17 @@ internal fun PendingSwapCard(swap: Swap, onClick: () -> Unit) {
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Txt(swap.holderName ?: stringResource(R.string.swap_bankAccount), size = 14.sp, weight = FontWeight.Medium, maxLines = 1)
-                Txt(listOfNotNull(stringResource(R.string.cashOut_status_PENDING), providerName(swap.provider), stringResource(R.string.swap_onchain).takeIf { swap.onchain }, "USDT".takeIf { swap.usdt }).joinToString(" · "), size = 12.sp, color = Lw.MutedFg, maxLines = 1)
+                Txt(listOfNotNull(stringResource(R.string.cashOut_status_PENDING), providerName(swap.provider), stringResource(R.string.swap_onchain).takeIf { swap.onchain }, "USDT".takeIf { swap.usdt }).joinToString(" · "), size = 12.sp, color = Lw.Text3, maxLines = 1)
             }
             Column(horizontalAlignment = Alignment.End) {
                 Txt("ARS ${ars(swap.amountArs)}", size = 14.sp, weight = FontWeight.SemiBold)
-                Txt("−" + paidText(swap), size = 12.sp, color = Lw.MutedFg)
+                Txt("−" + paidText(swap), size = 12.sp, color = Lw.Text3)
             }
         }
         // A light sweeping along the bottom edge: still on its way.
         Box(Modifier.fillMaxWidth().height(2.dp).drawBehind {
             val x = sweep.value * size.width
-            drawRect(androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(Color.Transparent, brand.t400, Color.Transparent), startX = x - size.width * 0.25f, endX = x + size.width * 0.25f))
+            drawRect(androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(Color.Transparent, tone.base, Color.Transparent), startX = x - size.width * 0.25f, endX = x + size.width * 0.25f))
         })
     }
 }

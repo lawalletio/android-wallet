@@ -1,20 +1,18 @@
 package io.lawallet.wallet.ui.screens
 
-import io.lawallet.wallet.ui.components.lwFieldColors
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import io.lawallet.wallet.ui.components.BtnSize
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -32,6 +30,7 @@ import io.lawallet.wallet.ui.LocalNav
 import io.lawallet.wallet.ui.components.BtnVariant
 import io.lawallet.wallet.ui.components.ErrorText
 import io.lawallet.wallet.ui.components.LwButton
+import io.lawallet.wallet.ui.components.LwField
 import io.lawallet.wallet.ui.components.MutedText
 import io.lawallet.wallet.ui.components.SettingsHeader
 import io.lawallet.wallet.ui.components.Txt
@@ -65,7 +64,7 @@ fun FeedbackScreen() {
         SettingsHeader(stringResource(R.string.feedback_title), { nav.popBackStack() })
         Column(Modifier.weight(1f).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             MutedText(stringResource(R.string.feedback_description))
-            OutlinedTextField(text, { text = it; error = null }, Modifier.fillMaxWidth().weight(1f).testTag("feedback-input"), enabled = !loading, placeholder = { Txt(stringResource(R.string.feedback_placeholder), color = Lw.MutedFg) }, shape = RoundedCornerShape(12.dp), colors = lwFieldColors())
+            LwField(text, { text = it; error = null }, Modifier.fillMaxWidth().weight(1f).testTag("feedback-input"), enabled = !loading, placeholder = { Txt(stringResource(R.string.feedback_placeholder), color = Lw.Text3) })
             ErrorText(error, Modifier.fillMaxWidth())
         }
         LwButton(stringResource(R.string.feedback_send), {
@@ -76,6 +75,6 @@ fun FeedbackScreen() {
                     .onFailure { error = failed }
                 loading = false
             }
-        }, Modifier.fillMaxWidth().padding(16.dp).testTag("feedback-send"), BtnVariant.Theme, enabled = text.isNotBlank(), loading = loading)
+        }, Modifier.fillMaxWidth().padding(16.dp).testTag("feedback-send"), BtnVariant.Primary, enabled = text.isNotBlank(), loading = loading, size = BtnSize.Lg)
     }
 }

@@ -1,5 +1,7 @@
 package io.lawallet.wallet.ui.components
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.derivedStateOf
 import androidx.annotation.DrawableRes
 import io.lawallet.wallet.ui.LocalContainer
@@ -69,12 +71,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -84,7 +84,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
@@ -98,6 +97,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.em
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
@@ -115,7 +115,13 @@ import io.lawallet.wallet.app.Tx
 import io.lawallet.wallet.core.fx.Currencies
 import io.lawallet.wallet.core.fx.Keypad
 import io.lawallet.wallet.core.fx.KeypadMode
-import io.lawallet.wallet.ui.theme.LocalBrand
+import io.lawallet.wallet.ui.theme.LocalTone
+import io.lawallet.wallet.ui.theme.LwShape
+import io.lawallet.wallet.ui.theme.LwType
+import io.lawallet.wallet.ui.theme.Motion
+import io.lawallet.wallet.ui.theme.Tone
+import io.lawallet.wallet.ui.theme.card
+import io.lawallet.wallet.ui.theme.litFill
 import io.lawallet.wallet.ui.theme.GlassLevel
 import io.lawallet.wallet.ui.theme.Lw
 import io.lawallet.wallet.ui.theme.frosted
@@ -128,7 +134,6 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.ExperimentalFoundationApi
 import java.util.Date
 import kotlin.math.roundToInt
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInParent
@@ -152,39 +157,26 @@ import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.ui.layout.onSizeChanged
 import com.composables.icons.lucide.R as L
 
-/** Floating frosted pill (real backdrop blur over the scrolling screen): Receive · brand scan button · Send. */
+/** Floating frosted pill (real backdrop blur over the scrolling screen): Receive · the scan button · Send. */
 @Composable
 fun NavTabBar(onReceive: () -> Unit, onSend: () -> Unit, onScan: () -> Unit, haze: HazeState?, modifier: Modifier = Modifier, canReceive: Boolean = true, canSend: Boolean = true, accent: (() -> Color?)? = null) {
-    val brand = LocalBrand.current
-    Box(modifier.fillMaxWidth().navigationBarsPadding().padding(start = 24.dp, end = 24.dp, bottom = 16.dp, top = 12.dp), contentAlignment = Alignment.BottomCenter) {
+    val tone = LocalTone.current
+    // The scan button stands taller than the bar and is centred on it: the padding leaves it room above and below.
+    Box(modifier.fillMaxWidth().navigationBarsPadding().padding(start = 16.dp, end = 16.dp, bottom = 16.dp, top = 12.dp), contentAlignment = Alignment.Center) {
         Row(
-            // Nearly as tall as the scan button, so the three read as one bar.
-            Modifier.widthIn(max = 380.dp).fillMaxWidth().height(82.dp)
+            Modifier.widthIn(max = 380.dp).fillMaxWidth().height(NavBarHeight)
                 .shadow(16.dp, CircleShape, ambientColor = Color.Black, spotColor = Color.Black)
                 .frosted(haze, CircleShape)
-                .padding(horizontal = 6.dp, vertical = 6.dp),
+                .padding(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             ActionItem(L.drawable.lucide_ic_arrow_down_right, stringResource(R.string.home_receive), "nav-receive", canReceive, onReceive, Modifier.weight(1f))
-            Spacer(Modifier.width(96.dp)) // the scan button sits here
+            Spacer(Modifier.width(79.dp)) // the scan button sits here, over 4dp of each neighbour
             ActionItem(L.drawable.lucide_ic_arrow_up_right, stringResource(R.string.home_send), "nav-send", canSend, onSend, Modifier.weight(1f))
         }
-        // Bottom-aligned with the pill; lit from above with a glow below: the brand's, or [accent] (Home's page tone,
-        // read at draw time so a swipe recolours it every frame without recomposing).
+        // The page tone lit from above, or [accent] (Home's, read at draw time so a swipe recolours it without recomposing).
         Box(
-            Modifier.size(87.dp)
-                .graphicsLayer {
-                    val glow = (accent?.invoke() ?: brand.t400).copy(alpha = 0.6f)
-                    shadowElevation = 12.dp.toPx(); shape = CircleShape; clip = true
-                    ambientShadowColor = glow; spotShadowColor = glow
-                }
-                .drawBehind {
-                    val a = accent?.invoke()
-                    drawRect(Brush.verticalGradient(if (a != null) listOf(lerp(a, Color.White, 0.14f), a, lerp(a, Color.Black, 0.38f)) else listOf(brand.t400, brand.t300, brand.t200)))
-                    drawRect(Brush.verticalGradient(0f to Color.White.copy(alpha = 0.28f), 0.5f to Color.Transparent))
-                }
-                .border(1.5.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.45f), Color.White.copy(alpha = 0.10f))), CircleShape)
-                .clickable(onClick = onScan).testTag("nav-scan"),
+            Modifier.size(87.dp).litFill(rim = 1.5.dp) { accent?.invoke() ?: tone.base }.clickable(onClick = onScan).testTag("nav-scan"),
             contentAlignment = Alignment.Center,
         ) { LwIcon(L.drawable.lucide_ic_scan_qr_code, size = 36.dp, contentDescription = stringResource(R.string.shared_nav_scan)) }
     }
@@ -193,7 +185,7 @@ fun NavTabBar(onReceive: () -> Unit, onSend: () -> Unit, onScan: () -> Unit, haz
 /** Icon over its label in a lit capsule of its own (a button, not text on glass). Dimmed (not hidden) when unavailable. */
 @Composable
 private fun ActionItem(icon: Int, label: String, tag: String, enabled: Boolean, onClick: () -> Unit, modifier: Modifier) {
-    val tint = if (enabled) Lw.Foreground else Lw.MutedFg.copy(alpha = 0.5f)
+    val tint = if (enabled) Lw.Neutral100 else Lw.Text3.copy(alpha = 0.3f)
     Column(
         modifier.fillMaxHeight().clip(CircleShape)
             .background(Brush.verticalGradient(listOf(Color.White.copy(alpha = if (enabled) 0.14f else 0.05f), Color.White.copy(alpha = if (enabled) 0.06f else 0.02f))))
@@ -201,20 +193,23 @@ private fun ActionItem(icon: Int, label: String, tag: String, enabled: Boolean, 
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick).testTag(tag),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
     ) {
-        LwIcon(icon, size = 28.dp, tint = tint)
-        Spacer(Modifier.height(3.dp))
-        Txt(label, size = 15.sp, weight = FontWeight.SemiBold, color = tint, maxLines = 1)
+        LwIcon(icon, size = 20.dp, tint = tint)
+        Spacer(Modifier.height(4.dp))
+        Txt(label, size = 12.sp, weight = FontWeight.Medium, color = tint, maxLines = 1)
     }
 }
+
+/** The bar's height; the scan button rises 7.5dp past it above and below. */
+val NavBarHeight = 72.dp
 
 /** amount-display.tsx — semibold value ([size], tagged [figureTag]) + muted unit, sat on the figure's baseline. */
 @Composable
 fun AmountDisplay(value: String, unit: String, modifier: Modifier = Modifier, size: TextUnit = 48.sp, unitSize: TextUnit = 18.sp, figureTag: String = "amount-value") {
     val gap = (size.value / 6).dp // 8dp at 48sp: the unit's lift to the baseline, and the space before it
     Row(modifier, verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.Center) {
-        Txt(value, size = size, weight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.testTag(figureTag))
+        Txt(value, size = size, weight = FontWeight.SemiBold, letterSpacing = (-0.03).em, maxLines = 1, modifier = Modifier.testTag(figureTag))
         Spacer(Modifier.width(gap))
-        Txt(unit, Modifier.padding(bottom = gap), size = unitSize, color = Lw.MutedFg)
+        Txt(unit, Modifier.padding(bottom = gap), size = unitSize, color = Lw.Text3)
     }
 }
 
@@ -239,7 +234,7 @@ fun AmountKeypad(value: String, onChange: (String) -> Unit, mode: KeypadMode, mo
                 row.forEach { key ->
                     Box(
                         Modifier.weight(1f).fillMaxHeight().heightIn(min = 58.dp)
-                            .then(if (key != null) Modifier.glass(RoundedCornerShape(20.dp), GlassLevel.Thin).clickable(enabled = enabled) { onChange(Keypad.press(value, key, mode)) }.testTag("key-$key") else Modifier),
+                            .then(if (key != null) Modifier.glass(LwShape.Panel, GlassLevel.Thin).clickable(enabled = enabled) { onChange(Keypad.press(value, key, mode)) }.testTag("key-$key") else Modifier),
                         contentAlignment = Alignment.Center,
                     ) {
                         when (key) {
@@ -280,16 +275,16 @@ fun CurrencyToggle(codes: List<String>, selected: String, onSelect: (String) -> 
             Modifier.matchParentSize().layout { m, c ->
                 val p = m.measure(Constraints.fixed(w.value.roundToInt().coerceAtLeast(0), c.maxHeight))
                 layout(c.maxWidth, c.maxHeight) { p.place(x.value.roundToInt(), 0) }
-            }.glass(CircleShape, GlassLevel.Strong),
+            }.clip(CircleShape).background(Color.White.copy(alpha = 0.16f)).border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.2f), Color.Transparent)), CircleShape),
         )
         Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
             codes.forEach { code ->
-                val fg by animateColorAsState(if (code == selected) Lw.Foreground else Lw.MutedFg, spring(stiffness = Spring.StiffnessMedium), label = "currency-fg")
+                val on = animateFloatAsState(if (code == selected) 1f else 0.6f, tween(Motion.Control, easing = Motion.Ui), label = "currency-fg") // white down to Text2's 60%, read in the layer
                 Box(
                     Modifier.onPlaced { bounds[code] = it.positionInParent().x to it.size.width.toFloat() }
                         // Disabled = no pointer input at all, so taps fall through (Home's off-page copy lies over the front one).
                         .clip(CircleShape).then(if (enabled) Modifier.combinedClickable(interactionSource = press, indication = ripple(), onLongClick = onLongPress) { onSelect(code) } else Modifier).padding(horizontal = 12.dp, vertical = 6.dp).testTag("currency-$code"),
-                ) { Txt(code, size = 12.sp, weight = FontWeight.SemiBold, color = fg) }
+                ) { Txt(code, Modifier.graphicsLayer { alpha = on.value }, size = 12.sp, weight = FontWeight.SemiBold) }
             }
         }
     }
@@ -312,8 +307,8 @@ fun relativeTime(ms: Long): String {
 @Composable
 fun TransactionRow(tx: Tx, onClick: () -> Unit) {
     val c = LocalContainer.current
-    val color = if (tx.incoming) Lw.Green else Lw.Orange
-    val icon = if (tx.incoming) L.drawable.lucide_ic_arrow_down_left else L.drawable.lucide_ic_arrow_up_right
+    val color = txColor(tx.incoming)
+    val icon = if (tx.incoming) L.drawable.lucide_ic_arrow_down_right else L.drawable.lucide_ic_arrow_up_right
     // Lightning Address sends are remembered at pay time; everything else only has the invoice description.
     val destinations by c.prefs.paymentDestinations.collectAsState()
     val dest = if (tx.incoming) null else destinations[tx.paymentHash]
@@ -322,31 +317,28 @@ fun TransactionRow(tx: Tx, onClick: () -> Unit) {
     val swap = if (tx.incoming) null else remember(swaps, tx.paymentHash) { c.swaps.byHash(tx.paymentHash) }
     val (label, describedComment) = splitPaymentDescription(tx.description)
     val comment = if (dest != null) dest.comment else describedComment
-    // A faint wash says the direction at a glance (received green, sent red). Inset + rounded like a group
-    // row; the paddings add back up to the old 16/12, so content and row height don't move.
+    // Money in is green (disc, sign, amount); money out stays white. Inset + rounded like a group row.
     Row(
-        Modifier.freshEntrance(tx).fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp).clip(RoundedCornerShape(20.dp))
-            .background(txWash(tx.incoming)).clickable(onClick = onClick).padding(horizontal = 8.dp, vertical = 10.dp).testTag("tx-row"),
+        Modifier.freshEntrance(tx).fillMaxWidth().padding(horizontal = 8.dp).clip(LwShape.Control)
+            .clickable(onClick = onClick).padding(8.dp).heightIn(min = 44.dp).testTag("tx-row"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (swap != null) BankAvatar(c.swaps.recipientFor(swap.destination)?.account?.icon, badge = true)
         else if (dest != null) BadgedAvatar(c.avatars.of(dest.address), icon, color)
-        else Box(Modifier.size(40.dp).glass(CircleShape, GlassLevel.Thin, tint = color.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
-            LwIcon(icon, size = 20.dp, tint = color)
-        }
+        else IconDisc(icon, tint = color)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             if (swap != null) {
-                Txt(swap.holderName ?: stringResource(R.string.swap_bankAccount), size = 14.sp, weight = FontWeight.Medium, maxLines = 1, color = txTitle(false))
-                Txt(stringResource(R.string.swap_rowSubtitle, Currencies.formatSats(Math.round(swap.amountArs)), providerName(swap.provider)), size = 12.sp, color = Lw.Foreground.copy(alpha = 0.8f), maxLines = 1)
-            } else Txt(dest?.name ?: dest?.address ?: label.ifEmpty { null } ?: stringResource(if (tx.incoming) R.string.shared_tx_received else R.string.shared_tx_sent), size = 14.sp, weight = FontWeight.Medium, maxLines = 1, color = txTitle(tx.incoming))
-            if (comment != null && swap == null) Txt("“$comment”", size = 12.sp, color = Lw.Foreground.copy(alpha = 0.8f), maxLines = 1)
-            Txt(if (tx.state == "pending") stringResource(R.string.shared_receipt_pending) else if (tx.state == "failed") stringResource(R.string.shared_receipt_failed) else relativeTime(tx.settledAt ?: tx.createdAt), size = 12.sp, color = Lw.MutedFg)
+                Txt(swap.holderName ?: stringResource(R.string.swap_bankAccount), size = 16.sp, weight = FontWeight.Medium, maxLines = 1)
+                Txt(stringResource(R.string.swap_rowSubtitle, Currencies.formatSats(Math.round(swap.amountArs)), providerName(swap.provider)), size = 13.sp, color = Lw.Text2, maxLines = 1)
+            } else Txt(dest?.name ?: dest?.address ?: label.ifEmpty { null } ?: stringResource(if (tx.incoming) R.string.shared_tx_received else R.string.shared_tx_sent), size = 16.sp, weight = FontWeight.Medium, maxLines = 1)
+            if (comment != null && swap == null) Txt("“$comment”", size = 13.sp, color = Lw.Text2, maxLines = 1)
+            Txt(if (tx.state == "pending") stringResource(R.string.shared_receipt_pending) else if (tx.state == "failed") stringResource(R.string.shared_receipt_failed) else relativeTime(tx.settledAt ?: tx.createdAt), size = 13.sp, color = Lw.Text3)
         }
         Row(verticalAlignment = Alignment.Bottom) {
-            Txt((if (tx.incoming) "+" else "−") + Currencies.formatSats(tx.amountSats), size = 14.sp, weight = FontWeight.SemiBold, color = txAmount(tx.incoming))
+            Txt((if (tx.incoming) "+" else "−") + Currencies.formatSats(tx.amountSats), size = 18.sp, weight = FontWeight.SemiBold, color = color)
             Spacer(Modifier.width(4.dp))
-            Txt("sats", size = 12.sp, color = Lw.MutedFg)
+            Txt("sats", Modifier.padding(bottom = 2.dp), size = 12.sp, color = Lw.Neutral400)
         }
     }
 }
@@ -377,30 +369,24 @@ fun BankAvatar(icon: String?, size: Dp = 40.dp, badge: Boolean = false) = Box {
     Box(Modifier.size(size).glass(CircleShape, GlassLevel.Strong), contentAlignment = Alignment.Center) {
         val glyph = painterResource(L.drawable.lucide_ic_landmark)
         if (icon != null) AsyncImage(icon, null, Modifier.size(size).clip(CircleShape).background(Color.White).padding(size / 8), error = glyph, contentScale = ContentScale.Fit)
-        else LwIcon(L.drawable.lucide_ic_landmark, size = size * 0.45f, tint = Lw.MutedFg)
+        else LwIcon(L.drawable.lucide_ic_landmark, size = size * 0.45f, tint = Lw.Text2)
     }
-    if (badge) Box(Modifier.align(Alignment.BottomEnd).offset(2.dp, 2.dp).size(18.dp).border(2.dp, Lw.Background, CircleShape).padding(2.dp).clip(CircleShape).background(Lw.Orange), contentAlignment = Alignment.Center) {
-        LwIcon(L.drawable.lucide_ic_arrow_left_right, size = 10.dp, tint = Lw.Background)
+    if (badge) Box(Modifier.align(Alignment.BottomEnd).offset(2.dp, 2.dp).size(18.dp).border(2.dp, Lw.Night, CircleShape).padding(2.dp).clip(CircleShape).background(Tone.Bank.light), contentAlignment = Alignment.Center) {
+        LwIcon(L.drawable.lucide_ic_arrow_left_right, size = 10.dp, tint = Lw.Night)
     }
 }
 
-/** The activity rows' direction wash: very low-opacity green (received) or red (sent). */
 /** A round picture with a small coloured [badge] icon on its bottom-right edge (a payment's direction, an alias's forward). */
 @Composable
 fun BadgedAvatar(url: String, @DrawableRes badge: Int, color: Color, size: Dp = 40.dp) = Box {
     AsyncImage(url, null, Modifier.size(size).glass(CircleShape, GlassLevel.Strong).clip(CircleShape), contentScale = ContentScale.Crop)
-    Box(Modifier.align(Alignment.BottomEnd).offset(2.dp, 2.dp).size(18.dp).border(2.dp, Lw.Background, CircleShape).padding(2.dp).clip(CircleShape).background(color), contentAlignment = Alignment.Center) {
-        LwIcon(badge, size = 10.dp, tint = Lw.Background)
+    Box(Modifier.align(Alignment.BottomEnd).offset(2.dp, 2.dp).size(18.dp).border(2.dp, Lw.Night, CircleShape).padding(2.dp).clip(CircleShape).background(color), contentAlignment = Alignment.Center) {
+        LwIcon(badge, size = 10.dp, tint = Lw.Night)
     }
 }
 
-private fun txWash(incoming: Boolean) = (if (incoming) Lw.Green else Lw.Red).copy(alpha = 0.06f)
-
-/** The row title: mostly white with a hint of the direction colour. */
-private fun txTitle(incoming: Boolean) = androidx.compose.ui.graphics.lerp(Lw.Foreground, if (incoming) Lw.Green else Lw.Red, 0.35f)
-
-/** The amount: clearly in the direction colour, a touch softened toward white. */
-private fun txAmount(incoming: Boolean) = androidx.compose.ui.graphics.lerp(Lw.Foreground, if (incoming) Lw.Green else Lw.Red, 0.7f)
+/** A payment's direction colour: green for money in (always with its `+`), white for money out. */
+private fun txColor(incoming: Boolean) = if (incoming) Lw.Success else Lw.Text
 
 /**
  * A run of same-titled payments (e.g. hosting fees) as one row: summed amount, count badge, and a
@@ -410,44 +396,42 @@ private fun txAmount(incoming: Boolean) = androidx.compose.ui.graphics.lerp(Lw.F
 fun TransactionGroup(txs: List<Tx>, onOpen: (Tx) -> Unit) {
     var open by rememberSaveable { mutableStateOf(false) }
     val first = txs.first()
-    val color = if (first.incoming) Lw.Green else Lw.Orange
-    val icon = if (first.incoming) L.drawable.lucide_ic_arrow_down_left else L.drawable.lucide_ic_arrow_up_right
+    val color = txColor(first.incoming)
+    val icon = if (first.incoming) L.drawable.lucide_ic_arrow_down_right else L.drawable.lucide_ic_arrow_up_right
     val label = splitPaymentDescription(first.description).first.ifEmpty { stringResource(if (first.incoming) R.string.shared_tx_received else R.string.shared_tx_sent) }
     val turn by animateFloatAsState(if (open) 180f else 0f, spring(stiffness = Spring.StiffnessMediumLow), label = "chevron")
-    val well by animateFloatAsState(if (open) 0.05f else 0f, tween(220), label = "well")
-    val shape = RoundedCornerShape(24.dp)
-    Column(Modifier.freshEntrance(first).fillMaxWidth().padding(horizontal = 8.dp).clip(shape).background(Color.White.copy(alpha = well))) {
+    val well = animateFloatAsState(if (open) 0.05f else 0f, tween(Motion.Fast), label = "well") // read at draw time
+    val shape = LwShape.Control
+    Column(Modifier.freshEntrance(first).fillMaxWidth().padding(horizontal = 8.dp).clip(shape).drawBehind { drawRect(Color.White, alpha = well.value) }) {
         Row(
-            Modifier.fillMaxWidth().clip(shape).background(txWash(first.incoming))
+            Modifier.fillMaxWidth().clip(shape)
                 .clickable(onClickLabel = stringResource(if (open) R.string.activity_group_collapse else R.string.activity_group_expand)) { open = !open }
-                .padding(horizontal = 8.dp, vertical = 12.dp).testTag("tx-group"),
+                .padding(8.dp).testTag("tx-group"),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box {
-                Box(Modifier.size(40.dp).glass(CircleShape, GlassLevel.Thin, tint = color.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
-                    LwIcon(icon, size = 20.dp, tint = color)
-                }
+                IconDisc(icon, tint = color)
                 // Count badge: says "several of these" before the user reads a word.
-                Box(Modifier.align(Alignment.BottomEnd).offset(5.dp, 4.dp).border(2.dp, Lw.Background, CircleShape).padding(2.dp).clip(CircleShape).background(color).padding(horizontal = 5.dp), contentAlignment = Alignment.Center) {
-                    Txt("${txs.size}", size = 10.sp, weight = FontWeight.Bold, color = Lw.Background)
+                Box(Modifier.align(Alignment.BottomEnd).offset(5.dp, 4.dp).border(2.dp, Lw.Night, CircleShape).padding(2.dp).clip(CircleShape).background(color).padding(horizontal = 5.dp), contentAlignment = Alignment.Center) {
+                    Txt("${txs.size}", size = 11.sp, weight = FontWeight.Bold, color = Lw.Night)
                 }
             }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Txt(label, size = 14.sp, weight = FontWeight.Medium, maxLines = 1, color = txTitle(first.incoming))
-                Txt(pluralStringResource(R.plurals.activity_group_count, txs.size, txs.size) + " · " + relativeTime(first.settledAt ?: first.createdAt), size = 12.sp, color = Lw.MutedFg, maxLines = 1)
+                Txt(label, size = 16.sp, weight = FontWeight.Medium, maxLines = 1)
+                Txt(pluralStringResource(R.plurals.activity_group_count, txs.size, txs.size) + " · " + relativeTime(first.settledAt ?: first.createdAt), size = 13.sp, color = Lw.Text3, maxLines = 1)
             }
             Row(verticalAlignment = Alignment.Bottom) {
-                Txt((if (first.incoming) "+" else "−") + Currencies.formatSats(txs.sumOf { it.amountSats }), size = 14.sp, weight = FontWeight.SemiBold, color = txAmount(first.incoming))
+                Txt((if (first.incoming) "+" else "−") + Currencies.formatSats(txs.sumOf { it.amountSats }), size = 18.sp, weight = FontWeight.SemiBold, color = color)
                 Spacer(Modifier.width(4.dp))
-                Txt("sats", size = 12.sp, color = Lw.MutedFg)
+                Txt("sats", Modifier.padding(bottom = 2.dp), size = 12.sp, color = Lw.Neutral400)
             }
             Spacer(Modifier.width(6.dp))
-            LwIcon(L.drawable.lucide_ic_chevron_down, Modifier.graphicsLayer { rotationZ = turn }, size = 18.dp, tint = Lw.MutedFg)
+            LwIcon(L.drawable.lucide_ic_chevron_down, Modifier.graphicsLayer { rotationZ = turn }, size = 18.dp, tint = Lw.Text2)
         }
-        AnimatedVisibility(open, enter = expandVertically(spring(stiffness = Spring.StiffnessMediumLow)) + fadeIn(tween(220)), exit = shrinkVertically(spring(stiffness = Spring.StiffnessMediumLow)) + fadeOut(tween(150))) {
+        AnimatedVisibility(open, enter = expandVertically(spring(stiffness = Spring.StiffnessMediumLow)) + fadeIn(tween(Motion.Fast)), exit = shrinkVertically(spring(stiffness = Spring.StiffnessMediumLow)) + fadeOut(tween(Motion.Control))) {
             Column(Modifier.padding(bottom = 4.dp)) {
-                Box(Modifier.padding(horizontal = 16.dp).fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.06f)))
+                Box(Modifier.padding(horizontal = 16.dp).fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.08f)))
                 txs.forEach { tx -> TransactionRow(tx) { onOpen(tx) } }
             }
         }
@@ -458,7 +442,7 @@ fun TransactionGroup(txs: List<Tx>, onOpen: (Tx) -> Unit) {
 fun qrBitmap(data: String, ec: ErrorCorrectionLevel = ErrorCorrectionLevel.M): Bitmap {
     val m = QRCodeWriter().encode(data, BarcodeFormat.QR_CODE, 0, 0, mapOf(EncodeHintType.ERROR_CORRECTION to ec, EncodeHintType.MARGIN to 0))
     val w = m.width
-    val px = IntArray(w * w) { if (m[it % w, it / w]) 0xFF000000.toInt() else 0xFFFFFFFF.toInt() }
+    val px = IntArray(w * w) { if (m[it % w, it / w]) 0xFF0A0A0A.toInt() else 0xFFFFFFFF.toInt() }
     return Bitmap.createBitmap(px, w, w, Bitmap.Config.ARGB_8888)
 }
 
@@ -473,24 +457,24 @@ fun QrDisplay(data: String, caption: String?, copyValue: String = data, modifier
     }
     val copied = stringResource(R.string.common_copied)
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.glass(RoundedCornerShape(32.dp), GlassLevel.Regular).padding(12.dp)) {
+        Box(Modifier.glass(LwShape.Card, GlassLevel.Regular).padding(8.dp)) {
             Box(Modifier.clip(RoundedCornerShape(22.dp)).background(Color.White).padding(16.dp).clickable { context.copyToClipboard(copyValue, copied) }) {
                 bmp?.let { Image(it, null, Modifier.size(232.dp).testTag("qr"), filterQuality = FilterQuality.None) } ?: Spacer(Modifier.size(232.dp))
             }
         }
         if (caption != null) {
             Spacer(Modifier.height(16.dp))
-            Txt(caption, size = 14.sp, color = Lw.MutedFg, align = TextAlign.Center, maxLines = 2, modifier = Modifier.padding(horizontal = 16.dp))
+            Txt(caption, size = 14.sp, color = Lw.Text2, align = TextAlign.Center, maxLines = 2, modifier = Modifier.padding(horizontal = 16.dp))
         }
         Spacer(Modifier.height(16.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            LwButton(stringResource(R.string.common_copy), { context.copyToClipboard(copyValue, copied) }, Modifier.weight(1f), BtnVariant.Secondary, icon = R.drawable.ic_copy)
-            LwButton(stringResource(R.string.common_share), { context.shareText(copyValue) }, Modifier.weight(1f), BtnVariant.Secondary, icon = L.drawable.lucide_ic_share_2)
+            LwButton(stringResource(R.string.common_copy), { context.copyToClipboard(copyValue, copied) }, Modifier.weight(1f), BtnVariant.Glass, icon = R.drawable.ic_copy)
+            LwButton(stringResource(R.string.common_share), { context.shareText(copyValue) }, Modifier.weight(1f), BtnVariant.Glass, icon = L.drawable.lucide_ic_share_2)
         }
     }
 }
 
-/** iOS slide-to-unlock: white knob in a dark capsule, shimmering label that fades as you drag, springs back unless taken to the end. */
+/** Slide to confirm: white knob in a dark capsule that leaves the page tone behind it, shimmering label that fades as you drag, springs back unless taken to the end. */
 @Composable
 fun SwipeButton(label: String, onConfirm: () -> Unit, loading: Boolean, done: Boolean, modifier: Modifier = Modifier, enabled: Boolean = true) {
     val scope = rememberCoroutineScope()
@@ -500,44 +484,48 @@ fun SwipeButton(label: String, onConfirm: () -> Unit, loading: Boolean, done: Bo
     val density = LocalDensity.current
     val inset = with(density) { 4.dp.toPx() }
     val thumbPx = with(density) { 64.dp.toPx() }
-    val shine = rememberInfiniteTransition(label = "shine").animateFloat(-0.5f, 1.5f, infiniteRepeatable(tween(2200, easing = LinearEasing), RepeatMode.Restart), label = "x")
+    val tone = LocalTone.current
     val max = (trackPx - thumbPx - inset * 2).coerceAtLeast(1f)
-    val progress = offset.value / max
+    val progress = { offset.value / max } // read at draw time: a drag repaints the trail and the label without recomposing the button
     // Knob stays at the end through the hand-off to "Paying…" (so "Swipe to pay" never flashes back); it returns only if the payment fails.
     LaunchedEffect(loading, done) { if (!loading && !done && offset.value > 0f) offset.animateTo(0f, spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMediumLow)) }
     BoxWithConstraints(
         modifier.fillMaxWidth().height(72.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.35f))
-            .glass(CircleShape, GlassLevel.Thin, tint = if (done) Lw.Green.copy(alpha = 0.25f) else null).testTag("swipe"),
+            .glass(CircleShape, GlassLevel.Thin, tint = if (done) Lw.Success.copy(alpha = 0.25f) else null).testTag("swipe"),
     ) {
         trackPx = constraints.maxWidth.toFloat()
-        // Green trail behind the knob: fades in with progress, darker at the bottom with a lit top edge so it reads as recessed.
+        // The tone trails the knob: fades in with progress, darker at the bottom with a lit top edge so it reads as recessed.
         if (!done) Box(Modifier.matchParentSize().drawBehind {
-            val fill = (if (loading) 1f else progress).coerceIn(0f, 1f)
+            val fill = (if (loading) 1f else progress()).coerceIn(0f, 1f)
             if (fill <= 0f) return@drawBehind
             val w = (if (loading) max else offset.value) + thumbPx + inset * 2
             val r = CornerRadius(size.height / 2)
-            drawRoundRect(Brush.verticalGradient(listOf(Lw.Green.copy(alpha = 0.35f), Lw.Green.copy(alpha = 0.75f))), size = Size(w, size.height), cornerRadius = r, alpha = fill)
+            drawRoundRect(Brush.verticalGradient(listOf(tone.base.copy(alpha = 0.35f), tone.base.copy(alpha = 0.75f))), size = Size(w, size.height), cornerRadius = r, alpha = fill)
             drawRoundRect(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.35f), Color.Transparent), endY = size.height * 0.4f), size = Size(w, size.height), cornerRadius = r, alpha = fill)
-            drawRoundRect(Brush.horizontalGradient(listOf(Color.Transparent, Lw.Green.copy(alpha = 0.6f)), startX = w - thumbPx * 2, endX = w), size = Size(w, size.height), cornerRadius = r, alpha = fill)
+            drawRoundRect(Brush.horizontalGradient(listOf(Color.Transparent, tone.light.copy(alpha = 0.6f)), startX = w - thumbPx * 2, endX = w), size = Size(w, size.height), cornerRadius = r, alpha = fill)
         })
         // Symmetric padding keeps the label centred on the full track while clearing the knob.
         Crossfade(if (done) 2 else if (loading) 1 else 0, Modifier.fillMaxSize().padding(horizontal = 68.dp), label = "swipe-label") { state ->
           Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             when (state) {
-                1 -> Txt(stringResource(R.string.send_preview_paying), size = 20.sp, weight = FontWeight.Normal, color = Color.White.copy(alpha = 0.7f))
-                2 -> LwIcon(L.drawable.lucide_ic_check, tint = Lw.Green)
+                1 -> Txt(stringResource(R.string.send_preview_paying), size = 20.sp, weight = FontWeight.Medium)
+                2 -> LwIcon(L.drawable.lucide_ic_check, tint = Lw.Success)
                 // Label is drawn white, then masked by a grey gradient with a bright band sweeping through the glyphs.
-                else -> Txt(
-                    label,
-                    Modifier.graphicsLayer { alpha = (1f - progress * 1.8f).coerceIn(0f, 1f); compositingStrategy = CompositingStrategy.Offscreen }
-                        .drawWithContent {
-                            drawContent()
-                            val x = size.width * shine.value
-                            val dim = Color.White.copy(alpha = if (enabled) 0.45f else 0.2f)
-                            drawRect(Brush.horizontalGradient(listOf(dim, if (enabled) Color.White else dim, dim), x - size.width * 0.25f, x + size.width * 0.25f), blendMode = BlendMode.SrcIn)
-                        },
-                    size = 20.sp, weight = FontWeight.Normal, color = Color.White,
-                )
+                else -> {
+                    // The band's clock lives with the label, so nothing ticks while paying or once done.
+                    val shine = rememberInfiniteTransition(label = "shine").animateFloat(-0.5f, 1.5f, infiniteRepeatable(tween(2200, easing = LinearEasing), RepeatMode.Restart), label = "x")
+                    Txt(
+                        label,
+                        Modifier.graphicsLayer { alpha = (1f - progress() * 1.8f).coerceIn(0f, 1f); compositingStrategy = CompositingStrategy.Offscreen }
+                            .drawWithContent {
+                                drawContent()
+                                val x = size.width * shine.value
+                                val dim = if (enabled) Lw.Text2 else Lw.Text3
+                                drawRect(Brush.horizontalGradient(listOf(dim, if (enabled) Color.White else dim, dim), x - size.width * 0.25f, x + size.width * 0.25f), blendMode = BlendMode.SrcIn)
+                            },
+                        size = 20.sp, weight = FontWeight.Medium,
+                    )
+                }
             }
           }
         }
@@ -582,28 +570,28 @@ fun PaymentReceiptCard(
     valueNodes: Map<String, @Composable () -> Unit> = emptyMap(),
     shot: ReceiptShot = rememberReceiptShot(),
 ) {
-    val brand = LocalBrand.current
+    val tone = LocalTone.current
     val context = LocalContext.current
     val copiedMsg = stringResource(R.string.common_copied)
     CompositionLocalProvider(LocalReceiptShot provides shot) {
     Column(Modifier.fillMaxWidth()) {
         Column(
-            Modifier.fillMaxWidth().captureInto(shot.card).glass(RoundedCornerShape(28.dp))
-                .drawBehind { drawRect(Brush.horizontalGradient(listOf(Color.Transparent, brand.t400, Color.Transparent)), size = size.copy(height = 1.5.dp.toPx())) },
+            Modifier.fillMaxWidth().captureInto(shot.card).card()
+                .drawBehind { drawRect(Brush.horizontalGradient(listOf(Color.Transparent, tone.light, Color.Transparent)), size = size.copy(height = 1.5.dp.toPx())) },
         ) {
             Column(Modifier.fillMaxWidth().heightIn(min = 300.dp).padding(start = 20.dp, end = 20.dp, top = 36.dp, bottom = 28.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically)) {
                 StatusMark(status, 64.dp)
-                Txt(title, size = 22.sp, weight = FontWeight.SemiBold)
+                Txt(title, style = LwType.Title, align = TextAlign.Center)
                 Row(verticalAlignment = Alignment.Bottom) {
-                    Txt(Currencies.format(amountSats, currency, rates), size = 52.sp, weight = FontWeight.SemiBold, modifier = Modifier.testTag("receipt-amount"))
+                    Txt(Currencies.format(amountSats, currency, rates), size = 52.sp, weight = FontWeight.SemiBold, letterSpacing = (-0.03).em, modifier = Modifier.testTag("receipt-amount"))
                     Spacer(Modifier.width(8.dp))
-                    Txt(Currencies.unitLabel(currency), Modifier.padding(bottom = 8.dp), size = 18.sp, weight = FontWeight.SemiBold, color = Lw.MutedFg)
+                    Txt(Currencies.unitLabel(currency), Modifier.padding(bottom = 8.dp), size = 18.sp, weight = FontWeight.SemiBold, color = Lw.Text3)
                 }
-                if (currency != "SAT") Txt(stringResource(R.string.common_sats, Currencies.formatSats(amountSats)), size = 15.sp, color = Lw.MutedFg)
+                if (currency != "SAT") Txt(stringResource(R.string.common_sats, Currencies.formatSats(amountSats)), size = 15.sp, color = Lw.Text2)
                 Box(Modifier.hideInShot()) { CurrencyToggle(currencies, currency, onCurrency) }
             }
             if (rows.isNotEmpty()) Box(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 12.dp)) {
-                Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(20.dp), GlassLevel.Thin).padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(Modifier.fillMaxWidth().glass(LwShape.Control, GlassLevel.Thin).padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     rows.forEach { (k, v) -> KeyValueRow(k, v, maxLines = 3, content = valueNodes[k]) }
                 }
             }
@@ -613,25 +601,25 @@ fun PaymentReceiptCard(
             Spacer(Modifier.height(16.dp))
             LwButton(
                 stringResource(if (open) R.string.shared_receipt_hideProof else R.string.shared_receipt_displayProof), { shot.proofOpen = !open },
-                Modifier.fillMaxWidth().testTag("proof-toggle"), BtnVariant.Ghost, icon = if (open) L.drawable.lucide_ic_eye_off else L.drawable.lucide_ic_eye,
+                Modifier.fillMaxWidth().testTag("proof-toggle"), BtnVariant.Text, icon = if (open) L.drawable.lucide_ic_eye_off else L.drawable.lucide_ic_eye,
             )
             // Opening: the page keeps scrolling to the panel's bottom as it grows, following the expansion.
             val follow = remember { BringIntoViewRequester() }
             val scope = rememberCoroutineScope()
             AnimatedVisibility(open, enter = expandVertically(spring(stiffness = Spring.StiffnessMediumLow)) + fadeIn(), exit = shrinkVertically(spring(stiffness = Spring.StiffnessMediumLow)) + fadeOut(), modifier = Modifier.bringIntoViewRequester(follow).onSizeChanged { if (shot.proofOpen) scope.launch { follow.bringIntoView() } }) {
-                Column(Modifier.padding(top = 8.dp).fillMaxWidth().captureInto(shot.proof).glass(RoundedCornerShape(24.dp)).padding(16.dp)) {
+                Column(Modifier.padding(top = 8.dp).fillMaxWidth().captureInto(shot.proof).card(LwShape.Panel).padding(16.dp)) {
                     Txt(stringResource(R.string.shared_receipt_proofTitle), size = 15.sp, weight = FontWeight.SemiBold)
                     Spacer(Modifier.height(4.dp))
                     MutedText(stringResource(R.string.shared_receipt_proofHint), Modifier.hideInShot())
                     proofs.forEach { (label, value) ->
                         Spacer(Modifier.height(16.dp))
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Txt(label, Modifier.weight(1f), size = 12.sp, weight = FontWeight.Medium, color = Lw.MutedFg)
+                            Txt(label, Modifier.weight(1f), size = 12.sp, weight = FontWeight.Medium, color = Lw.Text2)
                             if (value != null) Box(Modifier.hideInShot().minimumInteractiveComponentSize().clip(CircleShape).clickable { context.copyToClipboard(value, copiedMsg) }, contentAlignment = Alignment.Center) {
-                                LwIcon(R.drawable.ic_copy, size = 16.dp, tint = Lw.MutedFg, contentDescription = stringResource(R.string.common_copy))
+                                LwIcon(R.drawable.ic_copy, size = 16.dp, tint = Lw.Text2, contentDescription = stringResource(R.string.common_copy))
                             }
                         }
-                        Txt(value ?: stringResource(R.string.shared_receipt_notProvided), Modifier.testTag("proof-$label"), size = 11.sp, mono = true, color = if (value == null) Lw.MutedFg else Lw.Foreground)
+                        Txt(value ?: stringResource(R.string.shared_receipt_notProvided), Modifier.testTag("proof-$label"), size = 11.sp, mono = true, color = if (value == null) Lw.Text3 else Lw.Text)
                     }
                 }
             }
@@ -642,13 +630,12 @@ fun PaymentReceiptCard(
 
 @Composable
 internal fun StatusMark(status: String, size: Dp = 40.dp) {
-    val brand = LocalBrand.current
-    val (bg, icon, tint) = when (status) {
-        "pending" -> Triple(Lw.Secondary, L.drawable.lucide_ic_clock, Lw.MutedFg)
-        "failed" -> Triple(Lw.Destructive.copy(alpha = 0.15f), L.drawable.lucide_ic_x, Lw.Red)
-        else -> Triple(brand.t400.copy(alpha = 0.15f), L.drawable.lucide_ic_check, brand.t400)
+    val (icon, tint) = when (status) {
+        "pending" -> L.drawable.lucide_ic_clock to Lw.Text
+        "failed" -> L.drawable.lucide_ic_x to Lw.Danger
+        else -> L.drawable.lucide_ic_check to Lw.Success
     }
-    Box(Modifier.size(size).glass(CircleShape, GlassLevel.Regular, tint = bg), contentAlignment = Alignment.Center) { LwIcon(icon, size = size / 2, tint = tint) }
+    IconDisc(icon, size = size, tint = tint)
 }
 
 /** Proof toggle plus the drawn card and proof panel, kept so the receipt can be shared as an image. */
@@ -725,7 +712,7 @@ fun ColumnScope.PaymentReceipt(
     Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(padding)) {
         PaymentReceiptCard(title, status, amountSats, code, currencies.active, rates, { code = it }, rows, proofs, valueNodes, shot)
     }
-    Column(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent, Lw.Background.copy(alpha = 0.85f)))).navigationBarsPadding().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent, Lw.Night.copy(alpha = 0.85f)))).navigationBarsPadding().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             LwButton(stringResource(R.string.receipt_share_text), {
                 context.shareText(buildString {
@@ -735,11 +722,11 @@ fun ColumnScope.PaymentReceipt(
                     rows.forEach { (k, v) -> append("\n$k: $v") }
                     if (shot.proofOpen) proofs.forEach { (k, v) -> if (v != null) append("\n$k: $v") }
                 })
-            }, Modifier.weight(1f).testTag("share-text"), BtnVariant.Secondary, icon = L.drawable.lucide_ic_share_2)
+            }, Modifier.weight(1f).testTag("share-text"), BtnVariant.Glass, icon = L.drawable.lucide_ic_share_2)
             LwButton(stringResource(R.string.receipt_share_image), {
                 scope.launch {
                     try {
-                        context.shareImage(shot.image(Lw.Background, with(density) { 16.dp.roundToPx() }, with(density) { 8.dp.roundToPx() }))
+                        context.shareImage(shot.image(Lw.Night, with(density) { 16.dp.roundToPx() }, with(density) { 8.dp.roundToPx() }))
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
@@ -747,43 +734,41 @@ fun ColumnScope.PaymentReceipt(
                         context.toast(failed)
                     }
                 }
-            }, Modifier.weight(1f).testTag("share-image"), BtnVariant.Secondary, icon = L.drawable.lucide_ic_image)
+            }, Modifier.weight(1f).testTag("share-image"), BtnVariant.Glass, icon = L.drawable.lucide_ic_image)
         }
-        LwButton(stringResource(R.string.common_done), onDone, Modifier.fillMaxWidth().testTag("done"))
+        LwButton(stringResource(R.string.common_done), onDone, Modifier.fillMaxWidth().testTag("done"), size = BtnSize.Lg)
     }
 }
 
-/** Frosted payment notice: tinted disc, direction, ±amount. */
+/** Frosted payment notice: the direction's disc and word, ±amount (green for money in, white for money out). */
 @Composable
 fun PaymentNoticePill(type: String, amountSats: Long, haze: HazeState?, modifier: Modifier = Modifier) {
     val received = type == "payment_received"
-    val c = if (received) Lw.Green else Lw.Orange
+    val c = txColor(received)
     Row(
-        modifier.shadow(24.dp, CircleShape, ambientColor = c, spotColor = c).frosted(haze, CircleShape)
+        modifier.shadow(16.dp, CircleShape, ambientColor = Color.Black, spotColor = Color.Black).frosted(haze, CircleShape)
             .padding(start = 6.dp, end = 18.dp, top = 6.dp, bottom = 6.dp).testTag("payment-notice"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(34.dp).glass(CircleShape, GlassLevel.Thin, tint = c.copy(alpha = 0.22f)), contentAlignment = Alignment.Center) {
-            LwIcon(if (received) L.drawable.lucide_ic_arrow_down_left else L.drawable.lucide_ic_arrow_up_right, size = 18.dp, tint = c)
-        }
+        IconDisc(if (received) L.drawable.lucide_ic_arrow_down_right else L.drawable.lucide_ic_arrow_up_right, size = 32.dp, tint = c)
         Spacer(Modifier.width(10.dp))
-        Txt(stringResource(if (received) R.string.shared_tx_received else R.string.shared_tx_sent), size = 14.sp, weight = FontWeight.Medium, color = Lw.MutedFg)
+        Txt(stringResource(if (received) R.string.shared_tx_received else R.string.shared_tx_sent), size = 14.sp, weight = FontWeight.Medium, color = Lw.Text2)
         Spacer(Modifier.width(10.dp))
         Txt((if (received) "+" else "−") + Currencies.formatSats(amountSats), size = 16.sp, weight = FontWeight.SemiBold, color = c)
         Spacer(Modifier.width(4.dp))
-        Txt("sats", size = 12.sp, color = Lw.MutedFg)
+        Txt("sats", size = 12.sp, color = Lw.Text3)
     }
 }
 
 @Composable
 fun AspectCard(url: String?, modifier: Modifier = Modifier) {
-    // Drawn drop shadow: an elevation shadow() under translucent glass rendered as dark
-    // square blocks on some GPUs (same issue as the landing isotype tile).
-    Box(modifier.aspectRatio(1.586f).drawBehind(CardShadow).glass(RoundedCornerShape(16.dp))) {
+    Box(modifier.aspectRatio(1.586f).glass(LwShape.Control)) {
         if (url != null) coil3.compose.AsyncImage(url, null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
     }
 }
 
+// Drawn drop shadow: an elevation shadow() under translucent glass rendered as dark
+// square blocks on some GPUs (same issue as the landing isotype tile).
 internal val CardShadow: androidx.compose.ui.graphics.drawscope.DrawScope.() -> Unit = {
     val r = 16.dp.toPx()
     val blur = 18.dp.toPx()
@@ -805,16 +790,17 @@ internal val CardShadow: androidx.compose.ui.graphics.drawscope.DrawScope.() -> 
 /**
  * A payment that just arrived makes its entrance once: the row opens its own height (so the rows below
  * glide down rather than jump), slides in from the side its money moved (incoming from the left,
- * outgoing from the right) and fades up, then a green/coral wash lingers and fades. Older rows: no-op.
+ * outgoing from the right) and fades up, then a wash of its direction colour lingers and fades. Older rows: no-op.
  */
 @Composable
 private fun Modifier.freshEntrance(tx: Tx): Modifier {
     val c = LocalContainer.current
     val key = paymentKey(tx)
     val p = remember(key) { Animatable(if (c.wallet.consumeFresh(key)) 0f else 1f) }
-    if (p.value >= 1f && !p.isRunning) return this
+    val settled by remember(p) { derivedStateOf { p.value >= 1f && !p.isRunning } } // only its flip recomposes the row, not each frame of the entrance
+    if (settled) return this
     LaunchedEffect(key) { p.animateTo(1f, tween(1800, easing = LinearEasing)) }
-    val tint = if (tx.incoming) Lw.Green else Lw.Orange
+    val tint = txColor(tx.incoming)
     val dir = if (tx.incoming) -1f else 1f
     return this
         .layout { m, cs ->
@@ -832,7 +818,7 @@ private fun Modifier.freshEntrance(tx: Tx): Modifier {
             val g = 1f - ((p.value - 0.4f) / 0.6f).coerceIn(0f, 1f)
             if (g > 0f) {
                 val inset = 8.dp.toPx()
-                drawRoundRect(tint.copy(alpha = 0.16f * g), Offset(inset, 0f), Size(size.width - 2 * inset, size.height), CornerRadius(20.dp.toPx()))
+                drawRoundRect(tint.copy(alpha = 0.16f * g), Offset(inset, 0f), Size(size.width - 2 * inset, size.height), CornerRadius(16.dp.toPx()))
             }
         }
 }
@@ -859,7 +845,7 @@ fun RecipientChip(address: String, loading: Boolean = false, onClick: (() -> Uni
     val profile = rememberAddressProfile(address)
     val desc = stringResource(R.string.activity_detail_sendAgain, address)
     Row(
-        Modifier.clip(CircleShape).border(1.dp, Lw.Border, CircleShape)
+        Modifier.glass(LwShape.Pill)
             .then(if (onClick != null) Modifier.clickable(enabled = !loading, onClick = onClick).semantics { contentDescription = desc } else Modifier)
             .padding(start = 4.dp, end = 10.dp, top = 4.dp, bottom = 4.dp).testTag("recipient-chip"),
         verticalAlignment = Alignment.CenterVertically,
@@ -868,9 +854,9 @@ fun RecipientChip(address: String, loading: Boolean = false, onClick: (() -> Uni
         AsyncImage(profile?.picture ?: c.avatars.of(address), null, Modifier.size(if (profile?.name != null) 32.dp else 24.dp).clip(CircleShape), contentScale = ContentScale.Crop)
         Column(Modifier.weight(1f, fill = false)) {
             profile?.name?.let { Txt(it, size = 14.sp, weight = FontWeight.SemiBold, maxLines = 1) }
-            Txt(address, size = if (profile?.name != null) 12.sp else 14.sp, color = if (profile?.name != null) Lw.MutedFg else Lw.Foreground, maxLines = 1)
+            Txt(address, size = if (profile?.name != null) 12.sp else 14.sp, color = if (profile?.name != null) Lw.Text2 else Lw.Text, maxLines = 1)
         }
-        if (loading) Spinner(size = 14.dp) else if (onClick != null) LwIcon(L.drawable.lucide_ic_send, size = 14.dp, tint = Lw.MutedFg, modifier = Modifier.hideInShot())
+        if (loading) Spinner(size = 14.dp) else if (onClick != null) LwIcon(L.drawable.lucide_ic_arrow_up_right, size = 14.dp, tint = Lw.Text2, modifier = Modifier.hideInShot())
     }
 }
 

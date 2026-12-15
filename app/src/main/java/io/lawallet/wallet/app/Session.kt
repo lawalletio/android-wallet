@@ -139,7 +139,11 @@ class Session(
     /** [probe]: a candidate instance being validated, whose reachability says nothing about ours. */
     private fun buildApi(url: String, probe: Boolean = false) = LaWalletApi(url, http, { _signer.value }, object : LaWalletApi.TokenStore {
         override fun load() = prefs.jwt
-        override fun save(token: String?) { prefs.jwt = token; if (!probe) _jwt.value = token }
+        override fun save(token: String?) {
+            // A mint still in flight at logout must not store a token for the signed-out account (lock: see logout).
+            synchronized(prefs) { if (_signer.value == null) return; prefs.jwt = token }
+            if (!probe) _jwt.value = token
+        }
     }, { _settings.value?.endpoint?.takeIf { it.isNotBlank() } }, { reachable ->
         if (!probe) {
             if (reachable && _offline.value) Trail.add("api", "reachable again")
@@ -248,9 +252,9 @@ class Session(
 
     fun logout() {
         (_signer.value as? Nip46Signer)?.close()
-        prefs.clearSession()
+        // Signer first, under the token store's lock: a request starting now can't mint, one finishing can't save.
+        synchronized(prefs) { _signer.value = null; prefs.clearSession() }
         scope.launch(Dispatchers.IO) { avatars.clear() }
-        _signer.value = null
         _me.value = null
         _nostrProfile.value = null
         profiles.clear()

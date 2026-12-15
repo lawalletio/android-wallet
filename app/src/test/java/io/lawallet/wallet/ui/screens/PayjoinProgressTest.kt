@@ -11,7 +11,10 @@ import com.github.takahirom.roborazzi.captureRoboImage
 import io.lawallet.wallet.app.PayjoinRun
 import io.lawallet.wallet.app.PayjoinRun.Step
 import io.lawallet.wallet.core.btc.Payjoin
+import androidx.compose.runtime.CompositionLocalProvider
 import io.lawallet.wallet.ui.theme.LaWalletTheme
+import io.lawallet.wallet.ui.theme.LocalTone
+import io.lawallet.wallet.ui.theme.Tone
 import io.lawallet.wallet.ui.theme.Lw
 import org.junit.Rule
 import org.junit.Test
@@ -30,7 +33,8 @@ class PayjoinProgressTest {
     private fun shot(name: String, run: PayjoinRun) {
         // The screen animates while a payjoin runs: step the clock by hand, or the rule never goes idle.
         rule.mainClock.autoAdvance = false
-        rule.setContent { LaWalletTheme { Box(Modifier.background(Lw.Background)) { PayjoinProgress(run, {}, {}) } } }
+        // Onchain screens run in the Bitcoin tone.
+        rule.setContent { LaWalletTheme { CompositionLocalProvider(LocalTone provides Tone.Bitcoin) { Box(Modifier.background(Lw.Night)) { PayjoinProgress(run, {}, {}) } } } }
         rule.mainClock.advanceTimeBy(1_500)
         rule.onRoot().captureRoboImage("src/test/screenshots/payjoin_$name.png")
     }

@@ -1,5 +1,10 @@
 package io.lawallet.wallet.ui.screens
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import io.lawallet.wallet.ui.components.BtnSize
+import io.lawallet.wallet.ui.theme.LwShape
+import io.lawallet.wallet.ui.theme.LocalTone
 import io.lawallet.wallet.ui.components.LoadingBox
 import io.lawallet.wallet.ui.components.toastError
 import io.lawallet.wallet.ui.components.ConfirmDialog
@@ -20,21 +25,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -53,9 +53,11 @@ import io.lawallet.wallet.ui.components.ErrorText
 import io.lawallet.wallet.ui.components.GlassIconButton
 import io.lawallet.wallet.core.ln.DestinationParser
 import io.lawallet.wallet.ui.components.GroupDivider
+import io.lawallet.wallet.ui.components.IconDisc
 import io.lawallet.wallet.ui.components.LwButton
 import io.lawallet.wallet.ui.components.LwIcon
 import io.lawallet.wallet.ui.components.MutedText
+import io.lawallet.wallet.ui.components.Pill
 import io.lawallet.wallet.ui.components.SettingsGroup
 import io.lawallet.wallet.ui.components.SettingsHeader
 import io.lawallet.wallet.ui.components.Spinner
@@ -64,8 +66,8 @@ import io.lawallet.wallet.ui.components.WalletMark
 import io.lawallet.wallet.ui.components.copyToClipboard
 import io.lawallet.wallet.ui.sharedAddress
 import io.lawallet.wallet.ui.theme.GlassLevel
-import io.lawallet.wallet.ui.theme.LocalBrand
 import io.lawallet.wallet.ui.theme.Lw
+import io.lawallet.wallet.ui.theme.LwType
 import io.lawallet.wallet.ui.theme.glass
 import kotlinx.coroutines.launch
 import androidx.lifecycle.Lifecycle
@@ -94,6 +96,7 @@ fun LightningAddressesScreen() {
     var acting by remember { mutableStateOf<WalletAddress?>(null) }
     var busy by remember { mutableStateOf<String?>(null) } // the username being changed
     val copied = stringResource(R.string.common_copied)
+    val tone = LocalTone.current
     suspend fun load() {
         val api = c.session.api.value
         runCatching { api.addresses() }.onSuccess { addresses = it; error = null; c.wallet.setAddresses(it) }.onFailure { error = it.message }
@@ -120,16 +123,16 @@ fun LightningAddressesScreen() {
             val primary = addresses?.firstOrNull { it.isPrimary } ?: addresses?.firstOrNull()
             val heroText = primary?.let(::full) ?: me?.lightningAddress
             Column(
-                Modifier.fillMaxWidth().sharedAddress().glass(RoundedCornerShape(24.dp)).padding(20.dp).testTag("addresses-hero"),
+                Modifier.fillMaxWidth().sharedAddress().glass(LwShape.Panel).padding(20.dp).testTag("addresses-hero"),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Box(Modifier.size(48.dp).glass(CircleShape, GlassLevel.Strong), contentAlignment = Alignment.Center) { LwIcon(L.drawable.lucide_ic_at_sign, size = 22.dp) }
+                IconDisc(L.drawable.lucide_ic_at_sign, size = 48.dp, tint = tone.light)
                 Spacer(Modifier.height(12.dp))
                 if (heroText != null) {
-                    Txt(heroText.substringBefore('@'), size = 24.sp, weight = FontWeight.SemiBold, maxLines = 1)
-                    Txt("@" + heroText.substringAfter('@'), size = 16.sp, weight = FontWeight.Medium, color = Lw.Foreground.copy(alpha = 0.6f), maxLines = 1)
+                    Txt(heroText.substringBefore('@'), maxLines = 1, style = LwType.Title)
+                    Txt("@" + heroText.substringAfter('@'), size = 16.sp, weight = FontWeight.Medium, color = Lw.Text2, maxLines = 1)
                     Spacer(Modifier.height(14.dp))
-                    LwButton(stringResource(R.string.common_copy), { context.copyToClipboard(heroText, copied) }, Modifier.testTag("addresses-copy"), BtnVariant.Secondary, height = 36.dp, icon = R.drawable.ic_copy)
+                    LwButton(stringResource(R.string.common_copy), { context.copyToClipboard(heroText, copied) }, Modifier.testTag("addresses-copy"), BtnVariant.Glass, size = BtnSize.Sm, icon = R.drawable.ic_copy)
                 } else if (addresses == null) Spinner() else MutedText(stringResource(R.string.addresses_empty))
             }
             val list = addresses
@@ -144,8 +147,8 @@ fun LightningAddressesScreen() {
         }
         LwButton(
             stringResource(R.string.addresses_add), { nav.navigate("${R0.CLAIM}?from=addresses&bonus=0") },
-            Modifier.fillMaxWidth().padding(16.dp).testTag("addresses-add"), BtnVariant.Theme, icon = L.drawable.lucide_ic_plus,
-        )
+            Modifier.fillMaxWidth().padding(16.dp).testTag("addresses-add"), BtnVariant.Primary, icon = L.drawable.lucide_ic_plus, size = BtnSize.Lg,
+)
     }
 
     acting?.let { a -> AddressMenu(a, full(a), wallets, { block -> change(a, block) }) { acting = null } }
@@ -186,14 +189,12 @@ internal fun AddressMenu(a: WalletAddress, full: String, wallets: List<RemoteWal
 /** username@domain, where its payments go, and a Primary pill. */
 @Composable
 private fun AddressRow(a: WalletAddress, full: String, busy: Boolean, onClick: () -> Unit) {
-    val brand = LocalBrand.current
+    val tone = LocalTone.current
     Row(
         Modifier.fillMaxWidth().clickable(enabled = !busy, onClick = onClick).padding(horizontal = 16.dp, vertical = 14.dp).testTag("address-${a.username}"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(40.dp).glass(CircleShape, GlassLevel.Strong), contentAlignment = Alignment.Center) {
-            LwIcon(L.drawable.lucide_ic_at_sign, size = 18.dp, tint = if (a.isPrimary) brand.t400 else Lw.MutedFg)
-        }
+        IconDisc(L.drawable.lucide_ic_at_sign, tint = if (a.isPrimary) tone.light else Lw.Text2)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Txt(full, size = 15.sp, weight = FontWeight.SemiBold, maxLines = 1)
@@ -203,18 +204,14 @@ private fun AddressRow(a: WalletAddress, full: String, busy: Boolean, onClick: (
                     "ALIAS", "PROXY_ALIAS" -> stringResource(R.string.addresses_forwardsTo, a.redirect ?: "—")
                     else -> stringResource(R.string.addresses_notReceiving)
                 },
-                size = 12.sp, color = if (a.mode == "IDLE") Lw.Orange else Lw.MutedFg, maxLines = 1,
+                size = 12.sp, color = if (a.mode == "IDLE") Lw.Warning else Lw.Text3, maxLines = 1,
             )
         }
         Spacer(Modifier.width(8.dp))
         when {
             busy -> Spinner(18.dp)
-            a.isPrimary -> Txt(
-                stringResource(R.string.remoteWallets_list_primary),
-                Modifier.glass(CircleShape, GlassLevel.Thin, tint = brand.t400.copy(alpha = 0.14f)).padding(horizontal = 9.dp, vertical = 3.dp),
-                size = 11.sp, weight = FontWeight.SemiBold, color = brand.t400,
-            )
-            else -> LwIcon(L.drawable.lucide_ic_chevron_right, size = 18.dp, tint = Lw.MutedFg)
+            a.isPrimary -> Pill(stringResource(R.string.remoteWallets_list_primary), tone.light)
+            else -> LwIcon(L.drawable.lucide_ic_chevron_right, size = 18.dp, tint = Lw.Text2)
         }
     }
 }
@@ -225,22 +222,22 @@ private fun AddressRow(a: WalletAddress, full: String, busy: Boolean, onClick: (
 private fun AddressActionsSheet(full: String, isPrimary: Boolean, onDismiss: () -> Unit, onCopy: () -> Unit, onPrimary: () -> Unit, onReceiveInto: () -> Unit, onRedirect: () -> Unit, onDelete: () -> Unit) {
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
-    val brand = LocalBrand.current
+    val tone = LocalTone.current
     fun then(action: () -> Unit) { scope.launch { state.hide() }.invokeOnCompletion { action() } }
     LwBottomSheet(onDismiss, "address-menu", state) {
         Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 16.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Txt(full.substringBefore('@'), size = 19.sp, weight = FontWeight.SemiBold, maxLines = 1)
-                Txt("@" + full.substringAfter('@'), size = 14.sp, color = Lw.MutedFg, maxLines = 1)
+                Txt("@" + full.substringAfter('@'), size = 14.sp, color = Lw.Text2, maxLines = 1)
             }
             // Copy sits with the address it copies; the sheet stays open.
             GlassIconButton(R.drawable.ic_copy, onCopy, Modifier.testTag("address-menu-copy"), size = 40.dp, contentDescription = stringResource(R.string.common_copy))
         }
         Box(Modifier.fillMaxWidth().padding(vertical = 8.dp).height(1.dp).background(Color.White.copy(alpha = 0.08f)))
-        if (!isPrimary) SheetAction(L.drawable.lucide_ic_circle_check, stringResource(R.string.addresses_setPrimary), brand.t400, "address-menu-primary") { then(onPrimary) }
-        SheetAction(L.drawable.lucide_ic_wallet, stringResource(R.string.addresses_receiveInto), Lw.Foreground, "address-menu-wallet") { then(onReceiveInto) }
-        SheetAction(L.drawable.lucide_ic_forward, stringResource(R.string.addresses_redirect), Lw.Foreground, "address-menu-redirect") { then(onRedirect) }
-        SheetAction(L.drawable.lucide_ic_trash_2, stringResource(R.string.addresses_delete), Lw.Red, "address-menu-delete", Lw.Red) { then(onDelete) }
+        if (!isPrimary) SheetAction(L.drawable.lucide_ic_circle_check, stringResource(R.string.addresses_setPrimary), tone.light, "address-menu-primary") { then(onPrimary) }
+        SheetAction(L.drawable.lucide_ic_wallet, stringResource(R.string.addresses_receiveInto), Lw.Text, "address-menu-wallet") { then(onReceiveInto) }
+        SheetAction(L.drawable.lucide_ic_forward, stringResource(R.string.addresses_redirect), Lw.Text, "address-menu-redirect") { then(onRedirect) }
+        SheetAction(L.drawable.lucide_ic_trash_2, stringResource(R.string.addresses_delete), Lw.Danger, "address-menu-delete", Lw.Danger) { then(onDelete) }
         Spacer(Modifier.height(16.dp).navigationBarsPadding())
     }
 }
@@ -257,7 +254,7 @@ internal fun WalletPickerSheet(
     trailing: (@Composable (RemoteWallet) -> Unit)? = null, onPick: (RemoteWallet) -> Unit,
 ) {
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val brand = LocalBrand.current
+    val tone = LocalTone.current
     LwBottomSheet(onDismiss, tag, state) {
         Txt(title, Modifier.padding(horizontal = 24.dp, vertical = 12.dp), size = 17.sp, weight = FontWeight.SemiBold)
         if (wallets.isEmpty()) MutedText(stringResource(R.string.remoteWallets_list_emptyTitle), Modifier.padding(24.dp))
@@ -266,12 +263,12 @@ internal fun WalletPickerSheet(
                 Modifier.fillMaxWidth().clickable { onPick(w) }.padding(horizontal = 24.dp, vertical = 14.dp).testTag("pick-wallet-${w.name}"),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).glass(RoundedCornerShape(12.dp), GlassLevel.Thin), contentAlignment = Alignment.Center) { WalletMark(w.isLncurl, 20.dp) }
+                Box(Modifier.size(40.dp).glass(LwShape.Tile, GlassLevel.Thin), contentAlignment = Alignment.Center) { WalletMark(w.isLncurl, 20.dp) }
                 Spacer(Modifier.width(14.dp))
                 Txt(w.name, Modifier.weight(1f), size = 16.sp, weight = FontWeight.Medium, maxLines = 1)
                 trailing?.invoke(w)
                 // Same width checked or not, so the rows' trailing content lines up.
-                Box(Modifier.size(20.dp)) { if (w.id == currentId) LwIcon(L.drawable.lucide_ic_check, size = 20.dp, tint = brand.t400) }
+                Box(Modifier.size(20.dp)) { if (w.id == currentId) LwIcon(L.drawable.lucide_ic_check, size = 20.dp, tint = tone.light) }
             }
         }
         Spacer(Modifier.height(16.dp).navigationBarsPadding())

@@ -1,6 +1,14 @@
 package io.lawallet.wallet.ui.screens
 
-import io.lawallet.wallet.ui.components.lwFieldColors
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import io.lawallet.wallet.ui.components.BtnSize
+import io.lawallet.wallet.ui.theme.LwShape
+import io.lawallet.wallet.ui.components.LwField
+import io.lawallet.wallet.ui.components.MonoLabel
+import io.lawallet.wallet.ui.theme.LocalTone
+import io.lawallet.wallet.ui.theme.litFill
+import androidx.compose.runtime.CompositionLocalProvider
 import android.nfc.NfcAdapter
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -21,19 +29,15 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -51,7 +55,6 @@ import io.lawallet.wallet.ui.theme.GlassLevel
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.border
@@ -105,9 +108,11 @@ fun ReceiveScreen(start: Int) {
         ScreenHeader(stringResource(R.string.receive_title), { nav.popBackStack() }, close = true)
         ReceiveTabs(pager)
         androidx.compose.foundation.pager.HorizontalPager(pager, Modifier.weight(1f).testTag("receive-pages"), beyondViewportPageCount = 1) { page ->
-            Box(Modifier.fillMaxSize()) {
-                PageWatermark(page, { pager.currentPage - page + pager.currentPageOffsetFraction }, { 0f })
-                Column(Modifier.fillMaxSize()) { if (page == ONCHAIN) OnchainReceivePage() else LightningReceivePage() }
+            CompositionLocalProvider(LocalTone provides PAGE_TONES[page]) {
+                Box(Modifier.fillMaxSize()) {
+                    PageWatermark(page, { pager.currentPage - page + pager.currentPageOffsetFraction }, { 0f })
+                    Column(Modifier.fillMaxSize()) { if (page == ONCHAIN) OnchainReceivePage() else LightningReceivePage() }
+                }
             }
         }
     }
@@ -122,12 +127,8 @@ private fun ReceiveTabs(pager: androidx.compose.foundation.pager.PagerState) {
         Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().height(52.dp).glass(CircleShape, GlassLevel.Thin).padding(4.dp).testTag("receive-tabs"),
     ) {
         val half = maxWidth / 2
-        Box(Modifier.width(half).fillMaxHeight().graphicsLayer { translationX = pos().coerceIn(0f, 1f) * half.toPx() }.drawBehind {
-            val tone = androidx.compose.ui.graphics.lerp(PAGE_TONES[ONCHAIN], PAGE_TONES[LIGHTNING], pos().coerceIn(0f, 1f))
-            val r = androidx.compose.ui.geometry.CornerRadius(size.height / 2)
-            drawRoundRect(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(tone.copy(alpha = 0.42f), tone.copy(alpha = 0.22f))), cornerRadius = r)
-            drawRoundRect(tone.copy(alpha = 0.7f), cornerRadius = r, style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()))
-        })
+        Box(Modifier.width(half).fillMaxHeight().graphicsLayer { translationX = pos().coerceIn(0f, 1f) * half.toPx() }
+            .litFill { androidx.compose.ui.graphics.lerp(PAGE_TONES[ONCHAIN].base, PAGE_TONES[LIGHTNING].base, pos().coerceIn(0f, 1f)) })
         Row(Modifier.fillMaxSize()) {
             listOf(Triple(ONCHAIN, L.drawable.lucide_ic_bitcoin, R.string.receive_tab_onchain), Triple(LIGHTNING, L.drawable.lucide_ic_zap, R.string.receive_tab_lightning)).forEach { (page, icon, label) ->
                 Row(
@@ -135,7 +136,7 @@ private fun ReceiveTabs(pager: androidx.compose.foundation.pager.PagerState) {
                         .graphicsLayer { alpha = 0.55f + 0.45f * HomePager.weight(page, pos()) }.testTag("receive-tab-$page"),
                     horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    LwIcon(icon, size = 18.dp, tint = Lw.Foreground)
+                    LwIcon(icon, size = 18.dp, tint = Lw.Text)
                     Spacer(Modifier.width(8.dp))
                     Txt(stringResource(label), size = 15.sp, weight = FontWeight.SemiBold)
                 }
@@ -150,12 +151,12 @@ internal data class ReceiveAction(val icon: Int, val label: String, val tag: Str
 @Composable
 internal fun ReceiveActions(actions: List<ReceiveAction>) = Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
     actions.forEach { a ->
-        Column(Modifier.width(80.dp).clip(RoundedCornerShape(20.dp)).clickable(enabled = !a.loading, onClick = a.onClick).padding(vertical = 6.dp).testTag(a.tag), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(Modifier.width(80.dp).clip(LwShape.Control).clickable(enabled = !a.loading, onClick = a.onClick).padding(vertical = 6.dp).testTag(a.tag), horizontalAlignment = Alignment.CenterHorizontally) {
             Box(Modifier.size(56.dp).glass(CircleShape, GlassLevel.Regular), contentAlignment = Alignment.Center) {
                 if (a.loading) Spinner(20.dp) else LwIcon(a.icon, size = 22.dp)
             }
             Spacer(Modifier.height(8.dp))
-            Txt(a.label, size = 12.sp, weight = FontWeight.Medium, color = Lw.Foreground.copy(alpha = 0.85f), align = TextAlign.Center, maxLines = 2, lineHeight = 15.sp)
+            Txt(a.label, size = 12.sp, weight = FontWeight.Medium, color = Lw.Text2, align = TextAlign.Center, maxLines = 2, lineHeight = 15.sp)
         }
     }
 }
@@ -165,32 +166,32 @@ internal fun ReceiveActions(actions: List<ReceiveAction>) = Row(Modifier.fillMax
  * in the middle (error correction Q leaves room for it). Tap copies. A payment arriving flashes its amount over it.
  */
 @Composable
-internal fun BigQr(data: String?, tone: Color, mark: Int, credit: String?, onTap: () -> Unit) {
+internal fun BigQr(data: String?, tone: Color, mark: Int, credit: String?, markTint: Color = tone, onTap: () -> Unit) {
     val bmp by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, data) {
         value = data?.let { d -> kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { qrBitmap(d, com.google.zxing.qrcode.decoder.ErrorCorrectionLevel.Q).asImageBitmap() } }
     }
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
         val side = (maxWidth - 24.dp).coerceAtMost(340.dp)
         Box(
-            Modifier.size(side).glass(RoundedCornerShape(36.dp), GlassLevel.Regular, tint = tone.copy(alpha = 0.10f))
-                .border(1.dp, androidx.compose.ui.graphics.Brush.verticalGradient(listOf(tone.copy(alpha = 0.55f), tone.copy(alpha = 0.10f))), RoundedCornerShape(36.dp)).padding(12.dp),
+            Modifier.size(side).glass(LwShape.Card, GlassLevel.Regular, tint = tone.copy(alpha = 0.10f))
+                .border(1.dp, androidx.compose.ui.graphics.Brush.verticalGradient(listOf(tone.copy(alpha = 0.55f), tone.copy(alpha = 0.10f))), LwShape.Card).padding(8.dp),
         ) {
             Box(
-                Modifier.fillMaxSize().clip(RoundedCornerShape(26.dp)).background(Color.White).clickable(onClickLabel = stringResource(R.string.common_copy), onClick = onTap).padding(18.dp).testTag("qr"),
+                Modifier.fillMaxSize().clip(LwShape.Panel).background(Color.White).clickable(onClickLabel = stringResource(R.string.common_copy), onClick = onTap).padding(18.dp).testTag("qr"),
                 contentAlignment = Alignment.Center,
             ) {
                 val b = bmp
                 if (b == null) Spinner(color = Color.Black)
                 else {
                     androidx.compose.foundation.Image(b, null, Modifier.fillMaxSize().testTag("qr-image"), filterQuality = androidx.compose.ui.graphics.FilterQuality.None)
-                    Box(Modifier.fillMaxSize(0.2f).clip(CircleShape).background(Color.White).padding(5.dp).clip(CircleShape).background(tone), contentAlignment = Alignment.Center) {
+                    Box(Modifier.fillMaxSize(0.2f).clip(CircleShape).background(Color.White).padding(5.dp).clip(CircleShape).background(markTint), contentAlignment = Alignment.Center) {
                         LwIcon(mark, Modifier.fillMaxSize(0.56f), tint = Color.White)
                     }
                 }
             }
         }
         androidx.compose.animation.AnimatedVisibility(credit != null, Modifier.padding(top = 20.dp), enter = fadeIn() + slideInVertically { it / 2 }, exit = fadeOut()) {
-            Txt(credit.orEmpty(), Modifier.clip(RoundedCornerShape(50)).background(Lw.Green).padding(horizontal = 16.dp, vertical = 8.dp), size = 18.sp, weight = FontWeight.SemiBold, color = Color.White)
+            Txt(credit.orEmpty(), Modifier.clip(LwShape.Pill).background(Lw.Success).padding(horizontal = 16.dp, vertical = 8.dp), size = 18.sp, weight = FontWeight.SemiBold, color = Lw.Night)
         }
     }
 }
@@ -213,7 +214,7 @@ private fun ColumnScope.LightningReceivePage() {
         Spacer(Modifier.height(4.dp))
         if (address != null) {
             // Lowercase: an address gains nothing from QR alphanumeric mode ("@" is outside it), and some wallets reject an uppercased one.
-            BigQr("lightning:$address", PAGE_TONES[LIGHTNING], L.drawable.lucide_ic_zap, credit?.let { "+" + Currencies.formatSats(it) + " sats" }) { context.copyToClipboard(address, copied) }
+            BigQr("lightning:$address", PAGE_TONES[LIGHTNING].base, L.drawable.lucide_ic_zap, credit?.let { "+" + Currencies.formatSats(it) + " sats" }) { context.copyToClipboard(address, copied) }
             AddressHero(address)
             ReceiveActions(listOf(
                 ReceiveAction(R.drawable.ic_copy, stringResource(R.string.common_copy), "receive-copy") { context.copyToClipboard(address, copied) },
@@ -223,7 +224,7 @@ private fun ColumnScope.LightningReceivePage() {
         } else if (me != null) {
             Spacer(Modifier.height(40.dp))
             MutedText(stringResource(R.string.receive_noAddress), align = TextAlign.Center)
-            LwButton(stringResource(R.string.receive_claimUsername), { nav.navigate("${R0.CLAIM}?from=&bonus=0") }, Modifier.fillMaxWidth(), BtnVariant.Secondary)
+            LwButton(stringResource(R.string.receive_claimUsername), { nav.navigate("${R0.CLAIM}?from=&bonus=0") }, Modifier.fillMaxWidth(), BtnVariant.Glass)
         } else { Spacer(Modifier.height(80.dp)); Spinner() }
         Spacer(Modifier.height(16.dp))
     }
@@ -235,16 +236,16 @@ private fun AddressHero(address: String) {
     val context = LocalContext.current
     val copied = stringResource(R.string.common_copied)
     Column(
-        Modifier.clip(RoundedCornerShape(20.dp)).clickable(onClickLabel = stringResource(R.string.common_copy)) { context.copyToClipboard(address, copied) }
+        Modifier.clip(LwShape.Control).clickable(onClickLabel = stringResource(R.string.common_copy)) { context.copyToClipboard(address, copied) }
             .padding(horizontal = 12.dp, vertical = 4.dp).testTag("receive-address"),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Txt(stringResource(R.string.receive_yourAddress), size = 13.sp, weight = FontWeight.Medium, color = Lw.MutedFg)
-        Spacer(Modifier.height(4.dp))
+        MonoLabel(stringResource(R.string.receive_yourAddress))
+        Spacer(Modifier.height(6.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             // Username leads and may ellipsize; the domain never truncates.
             Txt(address.substringBefore('@'), Modifier.weight(1f, fill = false), size = 26.sp, weight = FontWeight.SemiBold, maxLines = 1, letterSpacing = (-0.4).sp)
-            Txt("@" + address.substringAfter('@'), size = 26.sp, weight = FontWeight.Medium, color = PAGE_TONES[LIGHTNING], maxLines = 1, letterSpacing = (-0.4).sp)
+            Txt("@" + address.substringAfter('@'), size = 26.sp, weight = FontWeight.Medium, color = LocalTone.current.light, maxLines = 1, letterSpacing = (-0.4).sp)
         }
     }
 }
@@ -271,7 +272,7 @@ fun ReceiveAmountScreen() {
                 if (code != "SAT") MutedText(stringResource(R.string.common_sats, Currencies.formatSats(sats ?: 0)))
                 CurrencyToggle(currencies.active, code, { next -> raw = Currencies.inputFromSats(sats, next, rates); code = next })
             }
-            OutlinedTextField(note, { note = it.take(140) }, Modifier.fillMaxWidth(), enabled = !loading, placeholder = { Txt(stringResource(R.string.receive_notePlaceholder), color = Lw.MutedFg) }, singleLine = true, shape = RoundedCornerShape(12.dp), colors = lwFieldColors())
+            LwField(note, { note = it.take(140) }, Modifier.fillMaxWidth(), enabled = !loading, placeholder = { Txt(stringResource(R.string.receive_notePlaceholder), size = 16.sp, color = Lw.Text3) }, singleLine = true)
             AmountKeypad(raw, { raw = it }, Currencies.keypadMode(code), Modifier.weight(1f).fillMaxWidth(), enabled = !loading)
             ErrorText(error, Modifier.fillMaxWidth())
         }
@@ -289,7 +290,7 @@ fun ReceiveAmountScreen() {
                     loading = false
                 }
             },
-            Modifier.fillMaxWidth().padding(16.dp).testTag("receive-continue"), BtnVariant.Theme, enabled = sats != null, loading = loading,
+            Modifier.fillMaxWidth().padding(16.dp).testTag("receive-continue"), BtnVariant.Primary, enabled = sats != null, loading = loading, size = BtnSize.Lg,
         )
     }
 }
@@ -346,14 +347,14 @@ fun ReceiveInvoiceScreen() {
             r.description?.let { MutedText(it, align = TextAlign.Center) }
             QrDisplay("lightning:$bolt11".uppercase(), null, copyValue = bolt11)
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Spinner(14.dp, Lw.MutedFg); Spacer(Modifier.width(8.dp)); MutedText(stringResource(R.string.receive_waitingPayment))
+                Spinner(14.dp, LocalTone.current.light); Spacer(Modifier.width(8.dp)); MutedText(stringResource(R.string.receive_waitingPayment))
             }
-            Row(Modifier.fillMaxWidth().glass(RoundedCornerShape(16.dp)).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                LwIcon(L.drawable.lucide_ic_nfc, size = 20.dp, tint = Lw.MutedFg)
+            Row(Modifier.fillMaxWidth().glass(LwShape.Control).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                LwIcon(L.drawable.lucide_ic_nfc, size = 20.dp, tint = Lw.Text2)
                 Spacer(Modifier.width(10.dp))
                 Txt(
                     nfcState ?: when { nfc == null -> stringResource(R.string.receive_nfc_unsupported); !nfc.isEnabled -> stringResource(R.string.nfc_off); else -> stringResource(R.string.receive_nfc_scanning) },
-                    Modifier.weight(1f), size = 13.sp, color = Lw.MutedFg,
+                    Modifier.weight(1f), size = 13.sp, color = Lw.Text2,
                 )
             }
             ErrorText(nfcError, Modifier.fillMaxWidth())

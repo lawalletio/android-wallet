@@ -1,5 +1,10 @@
 package io.lawallet.wallet.ui.screens
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import io.lawallet.wallet.ui.components.BtnSize
+import io.lawallet.wallet.ui.theme.LwShape
+import io.lawallet.wallet.ui.theme.LocalTone
 import io.lawallet.wallet.ui.components.LoadingBox
 import io.lawallet.wallet.ui.components.EmptyState
 import io.lawallet.wallet.ui.components.AmountDisplay
@@ -7,7 +12,6 @@ import io.lawallet.wallet.ui.components.FieldCaption
 import io.lawallet.wallet.ui.components.Pill
 import io.lawallet.wallet.ui.components.TabSwitch
 import io.lawallet.wallet.ui.components.TextPrompt
-import io.lawallet.wallet.ui.components.lwFieldColors
 import io.lawallet.wallet.ui.components.toastError
 import io.lawallet.wallet.ui.components.ConfirmDialog
 import io.lawallet.wallet.ui.components.DialogTitle
@@ -49,28 +53,23 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import io.lawallet.wallet.ui.components.LwAlertDialog
 import io.lawallet.wallet.ui.components.ModalAction
 import io.lawallet.wallet.ui.components.GlassIconButton
 import io.lawallet.wallet.ui.components.autoFocus
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.border
 import androidx.compose.ui.semantics.Role
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -96,6 +95,9 @@ import io.lawallet.wallet.ui.LocalNav
 import io.lawallet.wallet.ui.R0
 import io.lawallet.wallet.ui.goHome
 import io.lawallet.wallet.ui.components.BtnVariant
+import io.lawallet.wallet.ui.components.IconDisc
+import io.lawallet.wallet.ui.components.LwField
+import io.lawallet.wallet.ui.components.MonoLabel
 import io.lawallet.wallet.ui.components.ErrorText
 import io.lawallet.wallet.ui.components.GroupDivider
 import io.lawallet.wallet.ui.components.LwButton
@@ -110,10 +112,10 @@ import io.lawallet.wallet.ui.components.Spinner
 import io.lawallet.wallet.ui.components.Txt
 import io.lawallet.wallet.ui.components.copyToClipboard
 import io.lawallet.wallet.ui.components.toast
-import io.lawallet.wallet.ui.theme.LocalBrand
 import io.lawallet.wallet.ui.theme.Lw
 import io.lawallet.wallet.ui.theme.GlassLevel
 import io.lawallet.wallet.ui.theme.Glass
+import io.lawallet.wallet.ui.theme.card
 import io.lawallet.wallet.ui.theme.glass
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
@@ -168,8 +170,8 @@ fun RemoteWalletsScreen() {
                     val active = list.filter { it.isActive }
                     val total = active.mapNotNull { balances[it.id] }.sum()
                     val totalReady = active.all { balances.containsKey(it.id) }
-                    Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(28.dp)).padding(vertical = 24.dp, horizontal = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Txt(stringResource(R.string.rw_total_balance), size = 14.sp, weight = FontWeight.Medium, color = Lw.MutedFg)
+                    Column(Modifier.fillMaxWidth().card().padding(vertical = 24.dp, horizontal = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        MonoLabel(stringResource(R.string.rw_total_balance))
                         Spacer(Modifier.height(4.dp))
                         AmountDisplay(if (totalReady) Currencies.formatSats(total) else "—", "sats", size = 40.sp, unitSize = 16.sp, figureTag = "wallets-total")
                         Spacer(Modifier.height(4.dp))
@@ -177,7 +179,7 @@ fun RemoteWalletsScreen() {
                     }
                     list.sortedWith(compareByDescending<RemoteWallet> { it.isDefault }.thenBy { !it.isActive }).forEach { w ->
                         key(w.id) {
-                            NewWalletEntrance(w.id == newId, RoundedCornerShape(24.dp)) {
+                            NewWalletEntrance(w.id == newId, LwShape.Panel) {
                                 WalletCard(w, if (w.isActive) balances[w.id] else null, loading = w.isActive && !balances.containsKey(w.id)) { nav.navigate(R0.remoteWallet(w.id)) }
                             }
                         }
@@ -185,7 +187,7 @@ fun RemoteWalletsScreen() {
                 }
             }
         }
-        LwButton(stringResource(R.string.rw_add), { nav.navigate(R0.REMOTE_WALLET_ADD) }, Modifier.fillMaxWidth().padding(16.dp).testTag("add-wallet"), BtnVariant.Theme, icon = L.drawable.lucide_ic_plus)
+        LwButton(stringResource(R.string.rw_add), { nav.navigate(R0.REMOTE_WALLET_ADD) }, Modifier.fillMaxWidth().padding(16.dp).testTag("add-wallet"), BtnVariant.Primary, icon = L.drawable.lucide_ic_plus, size = BtnSize.Lg)
     }
 }
 
@@ -198,7 +200,7 @@ internal fun rememberNewWallet(): String? {
 
 /**
  * A just-added wallet's card: once [start] returns (the screen has landed), it rises in from below on a soft spring,
- * growing into place, while a brand-coloured halo blooms behind it and fades.
+ * growing into place, while a halo in the page tone blooms behind it and fades.
  */
 @Composable
 internal fun NewWalletEntrance(isNew: Boolean, shape: Shape, start: suspend () -> Unit = { delay(320) }, ready: Boolean = true, content: @Composable () -> Unit) {
@@ -217,7 +219,7 @@ internal fun NewWalletEntrance(isNew: Boolean, shape: Shape, start: suspend () -
         halo.animateTo(1f, tween(320, easing = FastOutSlowInEasing))
         halo.animateTo(0f, tween(1100, delayMillis = 450, easing = LinearOutSlowInEasing))
     }
-    val tint = LocalBrand.current.t400
+    val tint = LocalTone.current.base
     Box(
         Modifier
             .graphicsLayer {
@@ -237,12 +239,12 @@ internal fun NewWalletEntrance(isNew: Boolean, shape: Shape, start: suspend () -
 
 @Composable
 private fun WalletCard(w: RemoteWallet, balance: Long?, loading: Boolean, onClick: () -> Unit) {
-    val brand = LocalBrand.current
+    val tone = LocalTone.current
     val lncurl = w.isLncurl
     val accent = walletAccent(w)
     val dim = !w.isActive
     Row(
-        Modifier.fillMaxWidth().glass(RoundedCornerShape(24.dp), tint = if (w.isDefault) brand.t400.copy(alpha = 0.08f) else null)
+        Modifier.fillMaxWidth().card(LwShape.Panel)
             .clickable(onClick = onClick).padding(16.dp).testTag("wallet-${w.name}"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -251,13 +253,13 @@ private fun WalletCard(w: RemoteWallet, balance: Long?, loading: Boolean, onClic
         }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
-            Txt(w.name, size = 16.sp, weight = FontWeight.Medium, maxLines = 1, color = if (dim) Lw.MutedFg else Lw.Foreground)
+            Txt(w.name, size = 16.sp, weight = FontWeight.Medium, maxLines = 1, color = if (dim) Lw.Text2 else Lw.Text)
             Spacer(Modifier.height(6.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (w.isDefault) Pill(stringResource(R.string.remoteWallets_list_primary), brand.t400)
+                if (w.isDefault) Pill(stringResource(R.string.remoteWallets_list_primary), tone.light)
                 when (w.status) {
-                    "DEAD" -> Pill(stringResource(R.string.rw_dead), Lw.Red)
-                    "DISABLED" -> Pill(stringResource(R.string.remoteWallets_paused), Lw.MutedFg)
+                    "DEAD" -> Pill(stringResource(R.string.rw_dead), Lw.Danger)
+                    "DISABLED" -> Pill(stringResource(R.string.remoteWallets_paused), Lw.Text2)
                     else -> Pill(if (lncurl) "LNCurl" else "NWC", accent)
                 }
             }
@@ -268,13 +270,13 @@ private fun WalletCard(w: RemoteWallet, balance: Long?, loading: Boolean, onClic
                 loading -> Spinner()
                 balance != null -> {
                     Txt(Currencies.formatSats(balance), size = 18.sp, weight = FontWeight.SemiBold, modifier = Modifier.testTag("wallet-balance-${w.name}"))
-                    Txt("sats", size = 12.sp, color = Lw.MutedFg)
+                    Txt("sats", size = 12.sp, color = Lw.Text3)
                 }
-                else -> Txt("—", size = 18.sp, color = Lw.MutedFg)
+                else -> Txt("—", size = 18.sp, color = Lw.Text2)
             }
         }
         Spacer(Modifier.width(4.dp))
-        LwIcon(L.drawable.lucide_ic_chevron_right, size = 18.dp, tint = Lw.MutedFg)
+        LwIcon(L.drawable.lucide_ic_chevron_right, size = 18.dp, tint = Lw.Text2)
     }
 }
 
@@ -379,15 +381,24 @@ fun AddRemoteWalletScreen(initialStep: String? = null) {
                         scanning = false; conn = raw.trim()
                         error = if (runCatching { NwcUri.parse(conn) }.isFailure) invalid else null
                     }
-                    OutlinedTextField(conn, { conn = it.trim(); error = null }, Modifier.fillMaxWidth().testTag("wallet-nwc"), enabled = !busy, label = { Txt(stringResource(R.string.rw_connection)) }, placeholder = { Txt(stringResource(R.string.rw_connection_hint), color = Lw.MutedFg) }, colors = lwFieldColors(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), maxLines = 3,
-                        trailingIcon = { Box(Modifier.size(40.dp).clickable(enabled = !busy) { scanning = !scanning; error = null }.testTag("wallet-scan"), contentAlignment = Alignment.Center) { LwIcon(if (scanning) L.drawable.lucide_ic_x else L.drawable.lucide_ic_scan_qr_code, size = 20.dp, tint = Lw.MutedFg, contentDescription = stringResource(R.string.shared_nav_scan)) } })
-                    OutlinedTextField(name, { name = it.take(64) }, Modifier.fillMaxWidth().testTag("wallet-name"), enabled = !busy, label = { Txt(stringResource(R.string.rw_name_optional)) }, placeholder = { Txt(derivedName, color = Lw.MutedFg) }, singleLine = true, colors = lwFieldColors())
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FieldCaption(stringResource(R.string.rw_connection))
+                        LwField(conn, { conn = it.trim(); error = null }, Modifier.fillMaxWidth().testTag("wallet-nwc"), enabled = !busy, placeholder = { Txt(stringResource(R.string.rw_connection_hint), color = Lw.Text3) },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), maxLines = 3,
+                            trailingIcon = { Box(Modifier.size(40.dp).clickable(enabled = !busy) { scanning = !scanning; error = null }.testTag("wallet-scan"), contentAlignment = Alignment.Center) { LwIcon(if (scanning) L.drawable.lucide_ic_x else L.drawable.lucide_ic_scan_qr_code, size = 20.dp, tint = Lw.Text2, contentDescription = stringResource(R.string.shared_nav_scan)) } }, label = stringResource(R.string.rw_connection))
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FieldCaption(stringResource(R.string.rw_name_optional))
+                        LwField(name, { name = it.take(64) }, Modifier.fillMaxWidth().testTag("wallet-name"), enabled = !busy, placeholder = { Txt(derivedName, color = Lw.Text3) }, singleLine = true, label = stringResource(R.string.rw_name_optional))
+                    }
                     SettingsGroup { SettingsSwitchRow(stringResource(R.string.rw_make_primary), primary, { primaryTouched = true; primary = it }, enabled = !busy) }
                 }
                 "lncurl" -> {
                     MutedText(stringResource(R.string.rw_lncurl_body))
-                    OutlinedTextField(name, { name = it.take(64) }, Modifier.fillMaxWidth().autoFocus().testTag("wallet-name"), enabled = !busy, label = { Txt(stringResource(R.string.rw_name)) }, singleLine = true, colors = lwFieldColors())
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FieldCaption(stringResource(R.string.rw_name))
+                        LwField(name, { name = it.take(64) }, Modifier.fillMaxWidth().autoFocus().testTag("wallet-name"), enabled = !busy, singleLine = true, label = stringResource(R.string.rw_name))
+                    }
                     SettingsGroup { SettingsSwitchRow(stringResource(R.string.rw_make_primary), primary, { primaryTouched = true; primary = it }, enabled = !busy) }
                 }
             }
@@ -404,7 +415,7 @@ fun AddRemoteWalletScreen(initialStep: String? = null) {
                     nav.popBackStack()
                 }
                 else submit { c.remoteWallets.withFreeName(name.ifBlank { derivedName }) { c.session.api.value.createNwcWallet(it, conn, "SEND_RECEIVE", primary) } }
-            }, Modifier.fillMaxWidth().padding(16.dp).testTag("wallet-connect"), BtnVariant.Theme, enabled = !busy && conn.isNotBlank(), loading = busy)
+            }, Modifier.fillMaxWidth().padding(16.dp).testTag("wallet-connect"), BtnVariant.Primary, enabled = !busy && conn.isNotBlank(), loading = busy, size = BtnSize.Lg)
             "lncurl" -> LwButton(stringResource(R.string.rw_create), {
                 val n = name.ifBlank { null }; val pr = provider; val p = primary
                 if (fromHome) {
@@ -413,7 +424,7 @@ fun AddRemoteWalletScreen(initialStep: String? = null) {
                     nav.popBackStack()
                 } else submit { c.remoteWallets.createLncurl(pr, n, p) }
             },
-                Modifier.fillMaxWidth().padding(16.dp).testTag("create-lncurl"), BtnVariant.Theme, enabled = !busy, loading = busy, icon = L.drawable.lucide_ic_zap)
+                Modifier.fillMaxWidth().padding(16.dp).testTag("create-lncurl"), BtnVariant.Primary, enabled = !busy, loading = busy, icon = L.drawable.lucide_ic_zap, size = BtnSize.Lg)
         }
     }
 }
@@ -426,10 +437,10 @@ internal fun AddWalletChoices(onNwc: () -> Unit, onLncurl: () -> Unit, onPlugin:
     var provider by remember { mutableStateOf(c.prefs.lncurlProvider ?: Lncurl.DEFAULT) }
     val plugins = addablePluginWallets()
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        LwButton(stringResource(R.string.rw_import_nwc), onNwc, Modifier.fillMaxWidth().testTag("add-nwc"), BtnVariant.Theme, height = 60.dp, leading = { WalletMark(lncurl = false, size = 24.dp) })
+        LwButton(stringResource(R.string.rw_import_nwc), onNwc, Modifier.fillMaxWidth().testTag("add-nwc"), BtnVariant.Primary, size = BtnSize.Lg, leading = { WalletMark(lncurl = false, size = 24.dp) })
         if (settings?.lncurlEnabled == true) Column {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                LwButton(stringResource(R.string.rw_create_disposable), onLncurl, Modifier.weight(1f).testTag("add-lncurl"), BtnVariant.Secondary, height = 60.dp, leading = { WalletMark(lncurl = true, size = 22.dp) })
+                LwButton(stringResource(R.string.rw_create_disposable), onLncurl, Modifier.weight(1f).testTag("add-lncurl"), BtnVariant.Glass, size = BtnSize.Lg, leading = { WalletMark(lncurl = true, size = 22.dp) })
                 LncurlProviderMenu(provider) { provider = it; c.prefs.lncurlProvider = it }
             }
             MutedText(stringResource(R.string.rw_lncurl_via, Lncurl.host(provider)), Modifier.padding(start = 6.dp, top = 6.dp))
@@ -437,7 +448,7 @@ internal fun AddWalletChoices(onNwc: () -> Unit, onLncurl: () -> Unit, onPlugin:
         // An enabled wallet plugin (Settings → Plugins) is one more kind of wallet: picking it signs in to it.
         plugins.forEach { p ->
             LwButton(stringResource(R.string.plugins_create_wallet, p.manifest.name), { onPlugin(p) }, Modifier.fillMaxWidth().testTag("add-plugin-${p.id}"),
-                BtnVariant.Secondary, height = 60.dp, leading = { PluginIcon(p.id, url = p.candidate.iconUrl, size = 24.dp) })
+                BtnVariant.Glass, size = BtnSize.Lg, leading = { PluginIcon(p.id, url = p.candidate.iconUrl, size = 24.dp) })
         }
     }
 }
@@ -448,33 +459,32 @@ private fun LncurlProviderMenu(selected: String, onPick: (String) -> Unit) {
     val context = LocalContext.current
     var open by remember { mutableStateOf(false) }
     var adding by remember { mutableStateOf(false) }
-    val brand = LocalBrand.current
-    val shape = RoundedCornerShape(if (brand.radius == 0.dp) 0.dp else (brand.radius + 4.dp).coerceAtMost(30.dp))
+    val tone = LocalTone.current
     val label = stringResource(R.string.rw_lncurl_provider)
     val options = Lncurl.PRESETS + listOfNotNull((Lncurl.host(selected) to selected).takeIf { Lncurl.PRESETS.none { p -> p.second == selected } })
     Box {
         Box(
-            Modifier.size(60.dp).glass(shape).clickable(role = Role.Button) { open = true }.semantics { contentDescription = label }.testTag("lncurl-provider"),
+            Modifier.size(56.dp).glass(LwShape.Pill, GlassLevel.Strong).clip(LwShape.Pill).clickable(role = Role.Button) { open = true }.semantics { contentDescription = label }.testTag("lncurl-provider"),
             contentAlignment = Alignment.Center,
         ) { LwIcon(L.drawable.lucide_ic_chevron_down, size = 20.dp) }
-        androidx.compose.material3.DropdownMenu(open, { open = false }, containerColor = Glass.Dialog, shape = RoundedCornerShape(16.dp)) {
+        androidx.compose.material3.DropdownMenu(open, { open = false }, containerColor = Glass.Dialog, shape = LwShape.Control) {
             options.forEach { (name, url) ->
                 androidx.compose.material3.DropdownMenuItem(
                     text = {
                         Column {
                             Txt(name, size = 15.sp, weight = if (url == selected) FontWeight.SemiBold else FontWeight.Normal)
-                            Txt(Lncurl.host(url), size = 12.sp, color = Lw.MutedFg)
+                            Txt(Lncurl.host(url), size = 12.sp, color = Lw.Text3)
                         }
                     },
                     onClick = { open = false; onPick(url) },
-                    trailingIcon = { if (url == selected) LwIcon(L.drawable.lucide_ic_check, size = 18.dp, tint = brand.t400) },
+                    trailingIcon = { if (url == selected) LwIcon(L.drawable.lucide_ic_check, size = 18.dp, tint = tone.light) },
                     modifier = Modifier.testTag("lncurl-provider-${Lncurl.host(url)}"),
                 )
             }
             androidx.compose.material3.DropdownMenuItem(
                 text = { Txt(stringResource(R.string.rw_lncurl_add_custom), size = 15.sp) },
                 onClick = { open = false; adding = true },
-                leadingIcon = { LwIcon(L.drawable.lucide_ic_plus, size = 18.dp, tint = Lw.MutedFg) },
+                leadingIcon = { LwIcon(L.drawable.lucide_ic_plus, size = 18.dp, tint = Lw.Text2) },
                 modifier = Modifier.testTag("lncurl-provider-custom"),
             )
         }
@@ -491,21 +501,21 @@ private fun LncurlProviderMenu(selected: String, onPick: (String) -> Unit) {
 private fun ProtocolBadge(@DrawableRes icon: Int, name: String, supported: Boolean, reason: String?) {
     val context = LocalContext.current
     val status = stringResource(if (supported) R.string.shared_protocol_supported else R.string.shared_protocol_notSupported)
-    val tint = if (supported) Lw.Green else Lw.MutedFg
-    Box(
-        Modifier.size(28.dp).clip(CircleShape).background(tint.copy(alpha = if (supported) 0.16f else 0.08f))
+    IconDisc(
+        icon,
+        Modifier.clip(LwShape.Pill)
             .clickable(role = Role.Button) { context.toast(listOfNotNull("$name · $status", reason?.takeIf { !supported }).joinToString("\n")) }
             .semantics { contentDescription = "$name: $status" },
-        contentAlignment = Alignment.Center,
-    ) { LwIcon(icon, size = 14.dp, tint = tint.copy(alpha = if (supported) 1f else 0.6f)) }
+        size = 28.dp, tint = if (supported) Lw.Success else Lw.Text3,
+    )
 }
 
 /** Top-right status button: green "Live" with a pause icon, or muted "Paused" with a play icon; a tap flips it. */
 @Composable
 private fun StatusToggle(live: Boolean, busy: Boolean, onClick: () -> Unit) {
-    val tint = if (live) Lw.Green else Lw.MutedFg
+    val tint = if (live) Lw.Success else Lw.Text2
     Row(
-        Modifier.height(40.dp).clip(CircleShape).background(tint.copy(alpha = 0.14f)).border(1.dp, tint.copy(alpha = 0.35f), CircleShape)
+        Modifier.height(40.dp).clip(LwShape.Pill).background(tint.copy(alpha = 0.14f)).border(1.dp, tint.copy(alpha = 0.35f), LwShape.Pill)
             .clickable(enabled = !busy, role = Role.Button, onClick = onClick).padding(start = 12.dp, end = 16.dp).testTag("wallet-status-toggle"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -564,16 +574,16 @@ fun RemoteWalletDetailScreen(id: String) {
         val w = wallet
         if (w == null) { Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { if (notFound) MutedText(stringResource(R.string.remoteWallets_detail_notFound)) else Spinner() }; return@Column }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(24.dp)) {
-            Box(Modifier.fillMaxWidth().glass(RoundedCornerShape(28.dp))) {
+            Box(Modifier.fillMaxWidth().card()) {
                 Column(Modifier.fillMaxWidth().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Txt(stringResource(R.string.remote_wallet_balance), size = 14.sp, weight = FontWeight.Medium, color = Lw.MutedFg)
+                    MonoLabel(stringResource(R.string.remote_wallet_balance))
                     AmountDisplay(balance?.let { Currencies.formatSats(it) } ?: "—", "sats", size = 36.sp, unitSize = 14.sp, figureTag = "wallet-balance")
                     val dead = !w.isActive && w.status != "DISABLED" // e.g. DEAD: nothing to toggle
                     if (w.isDefault || dead) {
                         Spacer(Modifier.height(8.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            if (w.isDefault) Pill(stringResource(R.string.remoteWallets_list_primary), LocalBrand.current.t400)
-                            if (dead) Pill(w.status, Lw.Red)
+                            if (w.isDefault) Pill(stringResource(R.string.remoteWallets_list_primary), LocalTone.current.light)
+                            if (dead) Pill(w.status, Lw.Danger)
                         }
                     }
                 }
@@ -602,8 +612,8 @@ fun RemoteWalletDetailScreen(id: String) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Txt(if (showConn) cs else cs.take(36) + "••••••••••••", size = 11.sp, mono = true)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            LwButton(stringResource(R.string.remote_wallet_reveal), { if (showConn) showConn = false else sensitiveGate { showConn = true } }, Modifier.weight(1f), BtnVariant.Secondary, height = 36.dp, icon = L.drawable.lucide_ic_eye)
-                            LwButton(stringResource(R.string.common_copy), { sensitiveGate { context.copyToClipboard(cs, copied) } }, Modifier.weight(1f), BtnVariant.Secondary, height = 36.dp, icon = R.drawable.ic_copy)
+                            LwButton(stringResource(R.string.remote_wallet_reveal), { if (showConn) showConn = false else sensitiveGate { showConn = true } }, Modifier.weight(1f), BtnVariant.Glass, size = BtnSize.Sm, icon = L.drawable.lucide_ic_eye)
+                            LwButton(stringResource(R.string.common_copy), { sensitiveGate { context.copyToClipboard(cs, copied) } }, Modifier.weight(1f), BtnVariant.Glass, size = BtnSize.Sm, icon = R.drawable.ic_copy)
                         }
                     }
                 }
@@ -611,11 +621,11 @@ fun RemoteWalletDetailScreen(id: String) {
             remember(connection) { connection?.let { cs -> runCatching { NwcUri.parse(cs).relays }.getOrNull() } }?.takeIf { it.isNotEmpty() }?.let { relays ->
                 // Labels in one row, scrolling sideways; a tap copies the relay.
                 Column {
-                    Txt(stringResource(R.string.bunker_relays), Modifier.padding(start = 6.dp, bottom = 8.dp), size = 13.sp, weight = FontWeight.Medium, color = Lw.MutedFg)
+                    MonoLabel(stringResource(R.string.bunker_relays), Modifier.padding(start = 6.dp, bottom = 10.dp))
                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).testTag("wallet-relays"), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         relays.forEach { r ->
-                            Row(Modifier.clip(CircleShape).glass(CircleShape, GlassLevel.Thin).clickable { context.copyToClipboard(r, copied) }.padding(start = 10.dp, end = 12.dp, top = 7.dp, bottom = 7.dp), verticalAlignment = Alignment.CenterVertically) {
-                                LwIcon(L.drawable.lucide_ic_radio_tower, size = 14.dp, tint = Lw.MutedFg)
+                            Row(Modifier.glass(LwShape.Pill, GlassLevel.Thin).clickable { context.copyToClipboard(r, copied) }.padding(start = 10.dp, end = 12.dp, top = 7.dp, bottom = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+                                LwIcon(L.drawable.lucide_ic_radio_tower, size = 14.dp, tint = Lw.Text2)
                                 Spacer(Modifier.width(6.dp))
                                 Txt(r.removePrefix("wss://").removePrefix("ws://").trimEnd('/'), size = 13.sp, maxLines = 1)
                             }
@@ -631,15 +641,15 @@ fun RemoteWalletDetailScreen(id: String) {
                         val rev = a.revision
                         if (rev == null) Txt(stringResource(R.string.remoteWallets_forwarding_noPlan), weight = FontWeight.Medium)
                         else {
-                            Row { Txt(stringResource(R.string.remoteWallets_forwarding_pendingBalance), Modifier.weight(1f), color = Lw.MutedFg, size = 13.sp); Txt(stringResource(R.string.common_sats, Currencies.formatSats(a.pendingAmountMsats / 1000)), size = 13.sp) }
-                            Row { Txt(stringResource(R.string.remoteWallets_forwarding_entryFee), Modifier.weight(1f), color = Lw.MutedFg, size = 13.sp); Txt("${rev.feeBps / 100.0}% + ${rev.baseFeeSats.toLong()} sats", size = 13.sp) }
-                            rev.destinations.forEach { d -> Row { Txt(d.address, Modifier.weight(1f), size = 13.sp, maxLines = 1); Txt("${d.allocationBps / 100.0}%", size = 13.sp, color = Lw.MutedFg) } }
+                            Row { Txt(stringResource(R.string.remoteWallets_forwarding_pendingBalance), Modifier.weight(1f), color = Lw.Text2, size = 13.sp); Txt(stringResource(R.string.common_sats, Currencies.formatSats(a.pendingAmountMsats / 1000)), size = 13.sp) }
+                            Row { Txt(stringResource(R.string.remoteWallets_forwarding_entryFee), Modifier.weight(1f), color = Lw.Text2, size = 13.sp); Txt("${rev.feeBps / 100.0}% + ${rev.baseFeeSats.toLong()} sats", size = 13.sp) }
+                            rev.destinations.forEach { d -> Row { Txt(d.address, Modifier.weight(1f), size = 13.sp, maxLines = 1); Txt("${d.allocationBps / 100.0}%", size = 13.sp, color = Lw.Text2) } }
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Txt(stringResource(if (a.enabled) R.string.remoteWallets_live else R.string.remoteWallets_paused), Modifier.weight(1f))
                                 Switch(a.enabled, { on -> scope.launch { runCatching { c.session.api.value.toggleReceiveAction(id, on) }.onFailure { context.toastError(it) }; load() } }, colors = lwSwitchColors())
                             }
                         }
-                        if (a.eligible) LwButton(stringResource(if (rev == null) R.string.remoteWallets_forwarding_configure else R.string.remoteWallets_forwarding_editPlan), { editingPlan = true }, Modifier.fillMaxWidth(), BtnVariant.Secondary, height = 40.dp)
+                        if (a.eligible) LwButton(stringResource(if (rev == null) R.string.remoteWallets_forwarding_configure else R.string.remoteWallets_forwarding_editPlan), { editingPlan = true }, Modifier.fillMaxWidth(), BtnVariant.Glass, size = BtnSize.Md)
                     }
                 }
             }
@@ -652,7 +662,7 @@ fun RemoteWalletDetailScreen(id: String) {
                 GroupDivider()
                 SettingsRow(stringResource(R.string.notifications_add_webhook), { addingHook = true }, icon = L.drawable.lucide_ic_plus)
             }
-            SettingsGroup { SettingsRow(stringResource(R.string.rw_delete), { deleting = true }, labelColor = Lw.Red, icon = L.drawable.lucide_ic_trash_2) }
+            SettingsGroup { SettingsRow(stringResource(R.string.rw_delete), { deleting = true }, labelColor = Lw.Danger, icon = L.drawable.lucide_ic_trash_2) }
         }
     }
     if (renaming) TextPrompt(stringResource(R.string.rw_rename), wallet?.name ?: "", onDismiss = { renaming = false }) { v ->
@@ -689,18 +699,30 @@ private fun ForwardPlanDialog(current: ReceiveAction?, onDismiss: () -> Unit, on
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 MutedText(stringResource(R.string.remoteWallets_forwarding_configBody), size = 12.sp)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(fee, { fee = it.filter(Char::isDigit).take(4) }, Modifier.weight(1f), label = { Txt(stringResource(R.string.rw_forward_fee_bps), size = 11.sp) }, singleLine = true, colors = lwFieldColors(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
-                    OutlinedTextField(base, { base = it.filter(Char::isDigit).take(9) }, Modifier.weight(1f), label = { Txt(stringResource(R.string.rw_forward_base), size = 11.sp) }, singleLine = true, colors = lwFieldColors(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
-                }
-                rows.forEachIndexed { i, (addr, pct) ->
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        OutlinedTextField(addr, { rows[i] = it.trim() to pct }, Modifier.weight(2f), label = { Txt(stringResource(R.string.rw_forward_address), size = 11.sp) }, singleLine = true, colors = lwFieldColors())
-                        OutlinedTextField(pct, { rows[i] = addr to it.filter { ch -> ch.isDigit() || ch == '.' }.take(6) }, Modifier.weight(1f), label = { Txt(stringResource(R.string.rw_forward_split), size = 11.sp) }, singleLine = true, colors = lwFieldColors(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
-                        if (rows.size > 1) Box(Modifier.size(28.dp).clickable { rows.removeAt(i) }, contentAlignment = Alignment.Center) { LwIcon(L.drawable.lucide_ic_x, size = 16.dp, tint = Lw.MutedFg) }
+                Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FieldCaption(stringResource(R.string.rw_forward_fee_bps))
+                        LwField(fee, { fee = it.filter(Char::isDigit).take(4) }, Modifier.fillMaxWidth(), singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), label = stringResource(R.string.rw_forward_fee_bps))
+                    }
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FieldCaption(stringResource(R.string.rw_forward_base))
+                        LwField(base, { base = it.filter(Char::isDigit).take(9) }, Modifier.fillMaxWidth(), singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), label = stringResource(R.string.rw_forward_base))
                     }
                 }
-                if (rows.size < 20) TextButton({ rows.add("" to "0") }) { Txt(stringResource(R.string.remoteWallets_forwarding_addDestination)) }
+                rows.forEachIndexed { i, (addr, pct) ->
+                    Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Column(Modifier.weight(2f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FieldCaption(stringResource(R.string.rw_forward_address))
+                            LwField(addr, { rows[i] = it.trim() to pct }, Modifier.fillMaxWidth(), singleLine = true, label = stringResource(R.string.rw_forward_address))
+                        }
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FieldCaption(stringResource(R.string.rw_forward_split))
+                            LwField(pct, { rows[i] = addr to it.filter { ch -> ch.isDigit() || ch == '.' }.take(6) }, Modifier.fillMaxWidth(), singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), label = stringResource(R.string.rw_forward_split))
+                        }
+                        if (rows.size > 1) Box(Modifier.padding(bottom = 11.dp).size(28.dp).clickable { rows.removeAt(i) }, contentAlignment = Alignment.Center) { LwIcon(L.drawable.lucide_ic_x, size = 16.dp, tint = Lw.Text2) }
+                    }
+                }
+                if (rows.size < 20) LwButton(stringResource(R.string.remoteWallets_forwarding_addDestination), { rows.add("" to "0") }, variant = BtnVariant.Text, size = BtnSize.Sm)
                 if (kotlin.math.abs(total - 100) > 0.001) ErrorText("Σ ${"%.2f".format(total)}% ≠ 100%")
             }
         },
@@ -719,7 +741,6 @@ private fun WebhookDialog(onDismiss: () -> Unit, onSave: (String, String, String
     var action by remember { mutableStateOf("RECEIVED") }
     val valid = host.contains('.') && host.none(Char::isWhitespace)
     val save = { if (valid) onSave(name.trim().ifBlank { "Webhook" }, action, "https://$host") }
-    val shape = RoundedCornerShape(16.dp)
     LwAlertDialog(
         onDismissRequest = onDismiss,
         title = { DialogTitle(stringResource(R.string.notifications_add_webhook)) },
@@ -727,22 +748,22 @@ private fun WebhookDialog(onDismiss: () -> Unit, onSave: (String, String, String
             Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     FieldCaption(stringResource(R.string.notification_name))
-                    OutlinedTextField(
+                    LwField(
                         name, { name = it.take(64) }, Modifier.fillMaxWidth().autoFocus().testTag("webhook-name"),
-                        placeholder = { Txt("Webhook", color = Lw.MutedFg) }, singleLine = true, shape = shape, colors = lwFieldColors(),
-                        leadingIcon = { LwIcon(L.drawable.lucide_ic_tag, size = 18.dp, tint = Lw.MutedFg) },
-                        keyboardOptions = KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Next),
+                        placeholder = { Txt("Webhook", color = Lw.Text3) }, singleLine = true,
+                        leadingIcon = { LwIcon(L.drawable.lucide_ic_tag, size = 18.dp, tint = Lw.Text3) },
+                        keyboardOptions = KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Next), label = stringResource(R.string.notification_name),
                     )
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     FieldCaption(stringResource(R.string.webhook_url_short))
-                    OutlinedTextField(
+                    LwField(
                         host, { host = it.trim().removePrefix("https://").removePrefix("http://").take(512) }, Modifier.fillMaxWidth().testTag("webhook-url"),
-                        placeholder = { Txt("example.com/hook", color = Lw.MutedFg) }, singleLine = true, shape = shape, colors = lwFieldColors(),
-                        leadingIcon = { LwIcon(L.drawable.lucide_ic_link, size = 18.dp, tint = Lw.MutedFg) },
-                        prefix = { Txt("https://", color = Lw.MutedFg) },
+                        placeholder = { Txt("example.com/hook", color = Lw.Text3) }, singleLine = true,
+                        leadingIcon = { LwIcon(L.drawable.lucide_ic_link, size = 18.dp, tint = Lw.Text3) },
+                        prefix = { Txt("https://", color = Lw.Text2) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = androidx.compose.ui.text.input.ImeAction.Done),
-                        keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { save() }),
+                        keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { save() }), label = stringResource(R.string.webhook_url_short),
                     )
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

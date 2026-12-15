@@ -1,10 +1,16 @@
 package io.lawallet.wallet.ui.screens
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import io.lawallet.wallet.ui.components.BtnSize
+import io.lawallet.wallet.ui.theme.LocalTone
+import io.lawallet.wallet.ui.theme.LwType
+import io.lawallet.wallet.ui.theme.Motion
+import io.lawallet.wallet.ui.theme.card
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
@@ -21,13 +27,11 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -36,24 +40,17 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
@@ -76,16 +73,14 @@ import io.lawallet.wallet.ui.LocalNav
 import io.lawallet.wallet.ui.R0
 import io.lawallet.wallet.ui.components.LoadingBox
 import io.lawallet.wallet.ui.components.BtnVariant
+import io.lawallet.wallet.ui.components.IconDisc
 import io.lawallet.wallet.ui.components.LwButton
-import io.lawallet.wallet.ui.components.LwIcon
+import io.lawallet.wallet.ui.components.LwProgress
 import io.lawallet.wallet.ui.components.MutedText
 import io.lawallet.wallet.ui.components.SettingsHeader
 import io.lawallet.wallet.ui.components.Spinner
 import io.lawallet.wallet.ui.components.Txt
-import io.lawallet.wallet.ui.theme.GlassLevel
-import io.lawallet.wallet.ui.theme.LocalBrand
 import io.lawallet.wallet.ui.theme.Lw
-import io.lawallet.wallet.ui.theme.glass
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlin.math.ceil
@@ -259,24 +254,24 @@ fun SweepScreen(fromId: String, toId: String) {
             Spacer(Modifier.height(28.dp))
             Figures(r)
             Spacer(Modifier.height(24.dp))
-            AnimatedContent(r.finished, transitionSpec = { (fadeIn(tween(300)) + scaleIn(spring(0.6f, Spring.StiffnessMediumLow), 0.85f)).togetherWith(fadeOut(tween(150))) }, label = "outcome") { done ->
+            AnimatedContent(r.finished, transitionSpec = { (fadeIn(tween(Motion.Base)) + scaleIn(spring(0.6f, Spring.StiffnessMediumLow), 0.85f)).togetherWith(fadeOut(tween(Motion.Control))) }, label = "outcome") { done ->
                 if (done) Outcome(r) else if (r.phase == SweepRun.Phase.Ready) MutedText(stringResource(R.string.sweep_reserve_note), Modifier.padding(horizontal = 12.dp), align = TextAlign.Center, size = 13.sp)
                 else Spacer(Modifier.height(0.dp))
             }
-            AnimatedVisibility(r.steps.isNotEmpty(), enter = fadeIn(tween(250)) + expandVertically(spring(0.85f, Spring.StiffnessMediumLow))) { Steps(r) }
+            AnimatedVisibility(r.steps.isNotEmpty(), enter = fadeIn(tween(Motion.Fast)) + expandVertically(spring(0.85f, Spring.StiffnessMediumLow))) { Steps(r) }
             Spacer(Modifier.height(24.dp))
         }
         Box(Modifier.fillMaxWidth().padding(16.dp)) {
             when (r.phase) {
                 SweepRun.Phase.Ready -> LwButton(
-                    stringResource(R.string.sweep_start), { r.start(c) }, Modifier.fillMaxWidth().testTag("sweep-start"), BtnVariant.Theme,
-                    enabled = (r.available ?: 0L) > 0L, icon = L.drawable.lucide_ic_arrow_right_left,
+                    stringResource(R.string.sweep_start), { r.start(c) }, Modifier.fillMaxWidth().testTag("sweep-start"), BtnVariant.Primary,
+                    enabled = (r.available ?: 0L) > 0L, icon = L.drawable.lucide_ic_arrow_left_right, size = BtnSize.Lg,
                 )
                 SweepRun.Phase.Running -> LwButton(
                     stringResource(if (r.stopping) R.string.sweep_stopping else R.string.sweep_stop), { r.stopping = true },
-                    Modifier.fillMaxWidth().testTag("sweep-stop"), BtnVariant.Secondary, enabled = !r.stopping,
+                    Modifier.fillMaxWidth().testTag("sweep-stop"), BtnVariant.Glass, enabled = !r.stopping, size = BtnSize.Lg,
                 )
-                else -> LwButton(stringResource(R.string.common_done), back, Modifier.fillMaxWidth().testTag("sweep-done"), BtnVariant.Theme)
+                else -> LwButton(stringResource(R.string.common_done), back, Modifier.fillMaxWidth().testTag("sweep-done"), BtnVariant.Primary, size = BtnSize.Lg)
             }
         }
     }
@@ -285,20 +280,20 @@ fun SweepScreen(fromId: String, toId: String) {
 /** Source → destination, joined by a dashed track that sats travel along while the sweep runs. */
 @Composable
 private fun FlowHeader(r: SweepRun) {
-    val brand = LocalBrand.current
+    val tone = LocalTone.current
     val running = r.phase == SweepRun.Phase.Running
     val done = r.phase == SweepRun.Phase.Done
-    val travel by rememberInfiniteTransition(label = "flow").animateFloat(0f, 1f, infiniteRepeatable(tween(1100, easing = LinearEasing), RepeatMode.Restart), label = "dots")
-    val fill by animateFloatAsState(if (done) 1f else 0f, tween(600, easing = FastOutSlowInEasing), label = "fill")
+    val travel = if (running) rememberInfiniteTransition(label = "flow").animateFloat(0f, 1f, infiniteRepeatable(tween(1100, easing = LinearEasing), RepeatMode.Restart), label = "dots") else null
+    val fill by animateFloatAsState(if (done) 1f else 0f, tween(Motion.Slow, easing = Motion.InOut), label = "fill")
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         WalletBadge(r.from, dim = done)
         Canvas(Modifier.weight(1f).height(24.dp).padding(horizontal = 6.dp)) {
             val y = size.height / 2
             drawLine(Color.White.copy(alpha = 0.16f), Offset(0f, y), Offset(size.width, y), 2.dp.toPx(), StrokeCap.Round, PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 6.dp.toPx())))
-            if (fill > 0f) drawLine(brand.t400, Offset(0f, y), Offset(size.width * fill, y), 2.dp.toPx(), StrokeCap.Round)
-            if (running) for (i in 0 until 3) {
-                val t = (travel + i / 3f) % 1f
-                drawCircle(brand.t400.copy(alpha = (1f - kotlin.math.abs(t - 0.5f) * 2f).coerceIn(0f, 1f)), 4.dp.toPx(), Offset(size.width * t, y))
+            if (fill > 0f) drawLine(tone.base, Offset(0f, y), Offset(size.width * fill, y), 2.dp.toPx(), StrokeCap.Round)
+            if (travel != null) for (i in 0 until 3) {
+                val t = (travel.value + i / 3f) % 1f
+                drawCircle(tone.base.copy(alpha = (1f - kotlin.math.abs(t - 0.5f) * 2f).coerceIn(0f, 1f)), 4.dp.toPx(), Offset(size.width * t, y))
             }
         }
         WalletBadge(r.to, dim = false, highlight = done)
@@ -308,7 +303,7 @@ private fun FlowHeader(r: SweepRun) {
 @Composable
 private fun WalletBadge(w: RemoteWallet, dim: Boolean, highlight: Boolean = false) {
     val glow by animateFloatAsState(if (highlight) 1f else 0f, spring(0.5f, Spring.StiffnessLow), label = "badge")
-    val alpha by animateFloatAsState(if (dim) 0.55f else 1f, tween(400), label = "dim")
+    val alpha by animateFloatAsState(if (dim) 0.55f else 1f, tween(Motion.Base), label = "dim")
     Column(Modifier.widthIn(max = 116.dp).graphicsLayer { this.alpha = alpha }, horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.graphicsLayer { val s = 1f + 0.08f * glow; scaleX = s; scaleY = s }) { WalletTile(w, 64.dp) }
         Spacer(Modifier.height(8.dp))
@@ -319,59 +314,44 @@ private fun WalletBadge(w: RemoteWallet, dim: Boolean, highlight: Boolean = fals
 /** The headline odometer (available, then transferred), the progress bar, and what is left behind. */
 @Composable
 private fun Figures(r: SweepRun) {
-    val brand = LocalBrand.current
     val ready = r.phase == SweepRun.Phase.Ready
     val figure = if (ready) r.available else r.moved
-    Txt(stringResource(if (ready) R.string.sweep_available else R.string.sweep_transferred), size = 14.sp, weight = FontWeight.Medium, color = Lw.MutedFg)
+    Txt(stringResource(if (ready) R.string.sweep_available else R.string.sweep_transferred), size = 14.sp, weight = FontWeight.Medium, color = Lw.Text3)
     Spacer(Modifier.height(6.dp))
     Box(Modifier.height(56.dp), contentAlignment = Alignment.Center) {
         if (figure == null) Spinner()
         else Row(verticalAlignment = Alignment.Bottom) {
-            Odometer(Currencies.formatSats(figure), Modifier.testTag("sweep-figure"), 44.sp, (-1).sp, Lw.Foreground, fromZero = false, lineHeight = 52.sp)
+            Odometer(Currencies.formatSats(figure), Modifier.testTag("sweep-figure"), 44.sp, (-1).sp, Lw.Text, fromZero = false, lineHeight = 52.sp)
             Spacer(Modifier.width(6.dp))
-            Txt("sats", Modifier.padding(bottom = 8.dp), size = 16.sp, color = Lw.MutedFg)
+            Txt("sats", Modifier.padding(bottom = 8.dp), size = 16.sp, color = Lw.Text3)
         }
     }
     Spacer(Modifier.height(18.dp))
     val target = if (r.initial > 0) (r.moved.toFloat() / r.initial).coerceIn(0f, 1f) else 0f
-    val frac by animateFloatAsState(target, spring(0.9f, Spring.StiffnessLow), label = "progress")
-    val shimmer by rememberInfiniteTransition(label = "shimmer").animateFloat(-0.3f, 1.3f, infiniteRepeatable(tween(1400, easing = LinearEasing)), label = "sheen")
-    val running = r.phase == SweepRun.Phase.Running
-    Box(Modifier.fillMaxWidth().height(10.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.08f)).testTag("sweep-progress")) {
-        Box(
-            Modifier.fillMaxHeight().fillMaxWidth(frac).clip(CircleShape)
-                .background(Brush.horizontalGradient(listOf(brand.t400.copy(alpha = 0.7f), brand.t400)))
-                .drawWithContent {
-                    drawContent()
-                    if (running) {
-                        val x = size.width * shimmer
-                        drawRect(Brush.horizontalGradient(listOf(Color.Transparent, Color.White.copy(alpha = 0.35f), Color.Transparent), x - 60.dp.toPx(), x + 60.dp.toPx()))
-                    }
-                },
-        )
-    }
+    val frac = animateFloatAsState(target, spring(0.9f, Spring.StiffnessLow), label = "progress")
+    LwProgress(Modifier.fillMaxWidth().testTag("sweep-progress"), progress = { frac.value })
     Spacer(Modifier.height(10.dp))
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Txt(stringResource(R.string.sweep_left, r.from.name), Modifier.weight(1f), size = 13.sp, color = Lw.MutedFg, maxLines = 1)
+        Txt(stringResource(R.string.sweep_left, r.from.name), Modifier.weight(1f), size = 13.sp, color = Lw.Text2, maxLines = 1)
         val left = if (ready) r.available else r.left
-        if (left != null) Odometer(Currencies.formatSats(left), Modifier, 13.sp, 0.sp, Lw.Foreground, fromZero = false, lineHeight = 18.sp)
-        else Txt("—", size = 13.sp, color = Lw.MutedFg)
+        if (left != null) Odometer(Currencies.formatSats(left), Modifier, 13.sp, 0.sp, Lw.Text, fromZero = false, lineHeight = 18.sp)
+        else Txt("—", size = 13.sp, color = Lw.Text3)
         Spacer(Modifier.width(4.dp))
-        Txt("sats", size = 13.sp, color = Lw.MutedFg)
+        Txt("sats", size = 13.sp, color = Lw.Text3)
     }
 }
 
 @Composable
 private fun Steps(r: SweepRun) {
     Column(
-        Modifier.fillMaxWidth().padding(top = 20.dp).glass(RoundedCornerShape(24.dp), GlassLevel.Thin).padding(vertical = 8.dp),
+        Modifier.fillMaxWidth().padding(top = 20.dp).card().padding(vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) { r.steps.forEach { StepRow(r, it) } }
 }
 
 @Composable
 private fun StepRow(r: SweepRun, s: SweepRun.StepState) {
-    val brand = LocalBrand.current
+    val tone = LocalTone.current
     // Each step rises in as it starts.
     val p = remember(s) { Animatable(0f) }
     LaunchedEffect(s) { p.animateTo(1f, spring(0.8f, Spring.StiffnessMediumLow)) }
@@ -389,34 +369,28 @@ private fun StepRow(r: SweepRun, s: SweepRun.StepState) {
         Box(Modifier.size(22.dp), contentAlignment = Alignment.Center) {
             AnimatedContent(
                 s.status,
-                transitionSpec = { scaleIn(spring(0.5f, Spring.StiffnessMedium), 0.4f).togetherWith(scaleOut(tween(120)) + fadeOut(tween(120))) },
+                transitionSpec = { scaleIn(spring(0.5f, Spring.StiffnessMedium), 0.4f).togetherWith(scaleOut(tween(Motion.Control)) + fadeOut(tween(Motion.Control))) },
                 label = "status",
             ) { st ->
                 when (st) {
-                    SweepRun.Status.Active -> Spinner(16.dp, brand.t400)
-                    SweepRun.Status.Done -> Box(Modifier.size(20.dp).clip(CircleShape).background(brand.t400.copy(alpha = 0.18f)), contentAlignment = Alignment.Center) {
-                        LwIcon(L.drawable.lucide_ic_check, size = 13.dp, tint = brand.t400)
-                    }
-                    SweepRun.Status.Failed -> Box(Modifier.size(20.dp).clip(CircleShape).background(Lw.Orange.copy(alpha = 0.18f)), contentAlignment = Alignment.Center) {
-                        LwIcon(L.drawable.lucide_ic_x, size = 13.dp, tint = Lw.Orange)
-                    }
+                    SweepRun.Status.Active -> Spinner(16.dp, tone.light)
+                    SweepRun.Status.Done -> IconDisc(L.drawable.lucide_ic_check, size = 22.dp, tint = tone.light)
+                    SweepRun.Status.Failed -> IconDisc(L.drawable.lucide_ic_x, size = 22.dp, tint = Lw.Danger)
                 }
             }
         }
         Spacer(Modifier.width(12.dp))
-        Txt(label, Modifier.weight(1f), size = 14.sp, color = if (s.status == SweepRun.Status.Active) Lw.Foreground else Lw.Foreground.copy(alpha = 0.72f))
+        Txt(label, Modifier.weight(1f), size = 14.sp, color = if (s.status == SweepRun.Status.Active) Lw.Text else Lw.Text2)
     }
 }
 
 @Composable
 private fun Outcome(r: SweepRun) {
-    val brand = LocalBrand.current
+    val tone = LocalTone.current
     val ok = r.phase == SweepRun.Phase.Done && r.moved > 0
-    val tint = if (ok) brand.t400 else Lw.Orange
+    val tint = when { ok -> tone.light; r.phase == SweepRun.Phase.Failed -> Lw.Danger; else -> Lw.Text }
     Column(Modifier.fillMaxWidth().testTag("sweep-outcome"), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.size(56.dp).clip(CircleShape).background(tint.copy(alpha = 0.18f)), contentAlignment = Alignment.Center) {
-            LwIcon(if (ok) L.drawable.lucide_ic_check else if (r.phase == SweepRun.Phase.Failed) L.drawable.lucide_ic_x else L.drawable.lucide_ic_info, size = 26.dp, tint = tint)
-        }
+        IconDisc(if (ok) L.drawable.lucide_ic_check else if (r.phase == SweepRun.Phase.Failed) L.drawable.lucide_ic_x else L.drawable.lucide_ic_info, size = 56.dp, tint = tint)
         Spacer(Modifier.height(12.dp))
         Txt(
             stringResource(
@@ -427,7 +401,7 @@ private fun Outcome(r: SweepRun) {
                     else -> R.string.sweep_done
                 },
             ),
-            size = 18.sp, weight = FontWeight.SemiBold,
+            style = LwType.Title,
         )
         val sub = r.error ?: if (r.left > 0) stringResource(R.string.sweep_done_left, Currencies.formatSats(r.left)) else null
         if (sub != null) { Spacer(Modifier.height(4.dp)); MutedText(sub, align = TextAlign.Center, size = 13.sp) }

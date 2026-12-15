@@ -1,5 +1,11 @@
 package io.lawallet.wallet.ui.screens
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import io.lawallet.wallet.ui.components.BtnSize
+import io.lawallet.wallet.ui.components.IconDisc
+import io.lawallet.wallet.ui.theme.LocalTone
+import io.lawallet.wallet.ui.theme.card
 import io.lawallet.wallet.ui.components.Callout
 import io.lawallet.wallet.ui.components.TextPrompt
 import io.lawallet.wallet.ui.components.toastError
@@ -30,7 +36,6 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -45,7 +50,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import io.lawallet.wallet.ui.components.LwAlertDialog
 import io.lawallet.wallet.ui.components.ModalAction
 import androidx.compose.runtime.Composable
@@ -69,18 +73,14 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
@@ -134,33 +134,26 @@ object HomeLightningAddress {
 internal fun ActionMark(content: @Composable () -> Unit) =
     Box(Modifier.size(32.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.9f)), contentAlignment = Alignment.Center) { content() }
 
-/** Above an alias address's label: a glowing round "@" mark. */
+/** Above an alias address's label: a round "@" mark. */
 @Composable
-private fun StateMark(@DrawableRes icon: Int, tint: Color) {
-    Box(Modifier.padding(bottom = 18.dp).size(112.dp).drawBehind {
-        drawCircle(Brush.radialGradient(listOf(tint.copy(alpha = 0.30f), Color.Transparent), radius = size.minDimension / 2))
-    }, contentAlignment = Alignment.Center) {
-        Box(
-            Modifier.size(76.dp).glass(CircleShape, GlassLevel.Strong, tint = tint.copy(alpha = 0.14f)).border(1.dp, tint.copy(alpha = 0.45f), CircleShape),
-            contentAlignment = Alignment.Center,
-        ) { LwIcon(icon, size = 34.dp, tint = tint) }
-    }
-}
+private fun StateMark(@DrawableRes icon: Int, tint: Color) =
+    Box(Modifier.padding(bottom = 18.dp).size(112.dp), contentAlignment = Alignment.Center) { IconDisc(icon, size = 76.dp, tint = tint) }
 
 /** In place of the balance for an alias address: where its payments go, with that address's face and name. Tap to change it. */
 @Composable
 private fun ForwardFace(target: String, onEdit: () -> Unit) {
     val c = LocalContainer.current
+    val tone = LocalTone.current
     val profile = rememberAddressProfile(target)
     Column(Modifier.testTag("balance-forward"), horizontalAlignment = Alignment.CenterHorizontally) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            LwIcon(L.drawable.lucide_ic_forward, size = 14.dp, tint = Lw.Lightning)
+            LwIcon(L.drawable.lucide_ic_forward, size = 14.dp, tint = tone.light)
             Spacer(Modifier.width(6.dp))
-            Txt(stringResource(R.string.home_forwardsTo), size = 13.sp, weight = FontWeight.Medium, color = Lw.Lightning)
+            Txt(stringResource(R.string.home_forwardsTo), size = 13.sp, weight = FontWeight.Medium, color = tone.light)
         }
         Spacer(Modifier.height(12.dp))
         Row(
-            Modifier.clip(CircleShape).glass(CircleShape, GlassLevel.Thin, tint = Lw.Lightning.copy(alpha = 0.08f)).clickable(onClick = onEdit)
+            Modifier.clip(CircleShape).glass(CircleShape, GlassLevel.Thin, tint = tone.base.copy(alpha = 0.08f)).clickable(onClick = onEdit)
                 .padding(start = 6.dp, end = 14.dp, top = 6.dp, bottom = 6.dp).testTag("forward-edit"),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -168,10 +161,10 @@ private fun ForwardFace(target: String, onEdit: () -> Unit) {
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f, fill = false)) {
                 profile?.name?.let { Txt(it, size = 17.sp, weight = FontWeight.SemiBold, maxLines = 1) }
-                Txt(target, size = if (profile?.name != null) 13.sp else 17.sp, weight = if (profile?.name != null) FontWeight.Normal else FontWeight.SemiBold, color = if (profile?.name != null) Lw.MutedFg else Lw.Foreground, maxLines = 1)
+                Txt(target, size = if (profile?.name != null) 13.sp else 17.sp, weight = if (profile?.name != null) FontWeight.Normal else FontWeight.SemiBold, color = if (profile?.name != null) Lw.Text3 else Lw.Text, maxLines = 1)
             }
             Spacer(Modifier.width(12.dp))
-            LwIcon(L.drawable.lucide_ic_pencil, size = 16.dp, tint = Lw.MutedFg)
+            LwIcon(L.drawable.lucide_ic_pencil, size = 16.dp, tint = Lw.Text2)
         }
     }
 }
@@ -181,6 +174,7 @@ private fun ForwardFace(target: String, onEdit: () -> Unit) {
 @Composable
 internal fun LightningPage(current: Boolean, intro: Boolean, anchors: HomePages) {
     val c = LocalContainer.current
+    val tone = LocalTone.current
     val haptics = LocalHapticFeedback.current
     val balancePress = remember { MutableInteractionSource() }
     val balanceHold = holdProgress(balancePress)
@@ -432,7 +426,7 @@ internal fun LightningPage(current: Boolean, intro: Boolean, anchors: HomePages)
         },
         floor = anchors.floorFor(LIGHTNING), onNeed = { anchors.need[LIGHTNING] = it },
         top = {
-            // The balance: free on the prism light (no panel).
+            // The balance: free on the page's light (no panel).
             Box(
                 Modifier.fillMaxWidth()
                     // Measured at rest; the reveal then slides it down to the bottom, 1:1 with the finger.
@@ -452,7 +446,7 @@ internal fun LightningPage(current: Boolean, intro: Boolean, anchors: HomePages)
                         reveal.tuckTop = if (detached) (markH + labelH).toFloat() else 0f
                     }
                     if (forwardTo != null) Box(Modifier.onSizeChanged { markH = it.height }.graphicsLayer { alpha = 1f - reveal.progress }) {
-                        StateMark(L.drawable.lucide_ic_at_sign, Lw.Lightning)
+                        StateMark(L.drawable.lucide_ic_at_sign, tone.light)
                     }
                     // A free address has no mark: some air under the header instead.
                     else if (unlinked) Spacer(Modifier.height(56.dp).onSizeChanged { markH = it.height })
@@ -497,9 +491,9 @@ internal fun LightningPage(current: Boolean, intro: Boolean, anchors: HomePages)
                         FigureStrut()
                         when {
                             forwardTo != null -> ForwardFace(forwardTo) { picked?.let { nav.navigate(R0.aliasTarget(it.username)) } }
-                            unlinked -> Txt(stringResource(R.string.home_unlinked), Modifier.testTag("balance-unlinked"), size = 40.sp, weight = FontWeight.SemiBold, color = Lw.MutedFg)
+                            unlinked -> Txt(stringResource(R.string.home_unlinked), Modifier.testTag("balance-unlinked"), size = 40.sp, weight = FontWeight.SemiBold, color = Lw.Text2)
                             shown == null && hasNwc && loadingBalance -> LoadingDots(Modifier.testTag("balance-loading"), dot = 12.dp)
-                            shown == null && relayError != null -> Txt(stringResource(R.string.shared_balance_unavailable), size = 16.sp, color = Lw.Red)
+                            shown == null && relayError != null -> Txt(stringResource(R.string.shared_balance_unavailable), size = 16.sp, color = Lw.Danger)
                             else -> AnimatedContent(
                                 code,
                                 transitionSpec = {
@@ -528,23 +522,23 @@ internal fun LightningPage(current: Boolean, intro: Boolean, anchors: HomePages)
         below = {
             bonus?.let { b ->
                 Row(Modifier.fillMaxWidth().revealAside(reveal).padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.Top) {
-                    Txt(stringResource(R.string.home_bonusNote, Currencies.formatSats(b)), size = 12.sp, color = Lw.MutedFg)
+                    Txt(stringResource(R.string.home_bonusNote, Currencies.formatSats(b)), size = 12.sp, color = Lw.Text3)
                     Spacer(Modifier.width(6.dp))
-                    Box(Modifier.size(16.dp).clickable { c.prefs.bonusSats = 0; bonus = null }) { LwIcon(L.drawable.lucide_ic_x, size = 14.dp, tint = Lw.MutedFg) }
+                    Box(Modifier.size(16.dp).clickable { c.prefs.bonusSats = 0; bonus = null }) { LwIcon(L.drawable.lucide_ic_x, size = 14.dp, tint = Lw.Text3) }
                 }
             }
             if (me != null && me?.lightningAddress == null) Callout(
-                L.drawable.lucide_ic_sparkles, stringResource(R.string.home_claimAddress), Lw.NwcPurple, { nav.navigate("${R0.CLAIM}?from=&bonus=0") },
+                L.drawable.lucide_ic_sparkles, stringResource(R.string.home_claimAddress), tone.light, { nav.navigate("${R0.CLAIM}?from=&bonus=0") },
                 Modifier.revealAside(reveal).riseIn(3, intro).padding(start = 16.dp, end = 16.dp, top = 12.dp).testTag("claim-cta"),
             )
             if (me != null && !hasNwc) {
-                Column(Modifier.revealAside(reveal).riseIn(3, intro).padding(start = 16.dp, end = 16.dp, top = 12.dp).fillMaxWidth().glass(RoundedCornerShape(24.dp), GlassLevel.Thin).padding(18.dp)) {
+                Column(Modifier.revealAside(reveal).riseIn(3, intro).padding(start = 16.dp, end = 16.dp, top = 12.dp).fillMaxWidth().card().padding(18.dp)) {
                     Txt(stringResource(if (autoCreate) R.string.home_autoCreateTitle else R.string.home_noWalletTitle), size = 15.sp, weight = FontWeight.SemiBold)
                     Spacer(Modifier.height(4.dp))
-                    Txt(stringResource(if (autoCreate) R.string.home_autoCreateBody else R.string.home_noWalletBody), size = 13.sp, color = Lw.MutedFg, lineHeight = 18.sp)
+                    Txt(stringResource(if (autoCreate) R.string.home_autoCreateBody else R.string.home_noWalletBody), size = 13.sp, color = Lw.Text2, lineHeight = 18.sp)
                     if (!autoCreate) {
                         Spacer(Modifier.height(12.dp))
-                        LwButton(stringResource(R.string.home_connectWallet), { nav.navigate(R0.REMOTE_WALLETS) }, variant = BtnVariant.Secondary, height = 40.dp)
+                        LwButton(stringResource(R.string.home_connectWallet), { nav.navigate(R0.REMOTE_WALLETS) }, variant = BtnVariant.Glass, size = BtnSize.Md)
                     }
                 }
             }
@@ -571,13 +565,13 @@ internal fun LightningPage(current: Boolean, intro: Boolean, anchors: HomePages)
       ) {
           LwButton(
               stringResource(if (forwardTo != null) R.string.home_setWallet else R.string.home_selectWallet), { scope.launch { reveal.settleTo(1f) } },
-              Modifier.fillMaxWidth().testTag("home-select-wallet"), BtnVariant.Theme, enabled = current && !open, height = 58.dp,
+              Modifier.fillMaxWidth().testTag("home-select-wallet"), BtnVariant.Primary, enabled = current && !open, size = BtnSize.Lg,
               leading = { ActionMark { WalletMark(lncurl = false, size = 20.dp) } },
           )
           if (unlinked) LwButton(
               stringResource(R.string.home_forwardInstead), { picked?.let { nav.navigate(R0.aliasTarget(it.username)) } },
-              Modifier.fillMaxWidth().testTag("home-forward"), BtnVariant.Secondary, enabled = current && !open, height = 58.dp,
-              leading = { ActionMark { LwIcon(L.drawable.lucide_ic_forward, size = 18.dp, tint = Lw.Lightning) } },
+              Modifier.fillMaxWidth().testTag("home-forward"), BtnVariant.Glass, enabled = current && !open, size = BtnSize.Lg,
+              icon = L.drawable.lucide_ic_forward,
           )
       }
       confirmLink?.let { w ->
@@ -644,16 +638,11 @@ internal fun LightningPage(current: Boolean, intro: Boolean, anchors: HomePages)
           onLock = lockUser?.let { u -> { c.prefs.setAddressLocked(u, !lockedHere) } },
           // A linked or alias address can be unlinked: bottom-left under the list, opposite the total (not while locked).
           footerStart = if (picked != null && !unlinked && sweepFrom == null && !lockedHere) ({
-              Row(
-                  Modifier.height(32.dp).clip(CircleShape).border(1.dp, Lw.Foreground.copy(alpha = 0.18f), CircleShape)
-                      .clickable(enabled = open && current) { freeing = true }
-                      .padding(start = 10.dp, end = 12.dp).testTag("home-free-address"),
-                  verticalAlignment = Alignment.CenterVertically,
-              ) {
-                  LwIcon(L.drawable.lucide_ic_unlink, size = 14.dp, tint = Lw.Foreground.copy(alpha = 0.7f))
-                  Spacer(Modifier.width(6.dp))
-                  Txt(stringResource(R.string.home_freeAddress), size = 13.sp, weight = FontWeight.SemiBold, maxLines = 1)
-              }
+              LwButton(
+                  stringResource(R.string.home_freeAddress), { if (current) freeing = true }, Modifier.testTag("home-free-address"),
+                  // Not dimmed while its page slides in: it travels with the page, so only the tap waits for it to settle.
+                  BtnVariant.Outline, enabled = open, size = BtnSize.Sm, icon = L.drawable.lucide_ic_unlink,
+              )
           }) else null,
       )
       pendingWallet?.takeIf { it.key == naming }?.let { p ->
@@ -697,7 +686,7 @@ internal fun LightningPage(current: Boolean, intro: Boolean, anchors: HomePages)
                               regenerating = false
                           }
                       }, loading = regenerating, destructive = true)
-                      LwButton(stringResource(R.string.common_cancel), { regenSkipped = regenSkipped + w.id }, Modifier.fillMaxWidth(), BtnVariant.Secondary, enabled = !regenerating, height = 52.dp)
+                      LwButton(stringResource(R.string.common_cancel), { regenSkipped = regenSkipped + w.id }, Modifier.fillMaxWidth(), BtnVariant.Glass, enabled = !regenerating, size = BtnSize.Lg)
                   }
               },
           )

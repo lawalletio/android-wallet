@@ -2,6 +2,14 @@
 
 package io.lawallet.wallet.ui.screens
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import io.lawallet.wallet.ui.components.Callout
+import io.lawallet.wallet.ui.components.BtnSize
+import io.lawallet.wallet.ui.theme.LocalTone
+import io.lawallet.wallet.ui.theme.LwShape
+import io.lawallet.wallet.ui.theme.LwType
+import io.lawallet.wallet.ui.theme.card
 import android.content.ClipboardManager
 import android.content.Intent
 import android.net.Uri
@@ -24,20 +32,16 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -45,7 +49,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -85,6 +88,7 @@ import io.lawallet.wallet.ui.components.toast
 import io.lawallet.wallet.ui.components.KeyValueRow
 import io.lawallet.wallet.ui.components.LwBottomSheet
 import io.lawallet.wallet.ui.components.LwButton
+import io.lawallet.wallet.ui.components.LwField
 import io.lawallet.wallet.ui.components.LwIcon
 import io.lawallet.wallet.ui.components.MutedText
 import io.lawallet.wallet.ui.components.ScreenHeader
@@ -96,7 +100,6 @@ import io.lawallet.wallet.ui.components.SwipeButton
 import io.lawallet.wallet.ui.components.Txt
 import io.lawallet.wallet.ui.components.copyToClipboard
 import io.lawallet.wallet.ui.components.keypadDisplay
-import io.lawallet.wallet.ui.components.lwFieldColors
 import io.lawallet.wallet.ui.components.shareText
 import io.lawallet.wallet.ui.theme.GlassLevel
 import io.lawallet.wallet.ui.theme.Lw
@@ -128,7 +131,7 @@ private fun WalletChip(w: TokenWallet, choosable: Boolean, onClick: () -> Unit) 
 ) {
     UsdtMark(w.network, 28)
     Txt(w.name, size = 15.sp, weight = FontWeight.SemiBold, maxLines = 1)
-    if (choosable) LwIcon(L.drawable.lucide_ic_chevrons_up_down, size = 16.dp, tint = Lw.MutedFg)
+    if (choosable) LwIcon(L.drawable.lucide_ic_chevrons_up_down, size = 16.dp, tint = Lw.Text2)
 }
 
 @Composable
@@ -140,7 +143,7 @@ private fun WalletPicker(selected: String, onPick: (String) -> Unit, onDismiss: 
         wallets.forEach { o ->
             SettingsRow(o.name, { onPick(o.id) }, leading = { UsdtMark(o.network, 36) }, subtitle = "${o.network.label} · ${o.network.standard}",
                 value = states[o.id]?.let { Usdt.format(it.usdt) },
-                trailing = { if (o.id == selected) LwIcon(L.drawable.lucide_ic_check, size = 18.dp, tint = Lw.Tether) })
+                trailing = { if (o.id == selected) LwIcon(L.drawable.lucide_ic_check, size = 18.dp, tint = LocalTone.current.light) })
         }
         Spacer(Modifier.height(16.dp).navigationBarsPadding())
     }
@@ -173,9 +176,9 @@ private fun ColumnScope.UsdtReceiveBody(id: String, onPick: (String) -> Unit) {
     LaunchedEffect(id) { c.tokenWallets.received.filter { it.first.id == id }.collect { credit = it.second.amount; delay(3000); credit = null } }
     Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(18.dp)) {
         WalletChip(w, wallets.size > 1) { picking = true }
-        BigQr(w.address, Lw.Tether, R.drawable.ic_usdt_mark, credit?.let { "+" + Usdt.format(it) + " USDT" }) { context.copyToClipboard(w.address, copied) }
+        BigQr(w.address, LocalTone.current.base, R.drawable.ic_usdt_mark, credit?.let { "+" + Usdt.format(it) + " USDT" }) { context.copyToClipboard(w.address, copied) }
         Txt(
-            grouped(w.address), Modifier.clip(RoundedCornerShape(16.dp)).clickable { context.copyToClipboard(w.address, copied) }.padding(horizontal = 12.dp, vertical = 4.dp).testTag("usdt-address"),
+            grouped(w.address), Modifier.clip(LwShape.Control).clickable { context.copyToClipboard(w.address, copied) }.padding(horizontal = 12.dp, vertical = 4.dp).testTag("usdt-address"),
             size = 16.sp, mono = true, align = TextAlign.Center, lineHeight = 24.sp,
         )
         ReceiveActions(listOf(
@@ -183,7 +186,7 @@ private fun ColumnScope.UsdtReceiveBody(id: String, onPick: (String) -> Unit) {
             ReceiveAction(L.drawable.lucide_ic_share_2, stringResource(R.string.common_share), "usdt-share") { context.shareText(w.address) },
             ReceiveAction(L.drawable.lucide_ic_fuel, stringResource(R.string.usdt_topUp, n.native), "usdt-receive-topup") { topUp = true },
         ))
-        Row(Modifier.fillMaxWidth().glass(RoundedCornerShape(16.dp), GlassLevel.Thin, tint = n.tone.copy(alpha = 0.08f)).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().glass(LwShape.Control, GlassLevel.Thin).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
             Image(painterResource(n.mark), null, Modifier.size(24.dp))
             Spacer(Modifier.width(10.dp))
             MutedText(stringResource(R.string.usdt_receive_hint, n.label, n.standard), size = 12.sp)
@@ -209,7 +212,7 @@ internal fun TopUpSheet(w: TokenWallet, s: TokenState?, onDismiss: () -> Unit) {
     LwBottomSheet(onDismiss, "usdt-topup-sheet") {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).navigationBarsPadding().padding(bottom = 16.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
             DialogTitle(stringResource(R.string.usdt_topUp_title, n.native))
-            BigQr(w.address, n.tone, L.drawable.lucide_ic_fuel, credit) { context.copyToClipboard(w.address, copied) }
+            BigQr(w.address, LocalTone.current.base, L.drawable.lucide_ic_fuel, credit, markTint = n.tone) { context.copyToClipboard(w.address, copied) }
             CopyValue(short(w.address), w.address, Modifier.testTag("usdt-topup-address"))
             val per = s?.fees?.perTransfer
             MutedText(
@@ -217,11 +220,7 @@ internal fun TopUpSheet(w: TokenWallet, s: TokenState?, onDismiss: () -> Unit) {
                 align = TextAlign.Center, size = 13.sp,
             )
             FuelLine(w, s)
-            Row(Modifier.fillMaxWidth().glass(RoundedCornerShape(16.dp), GlassLevel.Thin, tint = Lw.Orange.copy(alpha = 0.08f)).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                LwIcon(L.drawable.lucide_ic_triangle_alert, size = 16.dp, tint = Lw.Orange)
-                Spacer(Modifier.width(10.dp))
-                MutedText(stringResource(R.string.usdt_topUp_warning, n.native, n.label), size = 12.sp)
-            }
+            Callout(L.drawable.lucide_ic_triangle_alert, stringResource(R.string.usdt_topUp_warning, n.native, n.label), Lw.Warning, null)
         }
     }
 }
@@ -236,6 +235,7 @@ internal fun TopUpSheet(w: TokenWallet, s: TokenState?, onDismiss: () -> Unit) {
 fun UsdtSendScreen(from: String?) {
     val c = LocalContainer.current
     val nav = LocalNav.current
+    val tone = LocalTone.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val wallets by c.tokens.wallets.collectAsState()
@@ -285,7 +285,7 @@ fun UsdtSendScreen(from: String?) {
     }
     Column(Modifier.fillMaxSize().imePadding()) {
         ScreenHeader(stringResource(R.string.usdt_send_title), { nav.popBackStack() }, close = true)
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp).animateContentSize(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).animateContentSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             WalletChip(current, false) {}
             if (scanning) QrCamera({ error = it; scanning = false }, readText = if (bankable) BankDestination::findCbu else null, onRead = { seenCbu = it }) { raw ->
                 if (!scanning) return@QrCamera
@@ -294,33 +294,33 @@ fun UsdtSendScreen(from: String?) {
             }
             LaunchedEffect(scanning) { if (!scanning) seenCbu = null }
             if (scanning) seenCbu?.let { cbu -> SeenText(true, cbu) { scanning = false; text = cbu } }
-            OutlinedTextField(
+            LwField(
                 text, { text = it.trim(); error = null }, Modifier.fillMaxWidth().testTag("usdt-send-field"),
-                placeholder = { Txt(stringResource(R.string.usdt_send_field, current.network.label), color = Lw.MutedFg) },
-                minLines = 2, maxLines = 4, colors = lwFieldColors(), shape = RoundedCornerShape(20.dp),
+                placeholder = { Txt(stringResource(R.string.usdt_send_field, current.network.label), color = Lw.Text3) },
+                minLines = 2, maxLines = 4,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
-                textStyle = androidx.compose.material3.LocalTextStyle.current.copy(fontSize = 15.sp, fontFamily = FontFamily.Monospace),
+                textStyle = LwType.Mono.copy(fontSize = 15.sp),
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 LwButton(stringResource(R.string.onchain_import_paste), {
                     context.getSystemService(ClipboardManager::class.java).primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()?.trim()?.let { text = it }
-                }, Modifier.weight(1f).testTag("usdt-send-paste"), BtnVariant.Secondary, height = 42.dp, icon = L.drawable.lucide_ic_clipboard_paste)
+                }, Modifier.weight(1f).testTag("usdt-send-paste"), BtnVariant.Glass, size = BtnSize.Md, icon = L.drawable.lucide_ic_clipboard_paste)
                 LwButton(stringResource(if (scanning) R.string.common_cancel else R.string.shared_nav_scan), { scanning = !scanning }, Modifier.weight(1f),
-                    BtnVariant.Secondary, height = 42.dp, icon = if (scanning) L.drawable.lucide_ic_x else L.drawable.lucide_ic_scan_qr_code)
+                    BtnVariant.Glass, size = BtnSize.Md, icon = if (scanning) L.drawable.lucide_ic_x else L.drawable.lucide_ic_scan_qr_code)
             }
             when {
                 other -> {
                     val n = target!!.network
                     SwitchCard(
-                        n.mark, n.tone, stringResource(R.string.usdt_send_otherNetwork, n.label),
+                        n.mark, tone, stringResource(R.string.usdt_send_otherNetwork, n.label),
                         if (payer != null) payer.name else stringResource(R.string.usdt_send_noWallet, n.label),
                         if (payer != null) stringResource(R.string.onchain_send_otherChain_use, payer.name) else stringResource(R.string.usdt_add_title),
-                        { if (payer != null) go(payer.id) else nav.navigate(R0.USDT_ADD) },
+                        { if (payer != null) go(payer.id) else nav.navigate(R0.USDT_ADD) }, mark = n.tone,
                     )
                 }
                 self -> ErrorText(stringResource(R.string.usdt_send_self))
-                target != null -> Row(Modifier.fillMaxWidth().glass(RoundedCornerShape(16.dp), GlassLevel.Thin, tint = Lw.Green.copy(alpha = 0.10f)).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    LwIcon(L.drawable.lucide_ic_circle_check, size = 18.dp, tint = Lw.Green)
+                target != null -> Row(Modifier.fillMaxWidth().glass(LwShape.Control, GlassLevel.Thin, tint = Lw.Success.copy(alpha = 0.10f)).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    LwIcon(L.drawable.lucide_ic_circle_check, size = 18.dp, tint = Lw.Success)
                     Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f)) {
                         handle?.let { Txt(it, size = 14.sp, weight = FontWeight.SemiBold, maxLines = 1) }
@@ -339,21 +339,21 @@ fun UsdtSendScreen(from: String?) {
             ErrorText(error)
             if (bank && !scanning) BankSuggestions(text, enabled = !resolving, ::cashOut)
         }
-        LwButton(stringResource(R.string.common_continue), { go(current.id) }, Modifier.fillMaxWidth().padding(16.dp).testTag("usdt-send-continue"), BtnVariant.Theme,
-            enabled = (target != null && !other && !self) || bankKind == BankDestination.Kind.Cbu, loading = resolving)
+        LwButton(stringResource(R.string.common_continue), { go(current.id) }, Modifier.fillMaxWidth().padding(16.dp).testTag("usdt-send-continue"), BtnVariant.Primary,
+            enabled = (target != null && !other && !self) || bankKind == BankDestination.Kind.Cbu, loading = resolving, size = BtnSize.Lg)
     }
 }
 
 /** Who's paid, on which network. */
 @Composable
 private fun UsdtRecipientRow(w: TokenWallet, address: String, handle: String?) =
-    Row(Modifier.fillMaxWidth().glass(RoundedCornerShape(20.dp), GlassLevel.Thin).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().card(LwShape.Panel).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
         Image(painterResource(w.network.mark), null, Modifier.size(40.dp))
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Txt(stringResource(R.string.send_to), size = 13.sp, color = Lw.MutedFg, maxLines = 1)
+            Txt(stringResource(R.string.send_to), size = 13.sp, color = Lw.Text3, maxLines = 1)
             handle?.let { Txt(it, size = 15.sp, weight = FontWeight.SemiBold, maxLines = 1) }
-            Txt(short(address), size = if (handle != null) 13.sp else 15.sp, mono = true, maxLines = 1, color = if (handle != null) Lw.MutedFg else Lw.Foreground)
+            Txt(short(address), size = if (handle != null) 13.sp else 15.sp, mono = true, maxLines = 1, color = if (handle != null) Lw.Text2 else Lw.Text)
         }
     }
 
@@ -384,18 +384,14 @@ fun UsdtSendAmountScreen() {
                 if (balance != null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     MutedText("${stringResource(R.string.claim_available)}: ${Usdt.format(balance)} USDT", size = 13.sp)
                     // Fees come out of the fee coin, so Max really is every USDT.
-                    if (balance > 0) Txt(
-                        stringResource(R.string.send_amount_max),
-                        Modifier.clip(CircleShape).glass(CircleShape, GlassLevel.Thin, tint = Lw.Green.copy(alpha = 0.15f)).clickable { review(balance) }.padding(horizontal = 12.dp, vertical = 4.dp).testTag("amount-max"),
-                        size = 13.sp, weight = FontWeight.SemiBold, color = Lw.Green,
-                    )
+                    if (balance > 0) LwButton(stringResource(R.string.send_amount_max), { review(balance) }, Modifier.testTag("amount-max"), BtnVariant.Outline, size = BtnSize.Sm)
                 }
                 if (over) ErrorText(stringResource(R.string.usdt_err_noUsdt))
             }
             AmountKeypad(raw, { raw = it }, Currencies.keypadMode("USD"), Modifier.weight(1f).fillMaxWidth())
         }
-        LwButton(stringResource(R.string.common_continue), { amount?.let(::review) }, Modifier.fillMaxWidth().padding(16.dp).testTag("amount-continue"), BtnVariant.Theme,
-            enabled = (amount ?: 0) > 0 && !over)
+        LwButton(stringResource(R.string.common_continue), { amount?.let(::review) }, Modifier.fillMaxWidth().padding(16.dp).testTag("amount-continue"), BtnVariant.Primary,
+            enabled = (amount ?: 0) > 0 && !over, size = BtnSize.Lg)
     }
 }
 
@@ -431,7 +427,7 @@ fun UsdtSendReviewScreen() {
             SettingsGroup {
                 SettingsRow(stringResource(R.string.onchain_send_from), null, Modifier.testTag("usdt-send-from"), leading = { UsdtMark(n, 32) }, value = w.name, trailing = {})
             }
-            Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(20.dp), GlassLevel.Thin).padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.fillMaxWidth().card().padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 // An EVM quote is gas × max fee per gas: the most it can cost, usually less.
                 val feeText = q?.let { if (n.family == Family.EVM) stringResource(R.string.usdt_send_feeMax, n.formatNative(it.fee), n.native) else nativeText(w, it.fee) }
                 KeyValueRow(stringResource(R.string.send_networkFee), feeText ?: "…")
@@ -439,13 +435,13 @@ fun UsdtSendReviewScreen() {
             }
             if (q != null && !q.enough) {
                 Row(Modifier.padding(horizontal = 6.dp).testTag("usdt-send-nofee")) {
-                    LwIcon(L.drawable.lucide_ic_fuel, Modifier.padding(top = 2.dp), size = 15.dp, tint = Lw.Orange)
+                    LwIcon(L.drawable.lucide_ic_fuel, Modifier.padding(top = 2.dp), size = 15.dp, tint = Lw.Warning)
                     Spacer(Modifier.width(8.dp))
-                    Txt(stringResource(R.string.usdt_send_notEnoughFee, n.native, n.formatNative(q.missing)), size = 13.sp, color = Lw.Orange, lineHeight = 18.sp)
+                    Txt(stringResource(R.string.usdt_send_notEnoughFee, n.native, n.formatNative(q.missing)), size = 13.sp, color = Lw.Warning, lineHeight = 18.sp)
                 }
-                LwButton(stringResource(R.string.usdt_topUp, n.native), { topUp = true }, Modifier.fillMaxWidth().testTag("usdt-send-topup"), BtnVariant.Theme, height = 42.dp, icon = L.drawable.lucide_ic_plus)
+                LwButton(stringResource(R.string.usdt_topUp, n.native), { topUp = true }, Modifier.fillMaxWidth().testTag("usdt-send-topup"), BtnVariant.Glass, size = BtnSize.Md, icon = L.drawable.lucide_ic_plus)
             } else Row(Modifier.padding(horizontal = 6.dp)) {
-                LwIcon(L.drawable.lucide_ic_fuel, Modifier.padding(top = 2.dp), size = 15.dp, tint = Lw.MutedFg)
+                LwIcon(L.drawable.lucide_ic_fuel, Modifier.padding(top = 2.dp), size = 15.dp, tint = Lw.Text2)
                 Spacer(Modifier.width(8.dp))
                 MutedText(stringResource(R.string.usdt_send_feeNote, n.native), size = 12.sp)
             }
@@ -504,40 +500,36 @@ fun UsdtWithdrawScreen(id: String, prefill: String = "") {
         ScreenHeader(stringResource(R.string.usdt_withdraw, n.native), { nav.popBackStack() })
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             WalletChip(w, false) {}
-            OutlinedTextField(
+            LwField(
                 to, { to = it.trim(); error = null }, Modifier.fillMaxWidth().testTag("usdt-withdraw-to"),
-                placeholder = { Txt(stringResource(R.string.usdt_withdraw_to, n.native, n.label), color = Lw.MutedFg) },
-                minLines = 2, maxLines = 4, colors = lwFieldColors(), shape = RoundedCornerShape(20.dp),
+                placeholder = { Txt(stringResource(R.string.usdt_withdraw_to, n.native, n.label), color = Lw.Text3) },
+                minLines = 2, maxLines = 4,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
-                textStyle = androidx.compose.material3.LocalTextStyle.current.copy(fontSize = 15.sp, fontFamily = FontFamily.Monospace),
+                textStyle = LwType.Mono.copy(fontSize = 15.sp),
             )
             LwButton(stringResource(R.string.onchain_import_paste), {
                 context.getSystemService(ClipboardManager::class.java).primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()?.trim()?.let { to = it }
-            }, Modifier.fillMaxWidth(), BtnVariant.Secondary, height = 42.dp, icon = L.drawable.lucide_ic_clipboard_paste)
+            }, Modifier.fillMaxWidth(), BtnVariant.Glass, size = BtnSize.Md, icon = L.drawable.lucide_ic_clipboard_paste)
             if (to.length > 20 && target == null) ErrorText(stringResource(R.string.usdt_send_invalid, n.label))
-            OutlinedTextField(
+            LwField(
                 if (max) q?.value?.let { n.formatNative(it, 8) } ?: "" else raw, { raw = it; max = false; error = null }, Modifier.fillMaxWidth().testTag("usdt-withdraw-amount"),
-                placeholder = { Txt("0", color = Lw.MutedFg) }, singleLine = true, colors = lwFieldColors(), shape = RoundedCornerShape(20.dp),
-                suffix = { Txt(n.native, color = Lw.MutedFg) },
+                placeholder = { Txt("0", color = Lw.Text3) }, singleLine = true,
+                suffix = { Txt(n.native, color = Lw.Text3) },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
             )
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 MutedText("${stringResource(R.string.claim_available)}: ${st?.let { nativeText(w, it.native) } ?: "—"}", size = 13.sp)
-                Txt(
-                    stringResource(R.string.send_amount_max),
-                    Modifier.clip(CircleShape).glass(CircleShape, GlassLevel.Thin, tint = Lw.Green.copy(alpha = 0.15f)).clickable { max = true; raw = "" }.padding(horizontal = 12.dp, vertical = 4.dp).testTag("usdt-withdraw-max"),
-                    size = 13.sp, weight = FontWeight.SemiBold, color = Lw.Green,
-                )
+                LwButton(stringResource(R.string.send_amount_max), { max = true; raw = "" }, Modifier.testTag("usdt-withdraw-max"), BtnVariant.Outline, size = BtnSize.Sm)
             }
-            if (q != null) Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(20.dp), GlassLevel.Thin).padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (q != null) Column(Modifier.fillMaxWidth().card().padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 KeyValueRow(stringResource(R.string.send_networkFee), if (n.family == Family.EVM) stringResource(R.string.usdt_send_feeMax, n.formatNative(q.fee), n.native) else nativeText(w, q.fee))
                 KeyValueRow(stringResource(R.string.usdt_withdraw_left, n.native), if (q.enough) nativeText(w, q.native - q.fee - (q.value ?: java.math.BigInteger.ZERO)) else "—")
             }
             if (q != null && !q.enough) ErrorText(stringResource(R.string.usdt_withdraw_tooMuch, n.native))
             if ((st?.usdt ?: 0) > 0) Row(Modifier.padding(horizontal = 6.dp)) {
-                LwIcon(L.drawable.lucide_ic_fuel, Modifier.padding(top = 2.dp), size = 15.dp, tint = Lw.Orange)
+                LwIcon(L.drawable.lucide_ic_fuel, Modifier.padding(top = 2.dp), size = 15.dp, tint = Lw.Warning)
                 Spacer(Modifier.width(8.dp))
-                Txt(stringResource(R.string.usdt_withdraw_note, n.native), size = 12.sp, color = Lw.Orange, lineHeight = 17.sp)
+                Txt(stringResource(R.string.usdt_withdraw_note, n.native), size = 12.sp, color = Lw.Warning, lineHeight = 17.sp)
             }
             ErrorText(usdtError(error ?: quote?.exceptionOrNull(), n))
         }
@@ -565,16 +557,16 @@ private fun UsdtReceipt(title: String, status: String, amount: Long, rows: List<
 @Composable
 private fun UsdtReceipt(title: String, status: String, figure: String, unit: String, rows: List<Pair<String, @Composable () -> Unit>>, onDone: () -> Unit, note: String? = null) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 24.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
-        Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(28.dp)).padding(start = 20.dp, end = 20.dp, top = 32.dp, bottom = 24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Column(Modifier.fillMaxWidth().card().padding(start = 20.dp, end = 20.dp, top = 32.dp, bottom = 24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
             StatusMark(status, 64.dp)
-            Txt(title, size = 22.sp, weight = FontWeight.SemiBold)
+            Txt(title, style = LwType.Title)
             AmountDisplay(figure, unit, size = 44.sp, figureTag = "receipt-amount")
             note?.let { MutedText(it, align = TextAlign.Center, size = 13.sp) }
         }
-        Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(20.dp), GlassLevel.Thin).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Column(Modifier.fillMaxWidth().card().padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             rows.forEach { (k, v) -> KeyValueRow(k, "", content = v) }
         }
-        LwButton(stringResource(R.string.common_done), onDone, Modifier.fillMaxWidth().testTag("receipt-done"), BtnVariant.Theme)
+        LwButton(stringResource(R.string.common_done), onDone, Modifier.fillMaxWidth().testTag("receipt-done"), BtnVariant.Primary, size = BtnSize.Lg)
     }
 }
 
@@ -607,6 +599,7 @@ fun UsdtSentScreen() {
 fun UsdtTxScreen(walletId: String, txid: String) {
     val c = LocalContainer.current
     val nav = LocalNav.current
+    val tone = LocalTone.current
     val context = LocalContext.current
     val wallets by c.tokens.wallets.collectAsState()
     val states by c.tokenWallets.states.collectAsState()
@@ -618,7 +611,7 @@ fun UsdtTxScreen(walletId: String, txid: String) {
         if (tx == null) { Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { Spinner() }; return@Column }
         // A cash-out's deposit: its order says where the pesos are.
         if (!tx.incoming) c.swaps.byHash(txid)?.let { sw ->
-            io.lawallet.wallet.ui.components.Callout(L.drawable.lucide_ic_landmark, stringResource(R.string.swap_txOrder, sw.holderName ?: stringResource(R.string.swap_bankAccount)), Lw.Tether,
+            io.lawallet.wallet.ui.components.Callout(L.drawable.lucide_ic_landmark, stringResource(R.string.swap_txOrder, sw.holderName ?: stringResource(R.string.swap_bankAccount)), tone.light,
                 { nav.navigate(R0.cashOutOrder(sw.id)) }, Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("usdt-tx-swap"))
         }
         val statusText = stringResource(when (tx.state) { TxState.PENDING -> R.string.usdt_tx_pending; TxState.CONFIRMED -> R.string.usdt_tx_confirmed; TxState.FAILED -> R.string.usdt_tx_failed })
@@ -640,7 +633,7 @@ fun UsdtTxScreen(walletId: String, txid: String) {
                     Txt(
                         w.network.txUrl(tx.txid).toUri().host.orEmpty() + " ↗",
                         Modifier.clickable { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(w.network.txUrl(tx.txid)))) } }.testTag("usdt-explorer"),
-                        size = 14.sp, weight = FontWeight.Medium, color = Lw.Tether,
+                        size = 14.sp, weight = FontWeight.Medium, color = tone.light,
                     )
                 })
             },

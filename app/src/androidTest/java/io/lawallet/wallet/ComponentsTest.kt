@@ -80,7 +80,7 @@ class ComponentsTest {
                 var confirmed by remember { mutableStateOf(false) }
                 Column {
                     SecretKeyReveal(nsec, confirmed, { confirmed = it })
-                    LwButton("Continue", {}, Modifier.testTag("continue"), BtnVariant.Theme, enabled = confirmed)
+                    LwButton("Continue", {}, Modifier.testTag("continue"), BtnVariant.Primary, enabled = confirmed)
                 }
             }
         }

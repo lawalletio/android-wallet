@@ -1,4 +1,7 @@
+<!-- Status-bar icon: the brand kit's Lightning symbol (ic_symbol_lightning) at 85%, inside the small-icon safe area. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
-    <path android:fillColor="#FFFFFFFF" android:pathData="M13,2L4,14h7l-1,8 9,-12h-7z" />
+    android:width="24dp" android:height="24dp" android:viewportWidth="100" android:viewportHeight="100">
+    <group android:pivotX="50" android:pivotY="50" android:scaleX="0.85" android:scaleY="0.85">
+        <path android:fillColor="#FFFFFFFF" android:pathData="M58,3 13,57h30l-5,40 49,-56H56z" />
+    </group>
 </vector>

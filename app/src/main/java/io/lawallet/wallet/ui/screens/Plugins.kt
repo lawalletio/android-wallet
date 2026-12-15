@@ -1,8 +1,10 @@
 package io.lawallet.wallet.ui.screens
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import io.lawallet.wallet.ui.components.BtnSize
 import io.lawallet.wallet.ui.components.LoadingBox
 import io.lawallet.wallet.ui.components.SettingsPage
-import io.lawallet.wallet.ui.components.lwFieldColors
 import io.lawallet.wallet.ui.components.ConfirmDialog
 import io.lawallet.wallet.ui.components.DialogTitle
 import io.lawallet.wallet.ui.components.lwSwitchColors
@@ -34,20 +36,17 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -57,6 +56,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
@@ -84,9 +84,11 @@ import io.lawallet.wallet.ui.LocalNav
 import io.lawallet.wallet.ui.R0
 import io.lawallet.wallet.ui.components.BtnVariant
 import io.lawallet.wallet.ui.components.ErrorText
+import io.lawallet.wallet.ui.components.FieldCaption
 import io.lawallet.wallet.ui.components.GroupDivider
 import io.lawallet.wallet.ui.components.LwAlertDialog
 import io.lawallet.wallet.ui.components.LwButton
+import io.lawallet.wallet.ui.components.LwField
 import io.lawallet.wallet.ui.components.LwIcon
 import io.lawallet.wallet.ui.components.ModalAction
 import io.lawallet.wallet.ui.components.MutedText
@@ -127,14 +129,14 @@ fun PluginsScreen() {
                 SettingsRow(p.manifest.name, { open = p.id }, Modifier.testTag("plugin-${p.id}"),
                     value = account?.label ?: stringResource(R.string.plugins_version, p.manifest.version)) {
                     if (account != null) {
-                        LwIcon(L.drawable.lucide_ic_circle_check, Modifier.testTag("plugin-signed-in-${p.id}"), size = 18.dp, tint = Lw.Green)
+                        LwIcon(L.drawable.lucide_ic_circle_check, Modifier.testTag("plugin-signed-in-${p.id}"), size = 18.dp, tint = Lw.Success)
                         Spacer(Modifier.width(10.dp))
                     }
                     Switch(p.enabled, { c.plugins.setEnabled(p.id, it) }, colors = lwSwitchColors())
                 }
             }
         }
-        LwButton(stringResource(R.string.plugins_add), { adding = true }, Modifier.fillMaxWidth().testTag("plugins-add"), BtnVariant.Theme)
+        LwButton(stringResource(R.string.plugins_add), { adding = true }, Modifier.fillMaxWidth().testTag("plugins-add"), BtnVariant.Primary, size = BtnSize.Lg)
         if (BuildConfig.DEBUG) LocalPlugins()
     }
     if (adding) AddPluginDialog({ adding = false }) { url -> adding = false; nav.navigate(R0.pluginAdd(url)) }
@@ -181,7 +183,7 @@ private fun LocalPlugins() {
                                     busy = null
                                     refresh++
                                 }
-                            }, Modifier.padding(start = 6.dp).testTag("local-install-$id"), BtnVariant.Secondary, loading = busy == id)
+                            }, Modifier.padding(start = 6.dp).testTag("local-install-$id"), BtnVariant.Glass, loading = busy == id)
                         }
                     }
                 },
@@ -204,16 +206,19 @@ private fun AddPluginDialog(onDismiss: () -> Unit, onContinue: (String) -> Unit)
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 MutedText(stringResource(R.string.plugins_add_hint))
-                OutlinedTextField(
-                    url, { url = it.trim() }, Modifier.fillMaxWidth().autoFocus().testTag("plugin-url"),
-                    label = { Txt(stringResource(R.string.plugins_url)) }, singleLine = true, shape = RoundedCornerShape(12.dp), colors = lwFieldColors(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                    trailingIcon = {
-                        if (url.isEmpty()) LwButton(stringResource(R.string.plugins_paste), {
-                            context.getSystemService(ClipboardManager::class.java).primaryClip?.getItemAt(0)?.text?.let { url = it.toString().trim() }
-                        }, Modifier.padding(end = 6.dp), BtnVariant.Ghost)
-                    },
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FieldCaption(stringResource(R.string.plugins_url))
+                    LwField(
+                        url, { url = it.trim() }, Modifier.fillMaxWidth().autoFocus().testTag("plugin-url"),
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                        trailingIcon = {
+                            if (url.isEmpty()) LwButton(stringResource(R.string.plugins_paste), {
+                                context.getSystemService(ClipboardManager::class.java).primaryClip?.getItemAt(0)?.text?.let { url = it.toString().trim() }
+                            }, Modifier.padding(end = 6.dp), BtnVariant.Text, size = BtnSize.Sm)
+                        }, label = stringResource(R.string.plugins_url),
+                    )
+                }
             }
         },
         confirmButton = { ModalAction(stringResource(R.string.plugins_continue), { onContinue(url) }, Modifier.testTag("plugin-continue"), enabled = valid) },
@@ -251,10 +256,10 @@ private fun PluginActions(p: InstalledPlugin, onDismiss: () -> Unit) {
                 val account by c.plugins.accounts.collectAsState()
                 account[p.id]?.let { a ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (a.signedIn) { LwIcon(L.drawable.lucide_ic_circle_check, size = 16.dp, tint = Lw.Green); Spacer(Modifier.width(6.dp)) }
+                        if (a.signedIn) { LwIcon(L.drawable.lucide_ic_circle_check, size = 16.dp, tint = Lw.Success); Spacer(Modifier.width(6.dp)) }
                         Txt(
                             if (a.signedIn) stringResource(R.string.plugins_signed_in_as, a.label ?: p.manifest.name) else stringResource(R.string.plugins_signed_out),
-                            size = 14.sp, color = if (a.signedIn) Lw.Foreground else Lw.MutedFg,
+                            size = 14.sp, color = if (a.signedIn) Lw.Text else Lw.Text2,
                         )
                     }
                 }
@@ -275,7 +280,7 @@ private fun PluginActions(p: InstalledPlugin, onDismiss: () -> Unit) {
                             context.toast(if (ok) signedOut else signOutFailed)
                             busy = false
                         }
-                    }, Modifier.fillMaxWidth().testTag("plugin-sign-out"), BtnVariant.Secondary, loading = busy)
+                    }, Modifier.fillMaxWidth().testTag("plugin-sign-out"), BtnVariant.Glass, loading = busy)
                 } else if (signedIn == false && p.manifest.permissions.webLogin != null) {
                     ModalAction(stringResource(R.string.plugins_sign_in), { onDismiss(); signIn(c, context, p.manifest) }, Modifier.testTag("plugin-sign-in"))
                 }
@@ -290,8 +295,8 @@ private fun PluginActions(p: InstalledPlugin, onDismiss: () -> Unit) {
                             .onFailure { context.toast(failed) }
                         busy = false
                     }
-                }, Modifier.fillMaxWidth(), BtnVariant.Secondary, loading = busy)
-                LwButton(stringResource(R.string.plugins_remove), { confirmRemove = true }, Modifier.fillMaxWidth().testTag("plugin-remove"), BtnVariant.Ghost)
+                }, Modifier.fillMaxWidth(), BtnVariant.Glass, loading = busy)
+                LwButton(stringResource(R.string.plugins_remove), { confirmRemove = true }, Modifier.fillMaxWidth().testTag("plugin-remove"), BtnVariant.Text)
             }
         },
     )
@@ -310,10 +315,10 @@ private fun PluginBalance(id: String) {
             null -> Spinner(16.dp)
             else -> r.fold(
                 {
-                    Txt("${Currencies.format(it, "BTC", null)} BTC", size = 22.sp, weight = FontWeight.SemiBold)
+                    Txt("${Currencies.format(it, "BTC", null)} BTC", size = 22.sp, weight = FontWeight.SemiBold, letterSpacing = (-0.03).em)
                     MutedText(stringResource(R.string.common_sats, Currencies.formatSats(it)), size = 13.sp)
                 },
-                { e -> Txt(stringResource(R.string.plugins_balance_failed, e.message ?: e.javaClass.simpleName), size = 13.sp, color = Lw.Red) },
+                { e -> Txt(stringResource(R.string.plugins_balance_failed, e.message ?: e.javaClass.simpleName), size = 13.sp, color = Lw.Danger) },
             )
         }
     }
@@ -353,10 +358,10 @@ fun PluginPromptDialog(r: PromptRequest) = key(r) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 MutedText(stringResource(R.string.plugins_prompt_from, r.pluginName), size = 12.sp)
                 r.spec.message?.let { MutedText(it) }
-                OutlinedTextField(
+                LwField(
                     text, { text = if (code) it.filter(Char::isLetterOrDigit).take(12) else it.take(200) },
                     Modifier.fillMaxWidth().autoFocus().testTag("plugin-prompt-input"),
-                    singleLine = true, isError = r.spec.error != null, shape = RoundedCornerShape(12.dp), colors = lwFieldColors(),
+                    singleLine = true, isError = r.spec.error != null,
                     keyboardOptions = KeyboardOptions(keyboardType = if (code) KeyboardType.Number else KeyboardType.Text, imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = { submit() }),
                 )
@@ -366,7 +371,7 @@ fun PluginPromptDialog(r: PromptRequest) = key(r) {
         confirmButton = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 ModalAction(stringResource(R.string.plugins_prompt_continue), ::submit, Modifier.testTag("plugin-prompt-continue"), enabled = text.isNotBlank())
-                if (r.spec.resend) LwButton(stringResource(R.string.plugins_prompt_resend), { r.result.complete(PromptSpec.RESEND) }, Modifier.fillMaxWidth().testTag("plugin-prompt-resend"), BtnVariant.Ghost)
+                if (r.spec.resend) LwButton(stringResource(R.string.plugins_prompt_resend), { r.result.complete(PromptSpec.RESEND) }, Modifier.fillMaxWidth().testTag("plugin-prompt-resend"), BtnVariant.Text)
             }
         },
     )
@@ -459,8 +464,8 @@ fun PluginAddScreen(url: String) {
 @Composable
 private fun CandidateRow(p: PluginCandidate, action: String?, onClick: () -> Unit) {
     SettingsRow(p.manifest.name, action?.let { { onClick() } }, Modifier.testTag("candidate-${p.manifest.id}"), value = stringResource(R.string.plugins_version, p.manifest.version)) {
-        if (action != null) LwButton(action, onClick, Modifier.padding(start = 6.dp), BtnVariant.Secondary)
-        else Txt(stringResource(R.string.plugins_is_installed), size = 13.sp, color = Lw.MutedFg)
+        if (action != null) LwButton(action, onClick, Modifier.padding(start = 6.dp), BtnVariant.Glass)
+        else Txt(stringResource(R.string.plugins_is_installed), size = 13.sp, color = Lw.Text3)
     }
     if (p.manifest.description.isNotBlank()) MutedText(p.manifest.description, Modifier.padding(start = 14.dp, end = 14.dp, bottom = 12.dp), size = 13.sp)
 }
@@ -475,7 +480,10 @@ private fun Permissions(m: PluginManifest) {
         if (m.permissions.secrets) Txt("• " + stringResource(R.string.plugins_perm_secrets), size = 14.sp)
         if (m.pollSec > 0) Txt("• " + pluralStringResource(R.plurals.plugins_perm_background, m.pollSec, m.pollSec), size = 14.sp)
         if (m.isWallet) MutedText(stringResource(R.string.plugins_wallet_no_address), size = 13.sp)
-        if (m.isWallet) Txt(stringResource(R.string.plugins_perm_warning), size = 13.sp, color = Lw.Orange)
+        if (m.isWallet) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            LwIcon(L.drawable.lucide_ic_triangle_alert, size = 16.dp, tint = Lw.Warning)
+            Txt(stringResource(R.string.plugins_perm_warning), size = 13.sp, color = Lw.Warning)
+        }
     }
 }
 
@@ -525,7 +533,7 @@ private fun PluginLogin(r: WebLoginRequest, cancel: () -> Unit) {
     // The site's own domain (panel.example.com → example.com): its login may hop between subdomains. Anything else is blocked.
     val site = r.url.toHttpUrlOrNull()?.topPrivateDomain()
     fun allowed(u: android.net.Uri) = u.scheme == "https" && u.host?.let { h -> h == host || (site != null && (h == site || h.endsWith(".$site"))) } == true
-    Column(Modifier.fillMaxSize().background(Lw.Background).systemBarsPadding().imePadding()) {
+    Column(Modifier.fillMaxSize().background(Lw.Night).systemBarsPadding().imePadding()) {
         SettingsHeader(stringResource(R.string.plugins_login_title, r.pluginName), cancel)
         MutedText(stringResource(R.string.plugins_login_host, host), Modifier.padding(horizontal = 16.dp, vertical = 4.dp), size = 12.sp)
         AndroidView(

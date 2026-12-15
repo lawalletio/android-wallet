@@ -1,5 +1,12 @@
 package io.lawallet.wallet.ui.screens
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import io.lawallet.wallet.ui.components.BtnSize
+import io.lawallet.wallet.ui.theme.LwShape
+import io.lawallet.wallet.ui.theme.LwType
+import io.lawallet.wallet.ui.theme.card
+import io.lawallet.wallet.ui.components.MonoLabel
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -7,16 +14,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -70,11 +74,11 @@ fun WithdrawScreen() {
     if (phase != "form") {
         val chest by rememberLottieComposition(LottieCompositionSpec.RawRes(R.raw.treasure_chest))
         Column(Modifier.fillMaxSize().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-            Txt(stringResource(if (phase == "claiming") R.string.withdraw_celebration_eyebrowClaiming else R.string.withdraw_celebration_eyebrowClaimed), size = 15.sp, weight = FontWeight.Medium, color = Lw.MutedFg)
+            MonoLabel(stringResource(if (phase == "claiming") R.string.withdraw_celebration_eyebrowClaiming else R.string.withdraw_celebration_eyebrowClaimed))
             LottieAnimation(chest, Modifier.size(260.dp), isPlaying = true, iterations = if (phase == "claiming") Int.MAX_VALUE else 1)
             Txt(
                 stringResource(when (phase) { "claiming" -> R.string.withdraw_celebration_opening; "won" -> R.string.withdraw_celebration_won; else -> R.string.withdraw_celebration_onItsWay }),
-                size = 28.sp, weight = FontWeight.SemiBold, align = TextAlign.Center, modifier = Modifier.testTag("withdraw-phase-$phase"),
+                style = LwType.Title, align = TextAlign.Center, modifier = Modifier.testTag("withdraw-phase-$phase"),
             )
             MutedText(
                 when (phase) {
@@ -83,7 +87,7 @@ fun WithdrawScreen() {
                     else -> stringResource(R.string.withdraw_celebration_pendingBody)
                 }, align = TextAlign.Center,
             )
-            if (phase != "claiming") LwButton(stringResource(R.string.withdraw_celebration_collect), { c.flow.withdraw = null; backToOrigin(nav) }, Modifier.fillMaxWidth().padding(top = 32.dp), BtnVariant.Theme)
+            if (phase != "claiming") LwButton(stringResource(R.string.withdraw_celebration_collect), { c.flow.withdraw = null; backToOrigin(nav) }, Modifier.fillMaxWidth().padding(top = 32.dp), BtnVariant.Primary, size = BtnSize.Lg)
         }
         return
     }
@@ -91,10 +95,10 @@ fun WithdrawScreen() {
     Column(Modifier.fillMaxSize()) {
         ScreenHeader(stringResource(R.string.withdraw_title), { nav.popBackStack() }, close = true)
         Column(Modifier.weight(1f).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(20.dp)).padding(16.dp)) {
-                Txt(stringResource(R.string.withdraw_from), size = 12.sp, color = Lw.MutedFg)
+            Column(Modifier.fillMaxWidth().card(LwShape.Panel).padding(16.dp)) {
+                Txt(stringResource(R.string.withdraw_from), size = 12.sp, color = Lw.Text3)
                 Txt(p.defaultDescription.ifBlank { stringResource(R.string.withdraw_voucher) }, size = 16.sp, weight = FontWeight.SemiBold)
-                Txt(p.host, size = 12.sp, color = Lw.MutedFg)
+                Txt(p.host, size = 12.sp, color = Lw.Text3)
             }
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                 AmountDisplay(keypadDisplay(raw, "SAT"), "sats")
@@ -122,7 +126,7 @@ fun WithdrawScreen() {
                     }.onFailure { error = it.message; phase = "form" }
                 }
             },
-            Modifier.fillMaxWidth().padding(16.dp).testTag("withdraw-cta"), BtnVariant.Theme, enabled = valid,
+            Modifier.fillMaxWidth().padding(16.dp).testTag("withdraw-cta"), BtnVariant.Primary, enabled = valid, size = BtnSize.Lg,
         )
     }
 }
@@ -138,9 +142,9 @@ private fun backToOrigin(nav: androidx.navigation.NavHostController) {
 @Composable
 internal fun NoWalletCard() {
     val nav = LocalNav.current
-    Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(16.dp)).padding(16.dp)) {
+    Column(Modifier.fillMaxWidth().glass(LwShape.Control).padding(16.dp)) {
         Txt(stringResource(R.string.withdraw_noWallet), weight = FontWeight.Medium)
         MutedText(stringResource(R.string.withdraw_noWalletBody), size = 12.sp)
-        LwButton(stringResource(R.string.withdraw_manageWallets), { nav.navigate(R0.REMOTE_WALLETS) }, Modifier.padding(top = 12.dp), BtnVariant.Secondary, height = 36.dp)
+        LwButton(stringResource(R.string.withdraw_manageWallets), { nav.navigate(R0.REMOTE_WALLETS) }, Modifier.padding(top = 12.dp), BtnVariant.Glass, size = BtnSize.Sm)
     }
 }

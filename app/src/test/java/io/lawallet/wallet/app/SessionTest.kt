@@ -11,6 +11,8 @@ import io.lawallet.wallet.testing.loginThrowaway
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -75,6 +77,21 @@ class SessionTest {
         assertNull(c.prefs.secretCached("me"))
         // The instance stays.
         assertEquals(instance.url, c.prefs.instanceUrl)
+    }
+
+    @Test fun regression_b37563b_aMintFinishingAfterLogoutStoresNoToken() = runBlocking<Unit> {
+        val c = container()
+        c.loginThrowaway()
+        fun mints() = instance.requests.count { it.path == "/api/jwt" }
+        val before = mints()
+        instance.jwtDelayMs = 500
+        c.prefs.jwt = null // the next request mints (ours, or a background refresh's)
+        val inFlight = async(Dispatchers.Default) { runCatching { c.session.api.value.me() } }
+        withTimeout(5_000) { while (mints() == before) delay(10) } // on the wire, its answer held back
+        c.session.logout()
+        inFlight.await()
+        delay(instance.jwtDelayMs) // every mint that was in flight has answered
+        assertNull(c.prefs.jwt)
     }
 
     @Test fun switchInstanceKeepsTheKeyAndLogsInThere() = runBlocking<Unit> {

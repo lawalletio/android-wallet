@@ -1,5 +1,7 @@
 package io.lawallet.wallet.ui.screens
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import io.lawallet.wallet.ui.components.DialogTitle
 import androidx.compose.runtime.CompositionLocalProvider
 import dev.chrisbanes.haze.hazeSource
@@ -33,9 +35,12 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.semantics.contentDescription
 import kotlin.math.abs
-import io.lawallet.wallet.ui.theme.Inter
+import io.lawallet.wallet.ui.theme.LocalTone
+import io.lawallet.wallet.ui.theme.LwType
+import io.lawallet.wallet.ui.theme.Motion
+import io.lawallet.wallet.ui.theme.Tone
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.text.TextLayoutResult
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import kotlin.math.floor
@@ -52,10 +57,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.EaseOutCubic
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -79,11 +82,9 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import kotlinx.coroutines.flow.first
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -98,10 +99,12 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import io.lawallet.wallet.R
 import io.lawallet.wallet.core.fx.Currencies
 import io.lawallet.wallet.ui.LocalContainer
+import io.lawallet.wallet.ui.components.LwIcon
 import io.lawallet.wallet.ui.components.Txt
 import io.lawallet.wallet.ui.theme.GlassLevel
 import io.lawallet.wallet.ui.theme.Lw
@@ -140,14 +143,14 @@ object ReceivePager {
     val position: Float get() = state?.let { it.currentPage + it.currentPageOffsetFraction } ?: LIGHTNING.toFloat()
 }
 
-/** Each page's tone: Bitcoin orange, Lightning blue, Tether green. */
-internal val PAGE_TONES = listOf(Lw.Bitcoin, Lw.Lightning, Lw.Tether)
+/** Each page's tone: Bitcoin orange, Lightning blue, Tether teal. */
+internal val PAGE_TONES = listOf(Tone.Bitcoin, Tone.Lightning, Tone.Tether)
 
-/** The tone at [position], blended between the two pages either side of it. */
+/** The tone's colour at [position], blended between the two pages either side of it. For draw-time lambdas. */
 internal fun pageTone(position: Float = HomePager.position): Color {
     val p = position.coerceIn(0f, PAGES - 1f)
     val i = p.toInt().coerceAtMost(PAGES - 2)
-    return lerp(PAGE_TONES[i], PAGE_TONES[i + 1], p - i)
+    return lerp(PAGE_TONES[i].base, PAGE_TONES[i + 1].base, p - i)
 }
 
 /**
@@ -220,15 +223,15 @@ internal fun GraphicsLayerScope.rollIn(page: Int) {
  */
 @Composable
 internal fun BalanceLabel(primary: Boolean, pin: Modifier, badge: (@Composable () -> Unit)? = null, primaryText: String? = null, lightningText: String? = null, replace: (@Composable () -> Unit)? = null) {
-    val pt by animateFloatAsState(if (primary) 1f else 0f, tween(560, easing = FastOutSlowInEasing), label = "primary")
+    val pt by animateFloatAsState(if (primary) 1f else 0f, tween(Motion.Slow, easing = Motion.InOut), label = "primary")
     val labels = listOf(stringResource(R.string.home_onchainBalance), lightningText ?: stringResource(R.string.home_lightningBalance), stringResource(R.string.home_usdtBalance))
     Layout(
         content = {
             // [replace] (the wallet pill) stands in for the words, taller than the row: unclipped, centred on it.
             if (replace != null) Box(pin, contentAlignment = Alignment.Center) { replace() }
             else Box(pin.clipToBounds(), contentAlignment = Alignment.Center) {
-                Box(Modifier.graphicsLayer { translationY = -pt * size.height; alpha = 1f - pt }) { PagedWords(labels, 14.sp, Lw.MutedFg) }
-                Txt(primaryText ?: stringResource(R.string.home_primaryBalance), Modifier.graphicsLayer { translationY = (1f - pt) * size.height; alpha = pt }, size = 14.sp, weight = FontWeight.Medium, color = Lw.MutedFg, maxLines = 1)
+                Box(Modifier.graphicsLayer { translationY = -pt * size.height; alpha = 1f - pt }) { PagedWords(labels, 14.sp, Lw.Text2) }
+                Txt(primaryText ?: stringResource(R.string.home_primaryBalance), Modifier.graphicsLayer { translationY = (1f - pt) * size.height; alpha = pt }, size = 14.sp, weight = FontWeight.Medium, color = Lw.Text2, maxLines = 1)
             }
             badge?.invoke()
         },
@@ -334,14 +337,17 @@ fun HomeScreen() {
             pager, Modifier.fillMaxSize().then(if (pagesHaze != null) Modifier.hazeSource(pagesHaze) else Modifier), beyondViewportPageCount = 1, overscrollEffect = null,
             flingBehavior = PagerDefaults.flingBehavior(pager, snapAnimationSpec = spring(0.86f, Spring.StiffnessMediumLow)),
         ) { page ->
-            Box(Modifier.fillMaxSize()) {
-                PageWatermark(page, { pager.currentPage - page + pager.currentPageOffsetFraction }, { anchors.sheet[page]?.progress ?: 0f })
-                // At rest: currentPage flips mid-swipe and would recompose both heavy pages in that one frame.
-                val current = pager.settledPage == page
-                when (page) {
-                    ONCHAIN -> OnchainPage(current, anchors)
-                    LIGHTNING -> LightningPage(current, intro, anchors)
-                    else -> UsdtPage(current, anchors)
+            // Each page is its own subject, so each has its own tone (the chrome they share blends them: [pageTone]).
+            CompositionLocalProvider(LocalTone provides PAGE_TONES[page]) {
+                Box(Modifier.fillMaxSize()) {
+                    PageWatermark(page, { pager.currentPage - page + pager.currentPageOffsetFraction }, { anchors.sheet[page]?.progress ?: 0f })
+                    // At rest: currentPage flips mid-swipe and would recompose both heavy pages in that one frame.
+                    val current = pager.settledPage == page
+                    when (page) {
+                        ONCHAIN -> OnchainPage(current, anchors)
+                        LIGHTNING -> LightningPage(current, intro, anchors)
+                        else -> UsdtPage(current, anchors)
+                    }
                 }
             }
         }
@@ -352,36 +358,6 @@ fun HomeScreen() {
 }
 
 /**
- * Home's light, drawn full-bleed behind everything (AppNav, under the status bar): the prism calmed, then each
- * page's tone (warm Bitcoin orange, Lightning blue, Tether green) crossfading 1:1 with the swipe. [shown] fades it
- * in and out as Home comes and goes.
- */
-@Composable
-internal fun HomeBackdrop(shown: () -> Float, at: () -> Float = { HomePager.position }) {
-    Spacer(Modifier.fillMaxSize().drawBehind {
-        val s = shown()
-        if (s <= 0f) return@drawBehind
-        val w = size.width
-        val h = size.height
-        drawRect(Lw.Background.copy(alpha = 0.62f * s))
-        fun glow(c: Color, a: Float, x: Float, y: Float, r: Float) {
-            if (a > 0.003f) drawRect(Brush.radialGradient(0f to c.copy(alpha = a), 0.55f to c.copy(alpha = a * 0.35f), 1f to Color.Transparent, center = Offset(x, y), radius = r))
-        }
-        // A dome of the page's tone over the balance, and a lighter pool low on one side.
-        val p = at()
-        val on = HomePager.weight(ONCHAIN, p) * s
-        glow(Lw.Bitcoin, 0.34f * on, w * 0.5f, h * 0.2f, w * 1.05f)
-        glow(Color(0xFFFFB547), 0.14f * on, 0f, h * 0.66f, w * 0.85f)
-        val ln = HomePager.weight(LIGHTNING, p) * s
-        glow(Lw.Lightning, 0.32f * ln, w * 0.5f, h * 0.2f, w * 1.05f)
-        glow(Color(0xFF38BDF8), 0.12f * ln, w, h * 0.66f, w * 0.85f)
-        val us = HomePager.weight(USDT, p) * s
-        glow(Lw.Tether, 0.42f * us, w * 0.5f, h * 0.2f, w * 1.05f)
-        glow(Color(0xFF50AF95), 0.14f * us, w, h * 0.66f, w * 0.85f)
-    })
-}
-
-/**
  * A huge, faint mark behind each page (the tilted ₿ of the Bitcoin logo, the Lightning bolt, Tether's ₮ mark),
  * filled with a wash of its tone that fades out toward the bottom right. Only on its own page: it fades in as the
  * page arrives and out as it leaves (the half-speed drift would otherwise carry it onto the next page). Steps back
@@ -389,10 +365,10 @@ internal fun HomeBackdrop(shown: () -> Float, at: () -> Float = { HomePager.posi
  */
 @Composable
 internal fun PageWatermark(page: Int, offset: () -> Float, sheet: () -> Float) {
-    val tone = PAGE_TONES[page]
+    val tone = PAGE_TONES[page].base
     val (icon, tilt) = when (page) {
-        ONCHAIN -> L.drawable.lucide_ic_bitcoin to 14f
-        LIGHTNING -> L.drawable.lucide_ic_zap to -10f
+        ONCHAIN -> R.drawable.ic_symbol_bitcoin to 0f // the symbol is drawn tilted
+        LIGHTNING -> R.drawable.ic_symbol_lightning to -10f
         else -> R.drawable.ic_usdt_mark to -8f
     }
     Box(Modifier.fillMaxSize().graphicsLayer {
@@ -417,7 +393,7 @@ internal fun PageWatermark(page: Int, offset: () -> Float, sheet: () -> Float) {
  * dots, an error, "Soon"): the switcher, dots and sheet line then sit at the same spot on every page.
  */
 @Composable
-internal fun FigureStrut() = Txt("0", Modifier.alpha(0f).clearAndSetSemantics {}, size = 56.sp, weight = FontWeight.SemiBold, lineHeight = 60.sp, letterSpacing = (-1.5).sp)
+internal fun FigureStrut() = Txt("0", Modifier.alpha(0f).clearAndSetSemantics {}, style = LwType.Balance)
 
 /** Under each page's balance: where the fixed dots sit. */
 @Composable
@@ -427,10 +403,10 @@ internal fun DotsSlot(anchors: HomePages, page: Int) {
     DisposableEffect(page) { onDispose { anchors.y[page] = Float.NaN } }
 }
 
-private val DOT = 6.dp
+private val DOT = 8.dp
 
 /**
- * One dot per page, Onchain (orange), Lightning (blue), USDT (green): the page in front stretches into a lit pill,
+ * One dot per page, Onchain (orange), Lightning (blue), USDT (teal): the page in front stretches into a lit pill,
  * scrubbed by the swipe itself. They hold still while the pages slide under them, at the same height on every page,
  * and follow the balance's vertical moves (reveal), which the pages mirror. Tap a dot to go to its page.
  */
@@ -458,14 +434,14 @@ private fun PageDots(anchors: HomePages, rootTop: Float, modifier: Modifier, onT
             .drawBehind {
                 val d = DOT.toPx()
                 val long = 22.dp.toPx()
-                val gap = 6.dp.toPx()
+                val gap = 8.dp.toPx()
                 val y = (size.height - d) / 2f
                 val off = Color.White.copy(alpha = 0.22f)
                 var x = (size.width - (PAGES * d + (long - d) + (PAGES - 1) * gap)) / 2f
                 for (k in 0 until PAGES) {
                     val wk = HomePager.weight(k)
                     val wd = d + (long - d) * wk
-                    drawRoundRect(lerp(off, PAGE_TONES[k], wk), Offset(x, y), Size(wd, d), CornerRadius(d / 2))
+                    drawRoundRect(lerp(off, PAGE_TONES[k].base, wk), Offset(x, y), Size(wd, d), CornerRadius(d / 2))
                     x += wd + gap
                 }
             },
@@ -482,33 +458,39 @@ internal fun Modifier.revealAside(reveal: HomeReveal) = graphicsLayer {
 @Composable
 internal fun Modifier.riseIn(index: Int, play: Boolean, rise: Dp = 24.dp): Modifier {
     val p = remember { Animatable(if (play) 0f else 1f) }
-    LaunchedEffect(Unit) { if (p.value < 1f) { delay(80L + index * 70L); p.animateTo(1f, tween(560, easing = EaseOutCubic)) } }
+    LaunchedEffect(Unit) { if (p.value < 1f) { delay(80L + index * 70L); p.animateTo(1f, tween(Motion.Slow, easing = Motion.Out)) } }
     return graphicsLayer { alpha = p.value; translationY = (1f - p.value) * rise.toPx() }
 }
 
 @Composable
 internal fun BalanceFigure(sats: Long, code: String, rates: io.lawallet.wallet.core.fx.Rates?, hidden: Boolean, motion: String?, fromZero: Boolean) {
-    val color by animateColorAsState(
-        when (motion) { "incoming" -> Lw.Green; "outgoing" -> Lw.Orange; else -> Lw.Foreground }, tween(300), label = "tint",
-    )
-    Row {
+    // Money coming in washes the figure green; money going out leaves it white. Laid out white and tinted when drawn
+    // (an offscreen layer only while the wash shows), so the wheels never recompose for it.
+    val tint = animateColorAsState(if (motion == "incoming") Lw.Success else Lw.Text, tween(Motion.Base), label = "tint")
+    Row(
+        Modifier.graphicsLayer { compositingStrategy = if (tint.value == Lw.Text) CompositingStrategy.Auto else CompositingStrategy.Offscreen }
+            .drawWithContent {
+                drawContent()
+                if (tint.value != Lw.Text) drawRect(tint.value, blendMode = BlendMode.SrcIn)
+            },
+    ) {
         val text = if (hidden) "•••••" else Currencies.formatBalance(sats, code, rates)
         val big = Modifier.alignByBaseline().testTag("balance")
         when {
-            hidden -> Txt(text, big, size = 56.sp, weight = FontWeight.SemiBold, color = color, lineHeight = 60.sp, letterSpacing = (-1.5).sp)
-            code == "BTC" -> BtcEmphasis(text, color, fromZero, Modifier.alignByBaseline())
-            else -> Odometer(text, big, 56.sp, (-1.5).sp, color, fromZero)
+            hidden -> Txt(text, big, style = LwType.Balance)
+            code == "BTC" -> BtcEmphasis(text, fromZero, Modifier.alignByBaseline())
+            else -> Odometer(text, big, LwType.Balance.fontSize, LwType.Balance.letterSpacing, Lw.Text, fromZero)
         }
     }
 }
 
 /** BTC: mute the leading zeros (splitBtcForEmphasis). */
 @Composable
-private fun BtcEmphasis(text: String, color: Color, fromZero: Boolean, modifier: Modifier = Modifier) {
+private fun BtcEmphasis(text: String, fromZero: Boolean, modifier: Modifier = Modifier) {
     val idx = text.indexOfFirst { it in '1'..'9' }.let { if (it < 0) text.length else it }
     Row(modifier) {
-        Txt(text.substring(0, idx), Modifier.alignByBaseline(), size = 44.sp, weight = FontWeight.SemiBold, color = Lw.MutedFg.copy(alpha = 0.55f), lineHeight = 60.sp, letterSpacing = (-1).sp)
-        Odometer(text.substring(idx), Modifier.alignByBaseline().testTag("balance"), 44.sp, (-1).sp, color, fromZero)
+        Txt(text.substring(0, idx), Modifier.alignByBaseline(), size = 44.sp, weight = FontWeight.SemiBold, color = Lw.Text3, lineHeight = LwType.Balance.lineHeight, letterSpacing = LwType.Balance.letterSpacing)
+        Odometer(text.substring(idx), Modifier.alignByBaseline().testTag("balance"), 44.sp, (-0.03).em, Lw.Text, fromZero)
     }
 }
 
@@ -517,13 +499,13 @@ private fun BtcEmphasis(text: String, color: Color, fromZero: Boolean, modifier:
  * Wheels are keyed from the right, so units stay units when the number grows a digit.
  */
 @Composable
-internal fun Odometer(text: String, modifier: Modifier, size: TextUnit, letterSpacing: TextUnit, color: Color, fromZero: Boolean, lineHeight: TextUnit = 60.sp) {
+internal fun Odometer(text: String, modifier: Modifier, size: TextUnit, letterSpacing: TextUnit, color: Color, fromZero: Boolean, lineHeight: TextUnit = LwType.Balance.lineHeight) {
     // The faces the wheels paint (colour applied at draw time), shared by the figure's wheels and each laid out the
     // first time one shows it, then kept: measuring per frame missed the measurer's 8-entry cache on every full roll,
     // and laying out all ten for every wheel up front cost Home's first frame ten text layouts per digit on screen.
     val measurer = rememberTextMeasurer()
     val faces = remember(measurer, size, letterSpacing, lineHeight) {
-        val style = TextStyle(fontFamily = Inter, fontFeatureSettings = "tnum", fontSize = size, fontWeight = FontWeight.SemiBold, lineHeight = lineHeight, letterSpacing = letterSpacing)
+        val style = LwType.Body.copy(fontSize = size, fontWeight = FontWeight.SemiBold, lineHeight = lineHeight, letterSpacing = letterSpacing)
         val laid = arrayOfNulls<TextLayoutResult>(10)
         val face: (Int) -> TextLayoutResult = { d -> laid[d] ?: measurer.measure(d.toString(), style).also { laid[d] = it } }
         face
@@ -577,18 +559,18 @@ private fun RowScope.OdometerWheel(digit: Int, index: Int, size: TextUnit, lette
     )
 }
 
-/** relay-error-badge.tsx — red dot over a cached value, else an "Offline" chip; both open details + Retry. */
+/** relay-error-badge.tsx — a red offline mark beside a cached value, else an "Offline" chip; both open details + Retry. */
 @Composable
 fun RelayBadge(hasCached: Boolean, error: String, onRetry: () -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box(Modifier.clickable { open = true }.testTag("relay-badge")) {
-        if (hasCached) Box(Modifier.size(8.dp).clip(CircleShape).background(Lw.Red))
-        else Box(Modifier.glass(CircleShape, GlassLevel.Thin, tint = Lw.Red.copy(alpha = 0.18f)).padding(horizontal = 8.dp, vertical = 2.dp)) { Txt(stringResource(R.string.shared_relay_offline), size = 11.sp, color = Lw.Red) }
+        if (hasCached) LwIcon(L.drawable.lucide_ic_wifi_off, size = 14.dp, tint = Lw.Danger)
+        else Box(Modifier.glass(CircleShape, GlassLevel.Thin, tint = Lw.Danger.copy(alpha = 0.18f)).padding(horizontal = 8.dp, vertical = 2.dp)) { Txt(stringResource(R.string.shared_relay_offline), size = 11.sp, color = Lw.Danger) }
     }
     if (open) LwAlertDialog(
         onDismissRequest = { open = false },
         title = { DialogTitle(stringResource(R.string.shared_relay_title)) },
-        text = { Txt(if (error.contains("time", true)) stringResource(R.string.shared_relay_timeout) else stringResource(R.string.shared_relay_generic), color = Lw.MutedFg) },
+        text = { Txt(if (error.contains("time", true)) stringResource(R.string.shared_relay_timeout) else stringResource(R.string.shared_relay_generic), color = Lw.Text2) },
         confirmButton = { ModalAction(stringResource(R.string.common_retry), { open = false; onRetry() }) },
     )
 }

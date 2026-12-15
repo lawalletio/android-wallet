@@ -1,6 +1,8 @@
 package io.lawallet.wallet.ui.screens
 
-import com.composables.icons.lucide.R as L
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import io.lawallet.wallet.ui.components.SectionHeader
 import kotlinx.coroutines.launch
 import io.lawallet.wallet.core.ln.splitPaymentDescription
 import io.lawallet.wallet.core.ln.DestinationParser
@@ -27,10 +29,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -59,6 +59,7 @@ import io.lawallet.wallet.ui.components.TransactionRow
 import io.lawallet.wallet.ui.components.TransactionGroup
 import io.lawallet.wallet.ui.components.Txt
 import io.lawallet.wallet.ui.theme.Lw
+import io.lawallet.wallet.ui.theme.Motion
 import java.text.DateFormat
 import java.util.Calendar
 import java.util.Date
@@ -148,9 +149,9 @@ internal fun LazyListScope.activityList(rows: List<ActivityRow>, items: List<Tx>
         when (row) {
             // A rule between months (none above the first); the month's name shows in the scroll/scrubber overlays.
             is ActivityRow.Month -> item(keys[i]) {
-                if (i > 0) HorizontalDivider(Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp), thickness = 1.dp, color = Lw.Border)
+                if (i > 0) HorizontalDivider(Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp), thickness = 1.dp, color = Lw.Rim)
             }
-            is ActivityRow.Day -> item(keys[i]) { Txt(labels.of(row.day), Modifier.padding(start = 16.dp, top = 20.dp, bottom = 8.dp), size = 12.sp, weight = FontWeight.Medium, color = Lw.MutedFg) }
+            is ActivityRow.Day -> item(keys[i]) { SectionHeader(labels.of(row.day), Modifier.padding(start = 16.dp, top = 20.dp, bottom = 8.dp)) }
             is ActivityRow.Run -> {
                 val run = row.txs
                 val first = run.first()
@@ -166,7 +167,7 @@ internal fun LazyListScope.activityList(rows: List<ActivityRow>, items: List<Tx>
                 items.isEmpty() && paging.error -> MutedText(stringResource(R.string.activity_loadFailed), align = TextAlign.Center)
                 // A search with no results says so itself ("No matching activity"), not "No activity yet".
                 items.isEmpty() -> if (!filtering) MutedText(stringResource(R.string.activity_empty), align = TextAlign.Center)
-                !paging.hasMore -> MutedText(stringResource(R.string.activity_end), align = TextAlign.Center, size = 12.sp)
+                !paging.hasMore -> Txt(stringResource(R.string.activity_end), size = 12.sp, color = Lw.Text3, align = TextAlign.Center)
             }
         }
     }
@@ -221,12 +222,13 @@ internal fun ScrollMonthLabel(list: LazyListState, rows: List<ActivityRow>, modi
     // Lingers a second after release, then fades.
     var shown by remember { mutableStateOf(false) }
     LaunchedEffect(dragged) { if (dragged) shown = true else { delay(1000); shown = false } }
-    val alpha by animateFloatAsState(if (shown) 1f else 0f, tween(if (shown) 150 else 450), label = "month")
-    if (alpha == 0f) return
+    val alpha = animateFloatAsState(if (shown) 1f else 0f, tween(if (shown) Motion.Control else 450), label = "month") // read in the layer
+    val faded by remember { derivedStateOf { alpha.value == 0f } }
+    if (!shown && faded) return
     val current = months.lastOrNull { it.first <= list.firstVisibleItemIndex }?.second ?: months.first().second
     Txt(
         monthLabel(current, "MMMMyyyy"),
-        modifier.graphicsLayer { this.alpha = alpha }.clip(CircleShape).background(Lw.Card).border(1.dp, Lw.Border, CircleShape)
+        modifier.graphicsLayer { this.alpha = alpha.value }.clip(CircleShape).background(Lw.Neutral900).border(1.dp, Lw.Rim, CircleShape)
             .padding(horizontal = 14.dp, vertical = 8.dp).testTag("activity-month"),
         size = 14.sp, weight = FontWeight.SemiBold,
     )
@@ -248,8 +250,9 @@ internal fun TimelineScrubber(list: LazyListState, rows: List<ActivityRow>, modi
     var visible by remember { mutableStateOf(false) }
     val active = list.isScrollInProgress || dragging
     LaunchedEffect(active) { if (active) visible = true else { delay(1500); visible = false } }
-    val alpha by animateFloatAsState(if (visible) 1f else 0f, label = "scrubber")
-    if (alpha == 0f) return
+    val alpha = animateFloatAsState(if (visible) 1f else 0f, label = "scrubber") // read in the layer
+    val faded by remember { derivedStateOf { alpha.value == 0f } }
+    if (!visible && faded) return
     val density = LocalDensity.current
     val thumbH = 40.dp
     val fracOf = { index: Int -> index.toFloat() / (total - 1) }
@@ -257,7 +260,7 @@ internal fun TimelineScrubber(list: LazyListState, rows: List<ActivityRow>, modi
     val current = (if (dragging) (dragFrac * (total - 1)).roundToInt() else list.firstVisibleItemIndex)
         .let { idx -> months.lastOrNull { it.first <= idx } ?: months.first() }.second
     val year = yearOf(System.currentTimeMillis())
-    BoxWithConstraints(modifier.fillMaxHeight().padding(vertical = 8.dp).graphicsLayer { this.alpha = alpha }) {
+    BoxWithConstraints(modifier.fillMaxHeight().padding(vertical = 8.dp).graphicsLayer { this.alpha = alpha.value }) {
         val trackH = maxHeight - thumbH
         val yOf = { f: Float -> trackH * f + thumbH / 2 }
         // Labels: a year at each new year; months too when they fit. Skip any that would collide with the previous one.
@@ -276,12 +279,12 @@ internal fun TimelineScrubber(list: LazyListState, rows: List<ActivityRow>, modi
             }
         }
         Canvas(Modifier.align(Alignment.TopEnd).padding(end = 6.dp).width(2.dp).fillMaxHeight()) {
-            drawRect(Lw.Border, size = Size(size.width, size.height))
-            months.forEach { (idx, _) -> drawRect(Lw.MutedFg, Offset(-6.dp.toPx(), yOf(fracOf(idx)).toPx()), Size(6.dp.toPx(), 1.5.dp.toPx())) }
+            drawRect(Lw.Rim, size = Size(size.width, size.height))
+            months.forEach { (idx, _) -> drawRect(Lw.Text2, Offset(-6.dp.toPx(), yOf(fracOf(idx)).toPx()), Size(6.dp.toPx(), 1.5.dp.toPx())) }
         }
         if (dragging) labels.forEach { (y, text) ->
-            Txt(text, Modifier.align(Alignment.TopEnd).offset(y = y - 9.dp).padding(end = 18.dp).clip(CircleShape).background(Lw.Card).border(1.dp, Lw.Border, CircleShape).padding(horizontal = 6.dp, vertical = 1.dp),
-                size = 11.sp, weight = FontWeight.Medium, color = Lw.MutedFg)
+            Txt(text, Modifier.align(Alignment.TopEnd).offset(y = y - 9.dp).padding(end = 18.dp).clip(CircleShape).background(Lw.Neutral900).border(1.dp, Lw.Rim, CircleShape).padding(horizontal = 6.dp, vertical = 1.dp),
+                size = 11.sp, weight = FontWeight.Medium, color = Lw.Text3)
         }
         // Thumb + its drag target (a strip along the edge, so taps on rows still go to the list).
         Box(
@@ -298,11 +301,11 @@ internal fun TimelineScrubber(list: LazyListState, rows: List<ActivityRow>, modi
                 ) { change, _ -> change.consume(); jump(change.position.y) }
             },
         ) {
-            Box(Modifier.align(Alignment.TopEnd).offset(y = trackH * frac).padding(end = 2.dp).size(10.dp, thumbH).clip(CircleShape).background(Lw.Foreground))
+            Box(Modifier.align(Alignment.TopEnd).offset(y = trackH * frac).padding(end = 2.dp).size(10.dp, thumbH).clip(CircleShape).background(Lw.Text))
         }
         if (dragging) {
             Txt(monthLabel(current, "MMMyyyy"), Modifier.align(Alignment.TopEnd).offset(y = trackH * frac + thumbH / 2 - 16.dp).padding(end = 44.dp)
-                .clip(CircleShape).background(Lw.Card).border(1.dp, Lw.Border, CircleShape).padding(horizontal = 14.dp, vertical = 8.dp),
+                .clip(CircleShape).background(Lw.Neutral900).border(1.dp, Lw.Rim, CircleShape).padding(horizontal = 14.dp, vertical = 8.dp),
                 size = 14.sp, weight = FontWeight.SemiBold)
         }
     }

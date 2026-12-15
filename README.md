@@ -55,7 +55,7 @@ Debug builds allow cleartext HTTP, so you can point the instance at a local dev 
 
 - **Cold start:** the stored key is unwrapped off the main thread, and the session restores optimistically (no network
   wait). ML Kit and Emoji2 no longer initialize at startup. A launch splash is held only until the key is ready.
-- **Rendering:** the prism background is rendered once into a quarter-resolution bitmap and blitted every frame. Frosted
+- **Rendering:** each page's light is rendered once into a quarter-resolution bitmap and blitted every frame. Frosted
   overlays blur a 0.4× copy of what's behind them. The balance roll recomposes only the number.
   On the reference emulator, jank in a scripted session dropped from 31% to 7%, and p90 frame time from 77 ms to 24 ms.
 - **Baseline profile:** `./gradlew :app:generateReleaseBaselineProfile` regenerates

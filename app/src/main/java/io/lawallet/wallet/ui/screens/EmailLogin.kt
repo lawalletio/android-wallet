@@ -1,20 +1,26 @@
 package io.lawallet.wallet.ui.screens
 
-import io.lawallet.wallet.ui.components.lwFieldColors
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import io.lawallet.wallet.ui.components.Callout
+import io.lawallet.wallet.ui.components.BtnSize
+import io.lawallet.wallet.ui.theme.LwShape
+import io.lawallet.wallet.ui.theme.LocalTone
+import io.lawallet.wallet.ui.theme.LwType
+import io.lawallet.wallet.ui.theme.Motion
+import io.lawallet.wallet.ui.components.LwField
+import io.lawallet.wallet.ui.components.MonoLabel
 import android.content.Intent
 import android.util.Patterns
 import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.EaseInOutSine
-import androidx.compose.animation.core.EaseOutCubic
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -33,28 +39,23 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -80,7 +81,6 @@ import io.lawallet.wallet.ui.LocalContainer
 import io.lawallet.wallet.ui.LocalNav
 import io.lawallet.wallet.ui.R0
 import io.lawallet.wallet.ui.afterAuth
-import io.lawallet.wallet.ui.components.BrandImage
 import io.lawallet.wallet.ui.components.BtnVariant
 import io.lawallet.wallet.ui.components.ErrorText
 import io.lawallet.wallet.ui.components.LoadingDots
@@ -92,7 +92,6 @@ import io.lawallet.wallet.ui.components.Txt
 import io.lawallet.wallet.ui.components.toast
 import io.lawallet.wallet.ui.goHome
 import io.lawallet.wallet.ui.theme.GlassLevel
-import io.lawallet.wallet.ui.theme.LocalBrand
 import io.lawallet.wallet.ui.theme.Lw
 import io.lawallet.wallet.ui.theme.glass
 import kotlinx.coroutines.delay
@@ -145,9 +144,9 @@ fun EmailLoginScreen() {
             sentTo, Modifier.weight(1f),
             transitionSpec = {
                 val forward = targetState != null
-                (fadeIn(tween(260, 90)) + scaleIn(tween(380, easing = EaseOutCubic), initialScale = 0.96f) +
-                    slideInVertically(tween(380, easing = EaseOutCubic)) { if (forward) it / 10 else -it / 10 }) togetherWith
-                    (fadeOut(tween(110)) + slideOutVertically(tween(260)) { if (forward) -it / 14 else it / 14 })
+                (fadeIn(tween(Motion.Fast, Motion.Press)) + scaleIn(tween(Motion.Base, easing = Motion.Out), initialScale = 0.96f) +
+                    slideInVertically(tween(Motion.Base, easing = Motion.Out)) { if (forward) it / 10 else -it / 10 }) togetherWith
+                    (fadeOut(tween(Motion.Press)) + slideOutVertically(tween(Motion.Fast, easing = Motion.In)) { if (forward) -it / 14 else it / 14 })
             },
             label = "email-step",
         ) { to ->
@@ -170,16 +169,16 @@ private fun EmailForm(email: String, onEmail: (String) -> Unit, valid: Boolean, 
             Modifier.weight(1f).verticalScroll(rememberScrollState()),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
-            AuthHero(Modifier.rise(0)) { LwIcon(L.drawable.lucide_ic_mail, size = 38.dp, tint = LocalBrand.current.t400) }
+            AuthHero(Modifier.rise(0)) { LwIcon(L.drawable.lucide_ic_mail, size = 38.dp, tint = LocalTone.current.light) }
             Column(Modifier.rise(1), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Txt(stringResource(R.string.email_title), size = 24.sp, weight = FontWeight.SemiBold, align = TextAlign.Center)
+                Txt(stringResource(R.string.email_title), style = LwType.Headline, align = TextAlign.Center)
                 MutedText(stringResource(R.string.email_subtitle), align = TextAlign.Center)
             }
-            OutlinedTextField(
+            LwField(
                 email, onEmail, Modifier.fillMaxWidth().focusRequester(focus).rise(2).testTag("email-input"), enabled = !loading,
-                placeholder = { Txt(stringResource(R.string.email_placeholder), color = Lw.MutedFg) },
-                leadingIcon = { LwIcon(L.drawable.lucide_ic_at_sign, size = 18.dp, tint = if (valid) LocalBrand.current.t400 else Lw.MutedFg) },
-                singleLine = true, shape = RoundedCornerShape(12.dp), colors = lwFieldColors(),
+                placeholder = { Txt(stringResource(R.string.email_placeholder), size = 16.sp, color = Lw.Text3) },
+                leadingIcon = { LwIcon(L.drawable.lucide_ic_at_sign, size = 18.dp, tint = if (valid) LocalTone.current.light else Lw.Text3) },
+                singleLine = true,
                 keyboardOptions = KeyboardOptions(KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = KeyboardType.Email, imeAction = ImeAction.Send),
                 keyboardActions = KeyboardActions(onSend = { if (!loading) onSend() }),
             )
@@ -187,8 +186,8 @@ private fun EmailForm(email: String, onEmail: (String) -> Unit, valid: Boolean, 
         }
         LwButton(
             stringResource(if (loading) R.string.email_sending else R.string.email_send), onSend,
-            Modifier.fillMaxWidth().padding(vertical = 24.dp).testTag("email-send"), BtnVariant.Theme,
-            enabled = valid, loading = loading, icon = L.drawable.lucide_ic_send,
+            Modifier.fillMaxWidth().padding(vertical = 24.dp).testTag("email-send"), BtnVariant.Primary,
+            enabled = valid, loading = loading, icon = L.drawable.lucide_ic_send, size = BtnSize.Lg,
         )
     }
 }
@@ -197,22 +196,22 @@ private fun EmailForm(email: String, onEmail: (String) -> Unit, valid: Boolean, 
 private fun EmailSent(to: String, cooldown: Int, loading: Boolean, error: String?, onResend: () -> Unit, onChange: () -> Unit, onOpenInbox: () -> Unit) {
     Column(Modifier.fillMaxSize().padding(horizontal = 24.dp).testTag("email-sent")) {
         CenteredColumn {
-            AuthHero(pulse = true) { LwIcon(L.drawable.lucide_ic_mail_check, size = 38.dp, tint = LocalBrand.current.t400) }
-            Txt(stringResource(R.string.email_sent_title), Modifier.rise(1), size = 26.sp, weight = FontWeight.SemiBold, align = TextAlign.Center)
+            AuthHero(pulse = true) { LwIcon(L.drawable.lucide_ic_mail_check, size = 38.dp, tint = LocalTone.current.light) }
+            Txt(stringResource(R.string.email_sent_title), Modifier.rise(1), style = LwType.Title, align = TextAlign.Center)
             Column(Modifier.rise(2), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 MutedText(stringResource(R.string.email_sent_body), align = TextAlign.Center)
-                Txt(to, Modifier.glass(RoundedCornerShape(50), GlassLevel.Thin).padding(horizontal = 16.dp, vertical = 8.dp), size = 15.sp, weight = FontWeight.Medium, maxLines = 1)
+                Txt(to, Modifier.glass(LwShape.Pill, GlassLevel.Thin).padding(horizontal = 16.dp, vertical = 8.dp), size = 15.sp, weight = FontWeight.Medium, maxLines = 1)
             }
             MutedText(stringResource(R.string.email_sent_hint), Modifier.rise(3), align = TextAlign.Center, size = 13.sp)
             ErrorText(error, Modifier.fillMaxWidth())
         }
         Column(Modifier.padding(vertical = 24.dp).rise(4), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            LwButton(stringResource(R.string.email_open_app), onOpenInbox, Modifier.fillMaxWidth().testTag("email-open-inbox"), BtnVariant.Theme, icon = L.drawable.lucide_ic_mail_open)
+            LwButton(stringResource(R.string.email_open_app), onOpenInbox, Modifier.fillMaxWidth().testTag("email-open-inbox"), BtnVariant.Primary, icon = L.drawable.lucide_ic_mail_open, size = BtnSize.Lg)
             LwButton(
                 if (cooldown > 0) stringResource(R.string.email_resend_in, cooldown) else stringResource(R.string.email_resend), onResend,
-                Modifier.fillMaxWidth().testTag("email-resend"), BtnVariant.Secondary, enabled = cooldown == 0, loading = loading, icon = L.drawable.lucide_ic_refresh_cw,
+                Modifier.fillMaxWidth().testTag("email-resend"), BtnVariant.Glass, enabled = cooldown == 0, loading = loading, icon = L.drawable.lucide_ic_refresh_cw,
             )
-            LwButton(stringResource(R.string.email_change), onChange, Modifier.fillMaxWidth(), BtnVariant.Ghost, height = 44.dp)
+            LwButton(stringResource(R.string.email_change), onChange, Modifier.fillMaxWidth(), BtnVariant.Text, size = BtnSize.Md)
         }
     }
 }
@@ -285,7 +284,7 @@ fun EmailAuthScreen(token: String, host: String) {
         AnimatedContent(
             state, Modifier.weight(1f),
             transitionSpec = {
-                (fadeIn(tween(260, 90)) + scaleIn(tween(420, easing = EaseOutCubic), initialScale = 0.94f)) togetherWith fadeOut(tween(120))
+                (fadeIn(tween(Motion.Fast, Motion.Press)) + scaleIn(tween(Motion.Base, easing = Motion.Out), initialScale = 0.94f)) togetherWith fadeOut(tween(Motion.Press))
             },
             contentKey = { it::class },
             label = "email-auth",
@@ -293,25 +292,25 @@ fun EmailAuthScreen(token: String, host: String) {
             Column(Modifier.fillMaxSize().padding(horizontal = 24.dp)) {
                 when (s) {
                     LinkState.Loading -> CenteredColumn {
-                        AuthHero(pulse = true) { LwIcon(L.drawable.lucide_ic_link, size = 36.dp, tint = LocalBrand.current.t400) }
+                        AuthHero(pulse = true) { LwIcon(L.drawable.lucide_ic_link, size = 36.dp, tint = LocalTone.current.light) }
                         MutedText(stringResource(R.string.email_auth_checking), Modifier.rise(1), align = TextAlign.Center)
-                        LoadingDots(Modifier.rise(2), dot = 8.dp, color = Lw.MutedFg)
+                        LoadingDots(Modifier.rise(2), dot = 8.dp, color = Lw.Text2)
                     }
                     is LinkState.Ready -> ReadyContent(s.preview, switching = auth == AuthState.LoggedIn, busy = busy, error = error, onConfirm = ::confirm)
                     LinkState.Invalid -> {
-                        StatusContent(L.drawable.lucide_ic_link_2_off, stringResource(R.string.email_auth_invalid_title), stringResource(R.string.email_auth_invalid_body), Lw.Orange)
-                        if (auth == AuthState.LoggedIn) BottomAction(stringResource(R.string.scan_backToWallet), { nav.goHome() }, BtnVariant.Secondary)
+                        StatusContent(L.drawable.lucide_ic_link_2_off, stringResource(R.string.email_auth_invalid_title), stringResource(R.string.email_auth_invalid_body), Lw.Warning)
+                        if (auth == AuthState.LoggedIn) BottomAction(stringResource(R.string.scan_backToWallet), { nav.goHome() }, BtnVariant.Glass)
                         else BottomAction(stringResource(R.string.email_auth_new_link), {
                             // Back to the "check your inbox" step when it's still there; it has Resend.
                             if (!nav.popBackStack(R0.LOGIN_EMAIL, inclusive = false)) nav.navigate(R0.LOGIN_EMAIL) { popUpTo(R0.EMAIL_AUTH) { inclusive = true } }
                         }, icon = L.drawable.lucide_ic_mail, tag = "email-new-link")
                     }
                     LinkState.Offline -> {
-                        StatusContent(L.drawable.lucide_ic_circle_alert, stringResource(R.string.email_auth_offline_title), stringResource(R.string.email_auth_offline_body), Lw.Orange)
-                        BottomAction(stringResource(R.string.common_retry), { reload++ }, BtnVariant.Secondary, icon = L.drawable.lucide_ic_refresh_cw)
+                        StatusContent(L.drawable.lucide_ic_circle_alert, stringResource(R.string.email_auth_offline_title), stringResource(R.string.email_auth_offline_body), Lw.Warning)
+                        BottomAction(stringResource(R.string.common_retry), { reload++ }, BtnVariant.Glass, icon = L.drawable.lucide_ic_refresh_cw)
                     }
                     LinkState.OtherInstance -> {
-                        StatusContent(L.drawable.lucide_ic_globe, stringResource(R.string.email_auth_other_title), stringResource(R.string.email_auth_other_body, host, c.session.instanceHost), LocalBrand.current.t400, error)
+                        StatusContent(L.drawable.lucide_ic_globe, stringResource(R.string.email_auth_other_title), stringResource(R.string.email_auth_other_body, host, c.session.instanceHost), LocalTone.current.light, error)
                         BottomAction(stringResource(R.string.email_auth_switch, host), ::switchInstance, loading = busy)
                     }
                 }
@@ -322,28 +321,24 @@ fun EmailAuthScreen(token: String, host: String) {
 
 @Composable
 private fun ColumnScope.ReadyContent(p: EmailLoginPreview, switching: Boolean, busy: Boolean, error: String?, onConfirm: () -> Unit) {
-    val brand = LocalBrand.current
+    val tone = LocalTone.current
     CenteredColumn {
         AuthHero(shape = CircleShape) {
             when {
                 p.picture != null -> AsyncImage(p.picture, null, Modifier.fillMaxSize().clip(CircleShape), contentScale = ContentScale.Crop)
-                p.isNew -> LwIcon(L.drawable.lucide_ic_sparkles, size = 38.dp, tint = brand.t400)
-                else -> BrandImage(brand.isotype, "isotype.svg", Modifier.padding(22.dp).fillMaxSize())
+                p.isNew -> LwIcon(L.drawable.lucide_ic_sparkles, size = 38.dp, tint = tone.light)
+                else -> LwIcon(L.drawable.lucide_ic_user_round, size = 38.dp, tint = Lw.Text2)
             }
         }
         Column(Modifier.rise(1), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Txt(stringResource(if (p.isNew) R.string.email_auth_new_eyebrow else R.string.email_auth_welcome_back), size = 15.sp, weight = FontWeight.Medium, color = Lw.MutedFg)
-            Txt(if (p.isNew) stringResource(R.string.email_auth_new_title) else p.displayName ?: p.email, size = 26.sp, weight = FontWeight.SemiBold, align = TextAlign.Center, maxLines = 2)
+            MonoLabel(stringResource(if (p.isNew) R.string.email_auth_new_eyebrow else R.string.email_auth_welcome_back))
+            Txt(if (p.isNew) stringResource(R.string.email_auth_new_title) else p.displayName ?: p.email, style = LwType.Title, align = TextAlign.Center, maxLines = 2)
         }
         MutedText(
             if (p.isNew) stringResource(R.string.email_auth_new_body, p.email) else stringResource(R.string.email_auth_signin_as, p.email),
             Modifier.rise(2), align = TextAlign.Center,
         )
-        if (switching) Txt(
-            stringResource(R.string.email_auth_switch_note),
-            Modifier.rise(3).glass(RoundedCornerShape(14.dp), GlassLevel.Thin, tint = Lw.Orange.copy(alpha = 0.10f)).padding(horizontal = 14.dp, vertical = 10.dp),
-            size = 13.sp, color = Lw.Orange, align = TextAlign.Center,
-        )
+        if (switching) Callout(L.drawable.lucide_ic_circle_alert, stringResource(R.string.email_auth_switch_note), Lw.Warning, null, Modifier.rise(3))
         ErrorText(error, Modifier.fillMaxWidth())
     }
     BottomAction(
@@ -361,15 +356,15 @@ private fun ColumnScope.ReadyContent(p: EmailLoginPreview, switching: Boolean, b
 
 @Composable
 private fun ColumnScope.StatusContent(@DrawableRes icon: Int, title: String, body: String, tint: Color, error: String? = null) = CenteredColumn {
-    AuthHero(tint = tint) { LwIcon(icon, size = 36.dp, tint = tint) }
-    Txt(title, Modifier.rise(1), size = 24.sp, weight = FontWeight.SemiBold, align = TextAlign.Center)
+    AuthHero { LwIcon(icon, size = 36.dp, tint = tint) }
+    Txt(title, Modifier.rise(1), style = LwType.Title, align = TextAlign.Center)
     MutedText(body, Modifier.rise(2), align = TextAlign.Center)
     ErrorText(error, Modifier.fillMaxWidth())
 }
 
 @Composable
-private fun BottomAction(text: String, onClick: () -> Unit, variant: BtnVariant = BtnVariant.Theme, loading: Boolean = false, @DrawableRes icon: Int? = null, tag: String? = null) =
-    LwButton(text, onClick, Modifier.fillMaxWidth().padding(vertical = 24.dp).rise(3).then(if (tag != null) Modifier.testTag(tag) else Modifier), variant, loading = loading, icon = icon)
+private fun BottomAction(text: String, onClick: () -> Unit, variant: BtnVariant = BtnVariant.Primary, loading: Boolean = false, @DrawableRes icon: Int? = null, tag: String? = null) =
+    LwButton(text, onClick, Modifier.fillMaxWidth().padding(vertical = 24.dp).rise(3).then(if (tag != null) Modifier.testTag(tag) else Modifier), variant, loading = loading, icon = icon, size = BtnSize.Lg)
 
 @Composable
 private fun ColumnScope.CenteredColumn(content: @Composable ColumnScope.() -> Unit) = Column(
@@ -378,49 +373,47 @@ private fun ColumnScope.CenteredColumn(content: @Composable ColumnScope.() -> Un
 )
 
 /**
- * The flow's centrepiece: a glass tile (or avatar circle) that pops in with a bounce over a soft
- * brand glow. [pulse]: waiting on something — rings ripple out and the tile floats.
+ * The flow's centrepiece: a glass tile (or avatar circle) that pops in with a bounce.
+ * [pulse]: waiting on something — rings ripple out and the tile floats.
  */
 @Composable
 private fun AuthHero(
     modifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(28.dp),
-    tint: Color = LocalBrand.current.t400,
+    shape: Shape = LwShape.Card,
     pulse: Boolean = false,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val appear = remember { Animatable(0f) }
-    LaunchedEffect(Unit) { appear.animateTo(1f, spring(dampingRatio = 0.55f, stiffness = 260f)) }
-    val loop = rememberInfiniteTransition(label = "hero")
+    LaunchedEffect(Unit) { appear.animateTo(1f, Motion.pop()) }
+    val loop = if (pulse) rememberInfiniteTransition(label = "hero") else null
     // States read only in draw/layer lambdas: the loops redraw, they never recompose.
-    val ring = loop.animateFloat(0f, 1f, infiniteRepeatable(tween(2400, easing = LinearEasing)), label = "ring")
-    val bob = loop.animateFloat(-1f, 1f, infiniteRepeatable(tween(1800, easing = EaseInOutSine), RepeatMode.Reverse), label = "bob")
+    val ring = loop?.animateFloat(0f, 1f, infiniteRepeatable(tween(2400, easing = LinearEasing)), label = "ring")
+    val bob = loop?.animateFloat(-1f, 1f, infiniteRepeatable(tween(1800, easing = Motion.InOut), RepeatMode.Reverse), label = "bob")
     Box(modifier.size(168.dp), contentAlignment = Alignment.Center) {
-        Box(Modifier.matchParentSize().drawBehind {
+        if (ring != null) Box(Modifier.matchParentSize().drawBehind {
             val r = size.minDimension / 2
             val a = appear.value.coerceIn(0f, 1f)
-            drawCircle(Brush.radialGradient(0f to tint.copy(alpha = 0.32f * a), 0.55f to tint.copy(alpha = 0.10f * a), 1f to Color.Transparent, center = center, radius = r), r, center)
-            if (pulse) for (i in 0..1) {
+            for (i in 0..1) {
                 val p = (ring.value + i * 0.5f) % 1f
-                drawCircle(tint.copy(alpha = 0.40f * (1f - p) * a), r * (0.55f + 0.42f * p), center, style = Stroke(1.5.dp.toPx()))
+                drawCircle(Color.White.copy(alpha = 0.24f * (1f - p) * a), r * (0.55f + 0.42f * p), center, style = Stroke(1.5.dp.toPx()))
             }
         })
         Box(
             Modifier.size(96.dp).graphicsLayer {
-                val s = 0.55f + 0.45f * appear.value
+                val s = 0.86f + 0.14f * appear.value
                 scaleX = s; scaleY = s
                 alpha = appear.value.coerceIn(0f, 1f)
-                if (pulse) translationY = bob.value * 4.dp.toPx()
+                if (bob != null) translationY = bob.value * 4.dp.toPx()
             }.glass(shape, GlassLevel.Strong),
             contentAlignment = Alignment.Center, content = content,
         )
     }
 }
 
-/** Staggered entrance: [order] × 70ms late, rising 20dp into place. */
+/** Staggered entrance: [order] × 70ms late, rising 24dp into place. */
 @Composable
 private fun Modifier.rise(order: Int): Modifier {
     val a = remember { Animatable(0f) }
-    LaunchedEffect(Unit) { delay(70L * order); a.animateTo(1f, spring(dampingRatio = 0.85f, stiffness = 260f)) }
-    return graphicsLayer { alpha = a.value.coerceIn(0f, 1f); translationY = (1f - a.value) * 20.dp.toPx() }
+    LaunchedEffect(Unit) { delay(70L * order); a.animateTo(1f, tween(Motion.Slow, easing = Motion.Out)) }
+    return graphicsLayer { alpha = a.value.coerceIn(0f, 1f); translationY = (1f - a.value) * 24.dp.toPx() }
 }

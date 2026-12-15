@@ -11,10 +11,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -29,6 +27,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.composables.icons.lucide.R as L
 import io.lawallet.wallet.R
@@ -39,14 +38,15 @@ import io.lawallet.wallet.core.fx.Currencies
 import io.lawallet.wallet.core.fx.Rates
 import io.lawallet.wallet.core.nwc.Lncurl
 import io.lawallet.wallet.ui.components.DialogTitle
+import io.lawallet.wallet.ui.components.IconDisc
 import io.lawallet.wallet.ui.components.KeyValueRow
 import io.lawallet.wallet.ui.components.LwBottomSheet
 import io.lawallet.wallet.ui.components.LwIcon
 import io.lawallet.wallet.ui.components.MutedText
 import io.lawallet.wallet.ui.components.Txt
-import io.lawallet.wallet.ui.theme.GlassLevel
 import io.lawallet.wallet.ui.theme.Lw
-import io.lawallet.wallet.ui.theme.glass
+import io.lawallet.wallet.ui.theme.LwShape
+import io.lawallet.wallet.ui.theme.card
 import java.text.NumberFormat
 
 /**
@@ -87,7 +87,7 @@ private fun StatusSheet(title: String, tag: String, onDismiss: () -> Unit, head:
         ) {
             DialogTitle(title)
             head()
-            Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(20.dp), GlassLevel.Thin).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { rows() }
+            Column(Modifier.fillMaxWidth().card(LwShape.Panel).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { rows() }
             MutedText(note, align = TextAlign.Center, size = 12.sp)
         }
     }
@@ -96,7 +96,7 @@ private fun StatusSheet(title: String, tag: String, onDismiss: () -> Unit, head:
 // ---- onchain: the fee market ------------------------------------------------------------------------------------
 
 // The market's temperature: cool, warm, hot, on fire.
-private fun FeeLevel.tint() = when (this) { FeeLevel.LOW -> Lw.Green; FeeLevel.MEDIUM -> Lw.Gold; FeeLevel.HIGH -> Lw.Orange; FeeLevel.ULTRA -> Lw.Red }
+private fun FeeLevel.tint() = when (this) { FeeLevel.LOW -> Lw.Success; FeeLevel.MEDIUM -> Lw.Text; FeeLevel.HIGH -> Lw.Warning; FeeLevel.ULTRA -> Lw.Danger }
 private fun FeeLevel.icon() = when (this) {
     FeeLevel.LOW -> L.drawable.lucide_ic_thermometer_snowflake
     FeeLevel.MEDIUM -> L.drawable.lucide_ic_thermometer
@@ -138,13 +138,11 @@ internal fun FeeMarketSheet(m: FeeMarket, code: String, rates: Rates?, onDismiss
     StatusSheet(
         stringResource(R.string.onchain_market_title), "onchain-market-sheet", onDismiss,
         head = {
-            Box(Modifier.size(56.dp).glass(CircleShape, GlassLevel.Thin, tint = l.tint().copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
-                LwIcon(l.icon(), size = 28.dp, tint = l.tint())
-            }
+            IconDisc(l.icon(), size = 56.dp, tint = l.tint())
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Txt(stringResource(R.string.onchain_fee_rate, preciseRate(m.fees.fastestFee)), Modifier.testTag("onchain-market-rate"), size = 26.sp, weight = FontWeight.SemiBold)
+                Txt(stringResource(R.string.onchain_fee_rate, preciseRate(m.fees.fastestFee)), Modifier.testTag("onchain-market-rate"), size = 26.sp, weight = FontWeight.SemiBold, letterSpacing = (-0.03).em)
                 Txt(l.label(), size = 14.sp, weight = FontWeight.Medium, color = l.tint())
-                if (fiat) Txt(stringResource(R.string.onchain_market_perTxLong, txCost(m.fees.fastestFee, code, rates)), Modifier.testTag("onchain-market-cost"), size = 13.sp, color = Lw.MutedFg)
+                if (fiat) Txt(stringResource(R.string.onchain_market_perTxLong, txCost(m.fees.fastestFee, code, rates)), Modifier.testTag("onchain-market-cost"), size = 13.sp, color = Lw.Text3)
             }
         },
         rows = {
@@ -186,8 +184,8 @@ private fun runwayText(hours: Long) =
 /** What this disposable wallet costs to keep, per hour in the page's currency: a cost, so red with a minus. */
 @Composable
 internal fun LncurlBadge(w: RemoteWallet, code: String, rates: Rates?, enabled: Boolean, onClick: () -> Unit) {
-    StatusBadge(perHour(Lncurl.satsPerHour(w.lncurlServerUrl), code, rates), Lw.Red, stringResource(R.string.lncurl_upkeep_title), "lncurl-badge", enabled, onClick) {
-        LwIcon(L.drawable.lucide_ic_circle_minus, size = 16.dp, tint = Lw.Red)
+    StatusBadge(perHour(Lncurl.satsPerHour(w.lncurlServerUrl), code, rates), Lw.Danger, stringResource(R.string.lncurl_upkeep_title), "lncurl-badge", enabled, onClick) {
+        LwIcon(L.drawable.lucide_ic_circle_minus, size = 16.dp, tint = Lw.Danger)
     }
 }
 
@@ -201,12 +199,10 @@ internal fun LncurlSheet(w: RemoteWallet, balance: Long?, code: String, rates: R
     StatusSheet(
         stringResource(R.string.lncurl_upkeep_title), "lncurl-sheet", onDismiss,
         head = {
-            Box(Modifier.size(56.dp).glass(CircleShape, GlassLevel.Thin, tint = Lw.Red.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
-                LwIcon(L.drawable.lucide_ic_circle_minus, size = 26.dp, tint = Lw.Red)
-            }
+            IconDisc(L.drawable.lucide_ic_circle_minus, size = 56.dp, tint = Lw.Danger)
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Txt(perHour(rate, code, rates), Modifier.testTag("lncurl-rate"), size = 26.sp, weight = FontWeight.SemiBold)
-                hours?.let { Txt(runwayText(it), Modifier.testTag("lncurl-runway"), size = 14.sp, weight = FontWeight.Medium, color = Lw.MutedFg) }
+                Txt(perHour(rate, code, rates), Modifier.testTag("lncurl-rate"), size = 26.sp, weight = FontWeight.SemiBold, letterSpacing = (-0.03).em)
+                hours?.let { Txt(runwayText(it), Modifier.testTag("lncurl-runway"), size = 14.sp, weight = FontWeight.Medium, color = Lw.Text2) }
             }
         },
         rows = {

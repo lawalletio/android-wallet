@@ -1,5 +1,10 @@
 package io.lawallet.wallet.ui.screens
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import io.lawallet.wallet.ui.components.BtnSize
+import io.lawallet.wallet.ui.theme.LocalTone
+import io.lawallet.wallet.ui.theme.card
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -12,18 +17,15 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -62,7 +64,6 @@ import io.lawallet.wallet.ui.components.Txt
 import io.lawallet.wallet.ui.components.providerName
 import io.lawallet.wallet.ui.goHome
 import io.lawallet.wallet.ui.theme.Lw
-import io.lawallet.wallet.ui.theme.glass
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import com.composables.icons.lucide.R as L
@@ -138,16 +139,16 @@ internal fun UsdtCashOutReview(f: FlowStore.CashOut, order: Swap, account: BankA
     Column(Modifier.fillMaxSize()) {
         ScreenHeader(stringResource(R.string.swap_reviewTitle), { if (!paying) leave() })
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(28.dp)).padding(vertical = 24.dp, horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(Modifier.fillMaxWidth().card().padding(vertical = 24.dp, horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 ExchangeFlow(order.provider, account.icon, active = !done, usdt = n)
                 Spacer(Modifier.height(18.dp))
-                Txt(stringResource(R.string.cashOut_theyReceive), size = 14.sp, color = Lw.MutedFg)
+                Txt(stringResource(R.string.cashOut_theyReceive), size = 14.sp, color = Lw.Text3)
                 AmountDisplay(ars(order.amountArs), "ARS", figureTag = "cashout-review-amount")
                 MutedText("${stringResource(R.string.cashOut_youPay)} ${Usdt.format(micro)} USDT", modifier = Modifier.testTag("cashout-review-usdt"))
                 if (leftMs != null) {
                     Spacer(Modifier.height(10.dp))
-                    if (expired) Txt(stringResource(R.string.swap_rateExpired), size = 13.sp, color = Lw.Red)
-                    else Txt(stringResource(R.string.swap_lockedFor, "%d:%02d".format(leftMs / 60_000, leftMs / 1000 % 60)), size = 13.sp, color = if (leftMs < 60_000) Lw.Orange else Lw.MutedFg, modifier = Modifier.testTag("cashout-countdown"))
+                    if (expired) Txt(stringResource(R.string.swap_rateExpired), size = 13.sp, color = Lw.Danger)
+                    else Txt(stringResource(R.string.swap_lockedFor, "%d:%02d".format(leftMs / 60_000, leftMs / 1000 % 60)), size = 13.sp, color = if (leftMs < 60_000) Lw.Warning else Lw.Text3, modifier = Modifier.testTag("cashout-countdown"))
                 }
             }
             RecipientCard(account, order.holderName ?: f.holderName)
@@ -159,23 +160,23 @@ internal fun UsdtCashOutReview(f: FlowStore.CashOut, order: Swap, account: BankA
                     trailing = if (others) null else ({}),
                 )
             }
-            Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(20.dp)).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.fillMaxWidth().card().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 KeyValueRow(stringResource(R.string.cashOut_via), providerName(order.provider)) { ProviderInline(order.provider, usdt = n) }
                 BankDestination.arsPerUsdt(order)?.let { KeyValueRow(stringResource(R.string.swap_rateLabel), stringResource(R.string.swap_rateUsdt, arsPerUsdtText(it))) }
-                KeyValueRow(stringResource(R.string.swap_depositAddress), short(address))
+                KeyValueRow(stringResource(R.string.swap_depositAddress), "") { Txt(short(address), size = 14.sp, mono = true, maxLines = 1) }
                 // An EVM quote is gas × max fee per gas: the most it can cost, usually less.
                 val fee = q?.let { if (n.family == Family.EVM) stringResource(R.string.usdt_send_feeMax, n.formatNative(it.fee), n.native) else "${n.formatNative(it.fee)} ${n.native}" }
                 KeyValueRow(stringResource(R.string.send_networkFee), fee ?: "…")
             }
             if (q != null && !q.enough) {
                 Row(Modifier.padding(horizontal = 6.dp).testTag("cashout-usdt-nofee")) {
-                    LwIcon(L.drawable.lucide_ic_fuel, Modifier.padding(top = 2.dp), size = 15.dp, tint = Lw.Orange)
+                    LwIcon(L.drawable.lucide_ic_fuel, Modifier.padding(top = 2.dp), size = 15.dp, tint = Lw.Warning)
                     Spacer(Modifier.width(8.dp))
-                    Txt(stringResource(R.string.usdt_send_notEnoughFee, n.native, n.formatNative(q.missing)), size = 13.sp, color = Lw.Orange, lineHeight = 18.sp)
+                    Txt(stringResource(R.string.usdt_send_notEnoughFee, n.native, n.formatNative(q.missing)), size = 13.sp, color = Lw.Warning, lineHeight = 18.sp)
                 }
-                LwButton(stringResource(R.string.usdt_topUp, n.native), { topUp = true }, Modifier.fillMaxWidth().testTag("cashout-usdt-topup"), BtnVariant.Theme, height = 42.dp, icon = L.drawable.lucide_ic_plus)
+                LwButton(stringResource(R.string.usdt_topUp, n.native), { topUp = true }, Modifier.fillMaxWidth().testTag("cashout-usdt-topup"), BtnVariant.Glass, size = BtnSize.Md, icon = L.drawable.lucide_ic_plus)
             } else Row(Modifier.padding(horizontal = 6.dp)) {
-                LwIcon(L.drawable.lucide_ic_shield_check, Modifier.padding(top = 2.dp), size = 15.dp, tint = Lw.MutedFg)
+                LwIcon(L.drawable.lucide_ic_shield_check, Modifier.padding(top = 2.dp), size = 15.dp, tint = Lw.Text2)
                 Spacer(Modifier.width(8.dp))
                 MutedText(stringResource(R.string.swap_usdtExact, providerName(order.provider)), size = 12.sp)
             }
@@ -187,20 +188,20 @@ internal fun UsdtCashOutReview(f: FlowStore.CashOut, order: Swap, account: BankA
                 },
                 Modifier.fillMaxWidth(),
             )
-            if (expired && !paying && !done) LwButton(stringResource(R.string.swap_newQuote), { leave() }, Modifier.fillMaxWidth(), BtnVariant.Secondary)
+            if (expired && !paying && !done) LwButton(stringResource(R.string.swap_newQuote), { leave() }, Modifier.fillMaxWidth(), BtnVariant.Glass)
             Spacer(Modifier.height(4.dp))
         }
         val ready = q != null && q.enough && !mismatch && !short && !expired && !done
         if (slideToPay) SwipeButton(stringResource(R.string.swap_slideToSend), ::pay, loading = paying, done = done, modifier = Modifier.navigationBarsPadding().padding(16.dp).testTag("cashout-usdt-swipe"), enabled = ready)
         else Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            LwButton(stringResource(R.string.common_cancel), { leave() }, Modifier.weight(1f), BtnVariant.Secondary, enabled = !paying && !done)
-            LwButton(stringResource(R.string.swap_payUsdt, Usdt.format(micro)), ::pay, Modifier.weight(1f).testTag("cashout-pay"), BtnVariant.Theme, enabled = ready, loading = paying)
+            LwButton(stringResource(R.string.common_cancel), { leave() }, variant = BtnVariant.Glass, enabled = !paying && !done)
+            LwButton(stringResource(R.string.swap_payUsdt, Usdt.format(micro)), ::pay, Modifier.weight(1f).testTag("cashout-pay"), BtnVariant.Primary, enabled = ready, loading = paying)
         }
     }
     if (picking) LwBottomSheet({ picking = false }, "cashout-usdt-wallet-sheet") {
         wallets.filter { it.network == n }.forEach { o ->
             SettingsRow(o.name, { walletId = o.id; picking = false }, leading = { UsdtMark(o.network, 36) }, subtitle = "${o.network.label} · ${o.network.standard}",
-                value = states[o.id]?.let { Usdt.format(it.usdt) }, trailing = { if (o.id == walletId) LwIcon(L.drawable.lucide_ic_check, size = 18.dp, tint = Lw.Tether) })
+                value = states[o.id]?.let { Usdt.format(it.usdt) }, trailing = { if (o.id == walletId) LwIcon(L.drawable.lucide_ic_check, size = 18.dp, tint = LocalTone.current.light) })
         }
         Spacer(Modifier.height(16.dp).navigationBarsPadding())
     }

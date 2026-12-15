@@ -2,6 +2,7 @@ package io.lawallet.wallet.ui.flows
 
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import io.lawallet.wallet.app.AuthState
@@ -27,6 +28,8 @@ class OnboardingFlowTest : FlowTest() {
         tag("create-continue").assertIsEnabled().performClick()
 
         waitForTag("welcome-enter")
+        waitForTag("welcome-logotype")
+        shot("welcome")
         assertEquals(AuthState.LoggedIn, c.session.auth.value)
         assertTrue(instance.paths().contains("POST /api/jwt"))
         tag("welcome-enter").performClick()
@@ -63,6 +66,20 @@ class OnboardingFlowTest : FlowTest() {
         assertNull(c.session.secretHex())
         assertTrue(instance.paths().none { it == "POST /api/jwt" })
         shot("login_nostr_error")
+    }
+
+    /**
+     * LaWallet's own instance: the landing shows the logo, never the name typed beside the isotype. A cleared community
+     * name comes back from the instance as "", which is no community too.
+     */
+    @Test fun landingWithoutACommunityShowsTheLogo() {
+        instance.settings = instance.settings + ("community_name" to "")
+        launch(loggedIn = false)
+        // After the launch: the container's own first fetch may still land with the old settings.
+        kotlinx.coroutines.runBlocking { c.session.refreshSettings() }
+        waitForTag("landing-logo")
+        assertTrue(rule.onAllNodes(hasText("Test Community")).fetchSemanticsNodes().isEmpty())
+        shot("landing_lawallet")
     }
 
     @Config(qualifiers = "+es")

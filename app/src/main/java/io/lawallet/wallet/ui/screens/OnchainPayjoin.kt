@@ -1,5 +1,12 @@
 package io.lawallet.wallet.ui.screens
 
+import androidx.compose.runtime.getValue
+import io.lawallet.wallet.ui.components.BtnSize
+import io.lawallet.wallet.ui.theme.LwShape
+import io.lawallet.wallet.ui.theme.LocalTone
+import io.lawallet.wallet.ui.theme.LwType
+import io.lawallet.wallet.ui.theme.Motion
+import io.lawallet.wallet.ui.theme.card
 import io.lawallet.wallet.ui.LeaveWhenGone
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
@@ -36,12 +43,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -58,7 +63,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -72,6 +76,7 @@ import io.lawallet.wallet.ui.LocalContainer
 import io.lawallet.wallet.ui.LocalNav
 import io.lawallet.wallet.ui.R0
 import io.lawallet.wallet.ui.components.BtnVariant
+import io.lawallet.wallet.ui.components.IconDisc
 import io.lawallet.wallet.ui.components.LwButton
 import io.lawallet.wallet.ui.components.LwIcon
 import io.lawallet.wallet.ui.components.MutedText
@@ -121,8 +126,8 @@ fun PayjoinProgress(run: PayjoinRun, onBack: () -> Unit, onReceipt: () -> Unit, 
         }
         Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp)) {
             when {
-                run.error != null -> LwButton(stringResource(R.string.common_back), onBack, Modifier.fillMaxWidth(), BtnVariant.Secondary)
-                run.finished -> LwButton(receiptLabel, onReceipt, Modifier.fillMaxWidth().testTag("payjoin-receipt"), BtnVariant.Theme)
+                run.error != null -> LwButton(stringResource(R.string.common_back), onBack, Modifier.fillMaxWidth(), BtnVariant.Glass, size = BtnSize.Lg)
+                run.finished -> LwButton(receiptLabel, onReceipt, Modifier.fillMaxWidth().testTag("payjoin-receipt"), BtnVariant.Primary, size = BtnSize.Lg)
             }
         }
     }
@@ -168,7 +173,7 @@ private fun Headline(run: PayjoinRun) {
                     else -> R.string.onchain_pj_head_broadcast
                 })
             }
-            Txt(title, Modifier.testTag("payjoin-headline"), size = 24.sp, weight = FontWeight.SemiBold)
+            Txt(title, Modifier.testTag("payjoin-headline"), style = LwType.Title)
             val body = when (k) {
                 "error" -> onchainError(run.error)
                 "joined" -> stringResource(R.string.onchain_pj_done_body)
@@ -207,16 +212,17 @@ private fun PayjoinDiagram(run: PayjoinRun) {
     val flow = run.flow
     val running = !run.finished
     val theirs = flow?.theirs.orEmpty()
-    val joinedAlpha by animateFloatAsState(if (theirs.isNotEmpty()) 1f else 0.25f, tween(600), label = "theirs")
+    val joinedAlpha by animateFloatAsState(if (theirs.isNotEmpty()) 1f else 0.25f, tween(Motion.Slow), label = "theirs")
     // One shared phase for the dashes; it only moves while the payjoin runs (read in draw, not in composition).
     val phase = remember { Animatable(0f) }
     LaunchedEffect(running) {
         if (running) phase.animateTo(phase.value + 1_000f, infiniteRepeatable(tween(12_000, easing = LinearEasing), RepeatMode.Restart))
     }
-    val ours = Lw.Bitcoin
-    val them = Lw.Green
+    val tone = LocalTone.current
+    val ours = tone.base
+    val them = Lw.Success
     BoxWithConstraints(
-        Modifier.fillMaxWidth().height(292.dp).glass(RoundedCornerShape(24.dp), GlassLevel.Thin).testTag("payjoin-diagram")
+        Modifier.fillMaxWidth().height(292.dp).card().testTag("payjoin-diagram")
             .drawBehind {
                 val w = size.width
                 val inOurs = coinsBottom(flow?.ours.orEmpty().size).toPx()
@@ -249,11 +255,11 @@ private fun PayjoinDiagram(run: PayjoinRun) {
         // Outputs.
         if (flow != null) {
             AmountTag(stringResource(R.string.onchain_pj_toReceiver), flow.payment, them, Modifier.offset { at(w * 0.27f, OUTPUT_Y + 4.dp, 132.dp) })
-            AmountTag(stringResource(R.string.onchain_pj_change), flow.change, ours, Modifier.offset { at(w * 0.73f, OUTPUT_Y + 4.dp, 132.dp) })
+            AmountTag(stringResource(R.string.onchain_pj_change), flow.change, tone.light, Modifier.offset { at(w * 0.73f, OUTPUT_Y + 4.dp, 132.dp) })
         }
         if (flow != null) Txt(
             stringResource(R.string.onchain_pj_feeLine, sats(flow.fee)), Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp),
-            size = 11.sp, color = Lw.MutedFg,
+            size = 11.sp, color = Lw.Text3,
         )
     }
 }
@@ -264,7 +270,7 @@ private fun androidx.compose.ui.unit.Density.at(centerX: Dp, top: Dp, width: Dp)
 @Composable
 private fun CoinColumn(label: String, color: Color, coins: List<Long>, modifier: Modifier, appear: Boolean = false) {
     Column(modifier.width(120.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp)) {
-        Txt(label, size = 11.sp, weight = FontWeight.Medium, color = Lw.MutedFg)
+        Txt(label, size = 11.sp, weight = FontWeight.Medium, color = Lw.Text3)
         val shown = coins.take(2)
         shown.forEach { v ->
             // The receiver's coin pops in when their proposal lands.
@@ -278,7 +284,7 @@ private fun CoinColumn(label: String, color: Color, coins: List<Long>, modifier:
 
 @Composable
 private fun Coin(sats: Long?, color: Color) = Row(
-    Modifier.glass(RoundedCornerShape(12.dp), GlassLevel.Thin, tint = color.copy(alpha = 0.16f)).border(1.dp, color.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+    Modifier.glass(LwShape.Tile, GlassLevel.Thin, tint = color.copy(alpha = 0.16f)).border(1.dp, color.copy(alpha = 0.45f), LwShape.Tile)
         .padding(horizontal = 9.dp, vertical = 5.dp),
     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp),
 ) {
@@ -294,13 +300,13 @@ private fun TheirCoinPending(waiting: Boolean) {
         if (waiting) pulse.animateTo(1f, infiniteRepeatable(tween(900), RepeatMode.Reverse)) else pulse.snapTo(0.35f)
     }
     Column(Modifier.width(120.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp)) {
-        Txt(stringResource(R.string.onchain_pj_receiver), size = 11.sp, weight = FontWeight.Medium, color = Lw.MutedFg)
+        Txt(stringResource(R.string.onchain_pj_receiver), size = 11.sp, weight = FontWeight.Medium, color = Lw.Text3)
         Row(
-            Modifier.graphicsLayer { alpha = pulse.value }.border(1.dp, Lw.Green.copy(alpha = 0.6f), RoundedCornerShape(12.dp)).padding(horizontal = 9.dp, vertical = 5.dp),
+            Modifier.graphicsLayer { alpha = pulse.value }.border(1.dp, Lw.Success.copy(alpha = 0.6f), LwShape.Tile).padding(horizontal = 9.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp),
         ) {
-            LwIcon(L.drawable.lucide_ic_users, size = 12.dp, tint = Lw.Green)
-            Txt(stringResource(R.string.onchain_pj_theirCoin), size = 12.sp, color = Lw.Green, maxLines = 1)
+            LwIcon(L.drawable.lucide_ic_users, size = 12.dp, tint = Lw.Success)
+            Txt(stringResource(R.string.onchain_pj_theirCoin), size = 12.sp, color = Lw.Success, maxLines = 1)
         }
     }
 }
@@ -313,9 +319,9 @@ private fun TxNode(run: PayjoinRun, modifier: Modifier) {
         if (running) ring.animateTo(1f, infiniteRepeatable(tween(1_600, easing = LinearEasing), RepeatMode.Restart)) else ring.snapTo(0f)
     }
     val tint = when {
-        run.error != null -> Lw.Red
-        run.step == Step.DONE -> if (run.joined == true) Lw.Green else Lw.Bitcoin
-        else -> Lw.Green
+        run.error != null -> Lw.Danger
+        run.step == Step.DONE -> if (run.joined == true) Lw.Success else LocalTone.current.base
+        else -> Lw.Success
     }
     Box(modifier.size(NODE), contentAlignment = Alignment.Center) {
         if (running) Box(Modifier.size(NODE).graphicsLayer { val k = 1f + ring.value * 0.45f; scaleX = k; scaleY = k; alpha = 1f - ring.value }.border(2.dp, tint, CircleShape))
@@ -329,7 +335,7 @@ private fun TxNode(run: PayjoinRun, modifier: Modifier) {
 
 private fun nodeIcon(run: PayjoinRun) = when {
     run.error != null -> L.drawable.lucide_ic_x
-    run.step == Step.DONE -> if (run.joined == true) L.drawable.lucide_ic_check else L.drawable.lucide_ic_send
+    run.step == Step.DONE -> if (run.joined == true) L.drawable.lucide_ic_check else L.drawable.lucide_ic_arrow_up_right
     run.step == Step.SIGN -> L.drawable.lucide_ic_signature
     run.step == Step.SEND -> L.drawable.lucide_ic_lock_keyhole
     run.step == Step.WAIT -> L.drawable.lucide_ic_users
@@ -343,7 +349,7 @@ private fun AmountTag(label: String, sats: Long, color: Color, modifier: Modifie
         AnimatedContent(sats, transitionSpec = { (slideInVertically { it } + fadeIn()) togetherWith (slideOutVertically { -it } + fadeOut()) }, label = "amount") { v ->
             Txt(stringResource(R.string.common_sats, sats(v)), size = 15.sp, weight = FontWeight.SemiBold, color = color, maxLines = 1)
         }
-        Txt(label, size = 11.sp, color = Lw.MutedFg, maxLines = 1)
+        Txt(label, size = 11.sp, color = Lw.Text3, maxLines = 1)
     }
 }
 
@@ -351,19 +357,19 @@ private fun AmountTag(label: String, sats: Long, color: Color, modifier: Modifie
 
 @Composable
 private fun PayjoinSteps(run: PayjoinRun) {
-    Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(24.dp), GlassLevel.Thin).padding(16.dp).testTag("payjoin-steps")) {
+    Column(Modifier.fillMaxWidth().card().padding(16.dp).testTag("payjoin-steps")) {
         STEPS.forEachIndexed { i, s ->
             val m = mark(run, s)
             Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
                 Column(Modifier.width(28.dp).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
                     StepDot(m)
                     if (i < STEPS.lastIndex) Box(Modifier.width(2.dp).weight(1f).padding(vertical = 4.dp).drawBehind {
-                        drawRect(if (m == Mark.DONE) Lw.Green.copy(alpha = 0.6f) else Lw.Border)
+                        drawRect(if (m == Mark.DONE) Lw.Success.copy(alpha = 0.6f) else Lw.Rim)
                     })
                 }
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f).padding(bottom = if (i < STEPS.lastIndex) 16.dp else 0.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Txt(stepTitle(s), size = 15.sp, weight = FontWeight.Medium, color = if (m == Mark.PENDING || m == Mark.SKIPPED) Lw.MutedFg else Lw.Foreground)
+                    Txt(stepTitle(s), size = 15.sp, weight = FontWeight.Medium, color = if (m == Mark.PENDING || m == Mark.SKIPPED) Lw.Text2 else Lw.Text)
                     stepDetail(run, s, m)?.let { MutedText(it, size = 13.sp) }
                 }
             }
@@ -374,9 +380,9 @@ private fun PayjoinSteps(run: PayjoinRun) {
 @Composable
 private fun StepDot(m: Mark) = Box(Modifier.size(28.dp), contentAlignment = Alignment.Center) {
     when (m) {
-        Mark.DONE -> Box(Modifier.size(24.dp).glass(CircleShape, GlassLevel.Thin, tint = Lw.Green.copy(alpha = 0.25f)), contentAlignment = Alignment.Center) { LwIcon(L.drawable.lucide_ic_check, size = 14.dp, tint = Lw.Green) }
-        Mark.ACTIVE -> Spinner(20.dp, Lw.Green)
-        Mark.FAILED -> Box(Modifier.size(24.dp).glass(CircleShape, GlassLevel.Thin, tint = Lw.Red.copy(alpha = 0.22f)), contentAlignment = Alignment.Center) { LwIcon(L.drawable.lucide_ic_x, size = 14.dp, tint = Lw.Red) }
+        Mark.DONE -> IconDisc(L.drawable.lucide_ic_check, size = 24.dp, tint = Lw.Success)
+        Mark.ACTIVE -> Spinner(20.dp, Lw.Success)
+        Mark.FAILED -> IconDisc(L.drawable.lucide_ic_x, size = 24.dp, tint = Lw.Danger)
         Mark.PENDING, Mark.SKIPPED -> Box(Modifier.size(10.dp).border(2.dp, Lw.Neutral700, CircleShape))
     }
 }
