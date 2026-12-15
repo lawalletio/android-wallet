@@ -192,6 +192,18 @@ internal class HomeReveal {
     /** Jumps straight to [target] (restoring a state, nothing to animate). */
     fun snapTo(target: Float) { settling?.cancel(); progress = target }
 
+    /** A [reopen] is coming: the deck lays out at once instead of waiting for Home to settle. */
+    var reopening by mutableStateOf(false)
+        private set
+
+    /** Opens the list again on the way back to Home: placed at once, or [animate]d (a wallet just added). */
+    suspend fun reopen(animate: Boolean) {
+        reopening = true
+        // The layout and the deck have measured: the reveal never opens over an empty list or short of its landing.
+        snapshotFlow { range > 0f && listH > 0f }.first { it }
+        if (animate) settleTo(1f) else snapTo(1f)
+    }
+
     suspend fun settleTo(target: Float, velocity: Float = 0f) = coroutineScope {
         settling = coroutineContext[Job]
         val r = range.takeIf { it > 0f } ?: 1f
@@ -407,8 +419,9 @@ internal fun <T> RevealDeck(
     val bottom = reveal.maxLanding - reveal.rootTop
     if (bottom - top <= 0f) return
     // Closed, the deck is measured but never drawn: its cards (and every card's odometers) wait until Home has drawn
-    // and settled, so they don't hold up its first frame. They're in well before a drag can open it.
-    if (!rememberSettled()) return
+    // and settled, so they don't hold up its first frame. They're in well before a drag can open it. Coming back to
+    // Home with the list open, it's needed now: the reopen waits for it.
+    if (!rememberSettled() && !reveal.reopening) return
     Column(
         modifier.fillMaxWidth()
             .layout { m, c ->

@@ -269,10 +269,7 @@ internal fun LightningPage(current: Boolean, intro: Boolean, anchors: HomePages)
     LaunchedEffect(Unit) {
         val reopen = revealSaved || c.flow.revealWallets
         c.flow.revealWallets = false
-        if (reopen) {
-            snapshotFlow { reveal.range }.first { it > 0f } // wait for the layout to measure
-            if (revealSaved) reveal.snapTo(1f) else reveal.settleTo(1f)
-        }
+        if (reopen) reveal.reopen(animate = !revealSaved)
         snapshotFlow { reveal.progress >= 1f }.collect { revealSaved = it }
     }
     // Delete: a wallet with funds is swept first (Sweeps.deleteAfter), then the prompt comes back here.
