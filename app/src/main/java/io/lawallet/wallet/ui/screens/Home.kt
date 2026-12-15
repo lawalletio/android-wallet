@@ -34,6 +34,7 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.semantics.contentDescription
 import kotlin.math.abs
 import io.lawallet.wallet.ui.theme.Inter
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -517,10 +518,20 @@ private fun BtcEmphasis(text: String, color: Color, fromZero: Boolean, modifier:
  */
 @Composable
 internal fun Odometer(text: String, modifier: Modifier, size: TextUnit, letterSpacing: TextUnit, color: Color, fromZero: Boolean, lineHeight: TextUnit = 60.sp) {
+    // The faces the wheels paint (colour applied at draw time), shared by the figure's wheels and each laid out the
+    // first time one shows it, then kept: measuring per frame missed the measurer's 8-entry cache on every full roll,
+    // and laying out all ten for every wheel up front cost Home's first frame ten text layouts per digit on screen.
+    val measurer = rememberTextMeasurer()
+    val faces = remember(measurer, size, letterSpacing, lineHeight) {
+        val style = TextStyle(fontFamily = Inter, fontFeatureSettings = "tnum", fontSize = size, fontWeight = FontWeight.SemiBold, lineHeight = lineHeight, letterSpacing = letterSpacing)
+        val laid = arrayOfNulls<TextLayoutResult>(10)
+        val face: (Int) -> TextLayoutResult = { d -> laid[d] ?: measurer.measure(d.toString(), style).also { laid[d] = it } }
+        face
+    }
     Row(modifier.clearAndSetSemantics { this.text = AnnotatedString(text) }) {
         text.forEachIndexed { i, ch ->
             key(text.length - i) {
-                if (ch.isDigit()) OdometerWheel(ch - '0', i, size, letterSpacing, color, fromZero, lineHeight)
+                if (ch.isDigit()) OdometerWheel(ch - '0', i, size, letterSpacing, color, fromZero, lineHeight, faces)
                 else Txt(ch.toString(), Modifier.alignByBaseline(), size = size, weight = FontWeight.SemiBold, color = color, lineHeight = lineHeight, letterSpacing = letterSpacing)
             }
         }
@@ -532,7 +543,7 @@ private const val ODO_STIFF = 90f
 private const val ODO_FAST = 400f
 
 @Composable
-private fun RowScope.OdometerWheel(digit: Int, index: Int, size: TextUnit, letterSpacing: TextUnit, color: Color, fromZero: Boolean, lineHeight: TextUnit) {
+private fun RowScope.OdometerWheel(digit: Int, index: Int, size: TextUnit, letterSpacing: TextUnit, color: Color, fromZero: Boolean, lineHeight: TextUnit, faces: (Int) -> TextLayoutResult) {
     val pos = remember { Animatable(if (fromZero) 0f else digit.toFloat()) }
     val target by rememberUpdatedState(digit)
     LaunchedEffect(Unit) {
@@ -548,13 +559,6 @@ private fun RowScope.OdometerWheel(digit: Int, index: Int, size: TextUnit, lette
         }
     }
     // One Text node (transparent target digit) owns layout + baseline; the rolling faces are painted over it.
-    // The ten faces laid out once (colour applied at draw time): measuring per frame missed the measurer's 8-entry
-    // cache on every full roll, and a tint change (a new style) missed it on every frame of the tint.
-    val measurer = rememberTextMeasurer()
-    val faces = remember(measurer, size, letterSpacing, lineHeight) {
-        val style = TextStyle(fontFamily = Inter, fontFeatureSettings = "tnum", fontSize = size, fontWeight = FontWeight.SemiBold, lineHeight = lineHeight, letterSpacing = letterSpacing)
-        Array(10) { measurer.measure(it.toString(), style) }
-    }
     val tint by rememberUpdatedState(color)
     Txt(
         digit.toString(),
@@ -565,8 +569,8 @@ private fun RowScope.OdometerWheel(digit: Int, index: Int, size: TextUnit, lette
             val lo = ((base.toInt() % 10) + 10) % 10
             val h = this.size.height
             clipRect(-h, 0f, this.size.width + h, h) {
-                drawText(faces[lo], color = tint, topLeft = Offset(0f, -frac * h), alpha = 1f - frac)
-                if (frac > 0f) drawText(faces[(lo + 1) % 10], color = tint, topLeft = Offset(0f, (1f - frac) * h), alpha = frac)
+                drawText(faces(lo), color = tint, topLeft = Offset(0f, -frac * h), alpha = 1f - frac)
+                if (frac > 0f) drawText(faces((lo + 1) % 10), color = tint, topLeft = Offset(0f, (1f - frac) * h), alpha = frac)
             }
         },
         size = size, weight = FontWeight.SemiBold, color = Color.Transparent, lineHeight = lineHeight, letterSpacing = letterSpacing,

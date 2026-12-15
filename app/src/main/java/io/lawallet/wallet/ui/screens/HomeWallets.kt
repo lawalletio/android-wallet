@@ -7,6 +7,7 @@ import kotlinx.serialization.builtins.serializer
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import androidx.compose.runtime.snapshotFlow
+import io.lawallet.wallet.ui.rememberSettled
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -405,6 +406,9 @@ internal fun <T> RevealDeck(
     val top = reveal.headerBottom - reveal.rootTop
     val bottom = reveal.maxLanding - reveal.rootTop
     if (bottom - top <= 0f) return
+    // Closed, the deck is measured but never drawn: its cards (and every card's odometers) wait until Home has drawn
+    // and settled, so they don't hold up its first frame. They're in well before a drag can open it.
+    if (!rememberSettled()) return
     Column(
         modifier.fillMaxWidth()
             .layout { m, c ->
