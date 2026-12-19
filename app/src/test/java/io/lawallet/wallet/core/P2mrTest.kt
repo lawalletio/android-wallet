@@ -81,9 +81,9 @@ class P2mrTest {
         val seeds = P2mr.seeds(words, null)
         assertEquals(48, seeds.shrincs.size)
         val pk = shrincsKeygen(seeds.shrincs, P2mr.DEPTH.toUByte()).publicKey
-        val delving = seeds.tree(pk, P2mr.Kind.DELVING)
+        val waystone = seeds.tree(pk, P2mr.Kind.WAYSTONE)
         val hashcover = seeds.tree(pk, P2mr.Kind.HASHCOVER)
-        for (tree in listOf(delving, hashcover)) {
+        for (tree in listOf(waystone, hashcover)) {
             val address = tree.address(Chain.SHRINCSNET)
             assertTrue(address, address.startsWith("tb1z"))
             assertEquals(address, P2mr.seeds(words, null).tree(pk, tree.kind).address(Chain.SHRINCSNET))
@@ -91,15 +91,15 @@ class P2mrTest {
             assertEquals(address, P2mr.fromDescriptor(seeds.descriptor(pk, tree.kind))!!.address(Chain.SHRINCSNET))
         }
         // One phrase, two kinds: two addresses.
-        assertNotEquals(delving.address(Chain.SHRINCSNET), hashcover.address(Chain.SHRINCSNET))
+        assertNotEquals(waystone.address(Chain.SHRINCSNET), hashcover.address(Chain.SHRINCSNET))
         // A passphrase is another wallet.
         assertFalse(seeds.shrincs.contentEquals(P2mr.seeds(words, "x").shrincs))
-        // Delving: typed SHRINCS key in a 0xc2 leaf, beside a P-521 + secp256k1 key in a 0xc4 leaf.
-        assertEquals(0xc2, delving.spend.version)
-        assertEquals(0xc3, delving.control[0].toInt() and 0xff)
+        // Waystone: typed SHRINCS key in a 0xc2 leaf, beside a P-521 + secp256k1 key in a 0xc4 leaf.
+        assertEquals(0xc2, waystone.spend.version)
+        assertEquals(0xc3, waystone.control[0].toInt() and 0xff)
         val p521 = org.shrincs.p521PublicKey(seeds.p521)
         assertEquals(66, p521.size)
-        assertArrayEquals(P2mr.eccLeaf(p521 + io.lawallet.wallet.core.nostr.Keys.xOnly(seeds.secp)).hash, delving.sibling)
+        assertArrayEquals(P2mr.eccLeaf(p521 + io.lawallet.wallet.core.nostr.Keys.xOnly(seeds.secp)).hash, waystone.sibling)
         // HashCover: `<shrincs> OP_CHECKSHRINCS` and `<x-only> OP_CHECKSIG`, both tapscript (0xc0) leaves.
         assertEquals(0xc0, hashcover.spend.version)
         assertEquals("30" + pk.toHex() + "d2", hashcover.spend.script.toHex())
@@ -107,11 +107,11 @@ class P2mrTest {
         assertArrayEquals(seeds.secpLeaf.hash, hashcover.sibling)
     }
 
-    @Test fun theFirstWalletsDescriptorStillReadsAsTheSameDelvingTree() {
+    @Test fun theFirstWalletsDescriptorStillReadsAsTheSameWaystoneTree() {
         val pk = "ab".repeat(48).hexToBytes()
         val x = "ef".repeat(32)
         val tree = P2mr.fromDescriptor("mr({pk_mr(shrincs(${pk.toHex()})),pk($x)})")!!
-        assertEquals(P2mr.Kind.DELVING, tree.kind)
+        assertEquals(P2mr.Kind.WAYSTONE, tree.kind)
         assertArrayEquals(P2mr.secpLeaf(x.hexToBytes()).hash, tree.sibling)
     }
 

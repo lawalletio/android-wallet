@@ -747,7 +747,7 @@
     <string name="onchain_faucet_failed">El faucet no mandó las monedas.</string>
     <string name="onchain_shrincs_kind">Propuesta</string>
     <string name="onchain_shrincs_hashcover_note">HashCover: SHRINCS verificado por OP_CHECKSHRINCS en una hoja tapscript, junto a una clave secp256k1. Sin P-521.</string>
-    <string name="onchain_shrincs_delving_note">Diseño de Delving Bitcoin: SHRINCS en una hoja PQC, junto a una clave P-521 + secp256k1 en una hoja ECC (la que apaga el Tripwire), como wallet.shrincsnet.com.</string>
+    <string name="onchain_shrincs_waystone_note">Waystone: SHRINCS en una hoja PQC, junto a una clave P-521 + secp256k1 en una hoja ECC, como wallet.shrincsnet.com.</string>
     <string name="onchain_shrincs_kind_restore">Una frase restaura la propuesta con la que se creó: elegí la misma.</string>
     <string name="onchain_shrincs_signatures">Firmas cuánticas restantes</string>
     <string name="onchain_shrincs_signatures_value">%1$d de %2$d</string>

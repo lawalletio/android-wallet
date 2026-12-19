@@ -16,7 +16,7 @@ path = "uniffi-bindgen.rs"
 [dependencies]
 # shrincsnet/bdk-dev feat/p2mr: crates/shrincs is pure Rust (bitcoin_hashes only).
 bdk_shrincs = { git = "https://github.com/shrincsnet/bdk-dev", rev = "6c7e049a3416cc3ff1b635511419d62daefa0aec" }
-# The same repository's crates/p521: only to make the P-521 key a Delving ECC leaf (0xc4) holds; nothing is signed with it.
+# The same repository's crates/p521: only to make the P-521 key a Waystone ECC leaf (0xc4) holds; nothing is signed with it.
 bdk_p521 = { git = "https://github.com/shrincsnet/bdk-dev", rev = "6c7e049a3416cc3ff1b635511419d62daefa0aec" }
 uniffi = { version = "0.29", features = ["cli"] }
 
