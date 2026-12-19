@@ -143,13 +143,13 @@ class ShrincsRepositoryTest {
         assertEquals(564, server.broadcast.single().inputs[0].witness[0].size)
     }
 
-    @Test fun aDelvingWalletSpendsThroughItsPqcLeafWithSighashAll() = runBlocking {
-        val delving = seeds.tree(keys.publicKey, P2mr.Kind.DELVING)
-        val repo = ShrincsRepository(counters, store, { electrum }) { ShrincsRepository.Signer(delving, keys.secretKey) }
-        val w = repo.fromPhrase("Delving", words, null, fresh = true, P2mr.Kind.DELVING)
-        assertEquals(delving.address(Chain.SHRINCSNET), w.address)
+    @Test fun aWaystoneWalletSpendsThroughItsPqcLeafWithSighashAll() = runBlocking {
+        val waystone = seeds.tree(keys.publicKey, P2mr.Kind.WAYSTONE)
+        val repo = ShrincsRepository(counters, store, { electrum }) { ShrincsRepository.Signer(waystone, keys.secretKey) }
+        val w = repo.fromPhrase("Waystone", words, null, fresh = true, P2mr.Kind.WAYSTONE)
+        assertEquals(waystone.address(Chain.SHRINCSNET), w.address)
         assertNotEquals(tree.address(Chain.SHRINCSNET), w.address)
-        server.script = delving.script
+        server.script = waystone.script
         funded(100_000)
         val draft = repo.draft(w, "tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx", 30_000, 2.0)
         repo.send(w, draft)
@@ -158,9 +158,9 @@ class ShrincsRepositoryTest {
         val (sig, script, control) = tx.inputs[0].witness
         assertEquals(549, sig.size)
         assertEquals(P2mr.SIGHASH_ALL, sig.last().toInt())
-        assertArrayEquals(delving.spend.script, script)
+        assertArrayEquals(waystone.spend.script, script)
         assertEquals(0xc3, control[0].toInt() and 0xff)
-        assertTrue(shrincsVerify(P2mr.sighash(tx, 0, listOf(RawTx.Out(100_000, delving.script)), delving), sig.copyOf(548), ByteArray(0), delving.shrincs))
+        assertTrue(shrincsVerify(P2mr.sighash(tx, 0, listOf(RawTx.Out(100_000, waystone.script)), waystone), sig.copyOf(548), ByteArray(0), waystone.shrincs))
         assertEquals(kotlin.math.ceil(tx.vsize * 2.0).toLong(), draft.fee)
     }
 

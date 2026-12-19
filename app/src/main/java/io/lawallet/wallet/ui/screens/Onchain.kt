@@ -287,10 +287,10 @@ internal fun NameField(name: String, onName: (String) -> Unit, placeholder: Stri
 /** Which SHRINCSnet proposal a quantum wallet's SHRINCS leaf follows ([P2mr.Kind]). */
 @Composable
 internal fun QuantumKindPicker(kind: P2mr.Kind, restoring: Boolean = false, onKind: (P2mr.Kind) -> Unit) = Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-    val kinds = listOf(P2mr.Kind.HASHCOVER, P2mr.Kind.DELVING)
+    val kinds = listOf(P2mr.Kind.HASHCOVER, P2mr.Kind.WAYSTONE)
     FieldCaption(stringResource(R.string.onchain_shrincs_kind))
-    TabSwitch(listOf(stringResource(R.string.onchain_shrincs_hashcover), stringResource(R.string.onchain_shrincs_delving)), kinds.indexOf(kind)) { onKind(kinds[it]) }
-    val note = stringResource(if (kind == P2mr.Kind.HASHCOVER) R.string.onchain_shrincs_hashcover_note else R.string.onchain_shrincs_delving_note)
+    TabSwitch(listOf(stringResource(R.string.onchain_shrincs_hashcover), stringResource(R.string.onchain_shrincs_waystone)), kinds.indexOf(kind)) { onKind(kinds[it]) }
+    val note = stringResource(if (kind == P2mr.Kind.HASHCOVER) R.string.onchain_shrincs_hashcover_note else R.string.onchain_shrincs_waystone_note)
     MutedText(if (restoring) note + " " + stringResource(R.string.onchain_shrincs_kind_restore) else note, Modifier.padding(horizontal = 4.dp).testTag("onchain-kind-note"), size = 12.sp)
 }
 

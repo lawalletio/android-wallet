@@ -13,9 +13,10 @@ import javax.crypto.spec.SecretKeySpec
  * SHRINCSnet's quantum-resistant outputs (P2MR: `OP_2 <merkle root>`, `tb1z…`, no key path), as LaWallet uses them.
  * A wallet is one address committing to two leaves: one holding its SHRINCS key, the only one we ever spend through,
  * and a second one (a one-leaf tree is anyone-can-spend or non-standard), never spent. Which leaf holds the SHRINCS key
- * is the wallet's [Kind]: the two soft-fork proposals SHRINCSnet runs side by side.
- * Spec: shrincsnet.com/llms-full.txt and shrincsnet/bitcoin-dev doc/p2mr-pqc.md. The SHRINCS (and P-521 key) maths is
- * native (native/shrincs-ffi); everything else, sighash included, is here.
+ * is the wallet's [Kind]: the two soft-fork proposals SHRINCSnet runs side by side, Waystone and HashCover.
+ * Spec: shrincsnet/bitcoin-dev doc/p2mr-pqc.md (branch hashcover) and shrincsnet.com/llms-full.txt; the proposals:
+ * Waystone, delvingbitcoin.org/t/3789 (17 Dec 2026), and HashCover's bip-checkshrincs (bitcoin-hashcover/bips).
+ * The SHRINCS (and P-521 key) maths is native (native/shrincs-ffi); everything else, sighash included, is here.
  */
 object P2mr {
     /** Unbalanced FXMSS depth: depth + 1 = 65 stateful (small) signatures, then stateless (5777-byte) ones. */
@@ -33,12 +34,16 @@ object P2mr {
 
     /**
      * The proposal a wallet's SHRINCS leaf follows.
-     * - [DELVING]: the Delving Bitcoin design (active from height 1): a PQC leaf (0xc2) with a typed SHRINCS key and
-     *   `OP_CHECKSIG`, beside an ECC leaf (0xc4) with a P-521 + secp256k1 key, as wallet.shrincsnet.com makes them.
+     * - [WAYSTONE]: Waystone (formerly "Design for a Bitcoin cryptography upgrade"; active from height 1),
+     *   as SHRINCSnet runs it: a PQC leaf (0xc2) with a typed SHRINCS key and `OP_CHECKSIG`, beside an ECC leaf (0xc4)
+     *   with a P-521 + secp256k1 key, as wallet.shrincsnet.com makes them. No Tripwire: the proposal dropped it and the
+     *   node removed it (18 Dec 2026), so nothing can turn the ECC leaf off. Waystone describes one leaf version whose
+     *   keys carry a type prefix but fixes no numbers yet; until SHRINCSnet's node does, we follow its 0xc2/0xc4 (a leaf
+     *   of any other version would be anyone-can-spend there).
      * - [HASHCOVER]: HashCover (active from height 1850): BIP-342 tapscript leaves (0xc0), the SHRINCS key with
      *   `OP_CHECKSHRINCS`, beside a secp256k1 `OP_CHECKSIG` leaf. No P-521 at all.
      */
-    enum class Kind { DELVING, HASHCOVER }
+    enum class Kind { WAYSTONE, HASHCOVER }
 
     /** A spend path a P2MR output commits to. */
     class Leaf(val version: Int, val script: ByteArray) {
@@ -46,11 +51,11 @@ object P2mr {
     }
 
     /** An address: SHRINCS public key [shrincs] (48 bytes) in the [kind]'s leaf, beside the leaf hashed [sibling] (never spent). */
-    class Tree(val shrincs: ByteArray, val sibling: ByteArray, val kind: Kind = Kind.DELVING) {
+    class Tree(val shrincs: ByteArray, val sibling: ByteArray, val kind: Kind = Kind.WAYSTONE) {
         init { require(shrincs.size == 48 && sibling.size == 32) }
         /** The leaf we sign through. */
         val spend = when (kind) {
-            Kind.DELVING -> Leaf(LEAF_PQC, push(byteArrayOf(KEY_SHRINCS.toByte()) + shrincs) + OP_CHECKSIG)
+            Kind.WAYSTONE -> Leaf(LEAF_PQC, push(byteArrayOf(KEY_SHRINCS.toByte()) + shrincs) + OP_CHECKSIG)
             Kind.HASHCOVER -> Leaf(LEAF_TAPSCRIPT, push(shrincs) + OP_CHECKSHRINCS)
         }
         val root: ByteArray = branch(spend.hash, sibling)
@@ -75,7 +80,7 @@ object P2mr {
     /** `<x-only key> OP_CHECKSIG` in a tapscript (0xc0) leaf. */
     fun secpLeaf(xOnly: ByteArray) = Leaf(LEAF_TAPSCRIPT, push(xOnly) + OP_CHECKSIG)
 
-    /** `<P-521 key [‖ x-only secp256k1 key]> OP_CHECKSIG` in an ECC (0xc4) leaf: the Delving design's second leaf. */
+    /** `<P-521 key [‖ x-only secp256k1 key]> OP_CHECKSIG` in an ECC (0xc4) leaf: a Waystone wallet's second leaf. */
     fun eccLeaf(key: ByteArray) = Leaf(LEAF_ECC, push(key) + OP_CHECKSIG)
 
     /**
@@ -84,10 +89,10 @@ object P2mr {
      */
     class Seeds(val shrincs: ByteArray, val secp: ByteArray, val p521: ByteArray) {
         val secpLeaf get() = secpLeaf(Keys.xOnly(secp))
-        /** Blocking for [Kind.DELVING] (the P-521 key is computed natively). */
+        /** Blocking for [Kind.WAYSTONE] (the P-521 key is computed natively). */
         fun descriptor(shrincsPublic: ByteArray, kind: Kind): String = when (kind) {
             Kind.HASHCOVER -> "mr({checkshrincs(${shrincsPublic.toHex()}),pk(${Keys.xOnly(secp).toHex()})})"
-            Kind.DELVING -> "mr({pk_mr(shrincs(${shrincsPublic.toHex()})),pk_mr(p521(${org.shrincs.p521PublicKey(p521).toHex()},${Keys.xOnly(secp).toHex()}))})"
+            Kind.WAYSTONE -> "mr({pk_mr(shrincs(${shrincsPublic.toHex()})),pk_mr(p521(${org.shrincs.p521PublicKey(p521).toHex()},${Keys.xOnly(secp).toHex()}))})"
         }
         fun tree(shrincsPublic: ByteArray, kind: Kind) = fromDescriptor(descriptor(shrincsPublic, kind))!!
     }
@@ -126,19 +131,19 @@ object P2mr {
     /**
      * The tree of a wallet's descriptor; null for anything else (hybrid PQC keys need P-521 signatures, which we don't
      * make). Read:
-     * - Delving: wallet.shrincsnet.com's `mr({pk_mr(shrincs(S)),pk_mr(p521(P[,X]))})` (its "pqc" and "pqc_secp256k1"
+     * - Waystone: wallet.shrincsnet.com's `mr({pk_mr(shrincs(S)),pk_mr(p521(P[,X]))})` (its "pqc" and "pqc_secp256k1"
      *   kinds, and ours), and the first LaWallet wallets' `mr({pk_mr(shrincs(S)),pk(X)})` (X in a 0xc0 leaf).
      * - HashCover: LaWallet's `mr({checkshrincs(S),pk(X)})`, both in 0xc0 leaves (no standard form exists yet).
      */
     fun fromDescriptor(descriptor: String): Tree? {
         val d = descriptor.trim().substringBefore('#').lowercase()
         HASHCOVER_FORM.matchEntire(d)?.destructured?.let { (s, x) -> return Tree(s.hexToBytes(), secpLeaf(x.hexToBytes()).hash, Kind.HASHCOVER) }
-        val (s, p, x, secp) = DELVING_FORM.matchEntire(d)?.destructured ?: return null
+        val (s, p, x, secp) = WAYSTONE_FORM.matchEntire(d)?.destructured ?: return null
         val sibling = if (secp.isNotEmpty()) secpLeaf(secp.hexToBytes()) else eccLeaf(p.hexToBytes() + x.hexToBytes())
-        return Tree(s.hexToBytes(), sibling.hash, Kind.DELVING)
+        return Tree(s.hexToBytes(), sibling.hash, Kind.WAYSTONE)
     }
 
-    private val DELVING_FORM = Regex("""mr\(\{pk_mr\(shrincs\(([0-9a-f]{96})\)\),(?:pk_mr\(p521\(([0-9a-f]{132})(?:,([0-9a-f]{64}))?\)\)|pk\(([0-9a-f]{64})\))\}\)""")
+    private val WAYSTONE_FORM = Regex("""mr\(\{pk_mr\(shrincs\(([0-9a-f]{96})\)\),(?:pk_mr\(p521\(([0-9a-f]{132})(?:,([0-9a-f]{64}))?\)\)|pk\(([0-9a-f]{64})\))\}\)""")
     private val HASHCOVER_FORM = Regex("""mr\(\{checkshrincs\(([0-9a-f]{96})\),pk\(([0-9a-f]{64})\)\}\)""")
 
     internal fun push(data: ByteArray): ByteArray = when {

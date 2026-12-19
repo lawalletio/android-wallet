@@ -743,9 +743,9 @@
     <string name="onchain_faucet_failed">The faucet didn\'t send coins.</string>
     <string name="onchain_shrincs_kind">Proposal</string>
     <string name="onchain_shrincs_hashcover" translatable="false">HashCover</string>
-    <string name="onchain_shrincs_delving" translatable="false">Delving</string>
+    <string name="onchain_shrincs_waystone" translatable="false">Waystone</string>
     <string name="onchain_shrincs_hashcover_note">HashCover: SHRINCS checked by OP_CHECKSHRINCS in a tapscript leaf, beside a secp256k1 key. No P-521.</string>
-    <string name="onchain_shrincs_delving_note">Delving Bitcoin design: SHRINCS in a PQC leaf, beside a P-521 + secp256k1 key in an ECC leaf (the one the Tripwire turns off), like wallet.shrincsnet.com.</string>
+    <string name="onchain_shrincs_waystone_note">Waystone: SHRINCS in a PQC leaf, beside a P-521 + secp256k1 key in an ECC leaf, like wallet.shrincsnet.com.</string>
     <string name="onchain_shrincs_kind_restore">A phrase restores the proposal it was made with: pick the same one.</string>
     <string name="onchain_shrincs_signatures">Quantum signatures left</string>
     <string name="onchain_shrincs_signatures_value">%1$d of %2$d</string>
