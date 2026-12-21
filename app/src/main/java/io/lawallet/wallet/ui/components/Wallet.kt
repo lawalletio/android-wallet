@@ -446,9 +446,9 @@ fun qrBitmap(data: String, ec: ErrorCorrectionLevel = ErrorCorrectionLevel.M): B
     return Bitmap.createBitmap(px, w, w, Bitmap.Config.ARGB_8888)
 }
 
-/** qr-display.tsx — 240dp QR on a white rounded-2xl tile, caption, Copy / Share. */
+/** qr-display.tsx — 240dp QR on a white rounded-2xl tile, caption, Copy / Share. [sensitive]: see [copyToClipboard]. */
 @Composable
-fun QrDisplay(data: String, caption: String?, copyValue: String = data, modifier: Modifier = Modifier) {
+fun QrDisplay(data: String, caption: String?, copyValue: String = data, modifier: Modifier = Modifier, sensitive: Boolean = false) {
     val context = LocalContext.current
     // Encoded off the main thread (ZXing scores 8 masks over ~400 chars of BOLT11): in composition it stalled the
     // first frames of the screen's enter transition. The white tile holds its size until it's ready.
@@ -458,7 +458,7 @@ fun QrDisplay(data: String, caption: String?, copyValue: String = data, modifier
     val copied = stringResource(R.string.common_copied)
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.glass(LwShape.Card, GlassLevel.Regular).padding(8.dp)) {
-            Box(Modifier.clip(RoundedCornerShape(22.dp)).background(Color.White).padding(16.dp).clickable { context.copyToClipboard(copyValue, copied) }) {
+            Box(Modifier.clip(RoundedCornerShape(22.dp)).background(Color.White).padding(16.dp).clickable { context.copyToClipboard(copyValue, copied, sensitive) }) {
                 bmp?.let { Image(it, null, Modifier.size(232.dp).testTag("qr"), filterQuality = FilterQuality.None) } ?: Spacer(Modifier.size(232.dp))
             }
         }
@@ -468,7 +468,7 @@ fun QrDisplay(data: String, caption: String?, copyValue: String = data, modifier
         }
         Spacer(Modifier.height(16.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            LwButton(stringResource(R.string.common_copy), { context.copyToClipboard(copyValue, copied) }, Modifier.weight(1f), BtnVariant.Glass, icon = R.drawable.ic_copy)
+            LwButton(stringResource(R.string.common_copy), { context.copyToClipboard(copyValue, copied, sensitive) }, Modifier.weight(1f), BtnVariant.Glass, icon = R.drawable.ic_copy)
             LwButton(stringResource(R.string.common_share), { context.shareText(copyValue) }, Modifier.weight(1f), BtnVariant.Glass, icon = L.drawable.lucide_ic_share_2)
         }
     }

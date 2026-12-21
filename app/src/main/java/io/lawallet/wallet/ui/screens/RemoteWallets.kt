@@ -608,12 +608,13 @@ fun RemoteWalletDetailScreen(id: String) {
                 SettingsRow(stringResource(R.string.remoteWallets_list_setPrimary), { scope.launch { runCatching { c.remoteWallets.setPrimary(id) }; load() } }, icon = L.drawable.lucide_ic_check)
             }
             connection?.let { cs ->
+                if (showConn) SecureWindow()
                 SettingsGroup(stringResource(R.string.remote_wallet_connection)) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Txt(if (showConn) cs else cs.take(36) + "••••••••••••", size = 11.sp, mono = true)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             LwButton(stringResource(R.string.remote_wallet_reveal), { if (showConn) showConn = false else sensitiveGate { showConn = true } }, Modifier.weight(1f), BtnVariant.Glass, size = BtnSize.Sm, icon = L.drawable.lucide_ic_eye)
-                            LwButton(stringResource(R.string.common_copy), { sensitiveGate { context.copyToClipboard(cs, copied) } }, Modifier.weight(1f), BtnVariant.Glass, size = BtnSize.Sm, icon = R.drawable.ic_copy)
+                            LwButton(stringResource(R.string.common_copy), { sensitiveGate { context.copyToClipboard(cs, copied, sensitive = true) } }, Modifier.weight(1f), BtnVariant.Glass, size = BtnSize.Sm, icon = R.drawable.ic_copy)
                         }
                     }
                 }
