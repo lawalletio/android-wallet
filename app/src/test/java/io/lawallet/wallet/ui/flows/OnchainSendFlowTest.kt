@@ -8,7 +8,9 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeRight
 import io.lawallet.wallet.app.FlowStore
+import io.lawallet.wallet.app.OnchainPayin
 import io.lawallet.wallet.app.OnchainWallet
+import io.lawallet.wallet.app.SendOutcome
 import io.lawallet.wallet.core.btc.Chain
 import io.lawallet.wallet.core.btc.RawTx
 import io.lawallet.wallet.core.btc.ScriptType
@@ -150,5 +152,38 @@ class OnchainSendFlowTest : FlowTest() {
         paste(android.util.Base64.encodeToString(bare, android.util.Base64.NO_WRAP))
         waitForTag("psbt-to")
         waitForText("Unknown")
+    }
+
+    /** A pending send of the wallet's, open on its page with the speed-up sheet. */
+    private fun speedUp(): String {
+        fundedWallet()
+        val sent = runBlocking { c.onchainWallets.send(c.onchainWallets.draft(w.id, to, 30_000, 2.0)) } as SendOutcome.Sent
+        Intents.routes.trySend(R0.onchainTx(w.id, sent.txid))
+        waitForTag("onchain-speedup")
+        tag("onchain-speedup").performClick()
+        waitForTag("onchain-speedup-confirm")
+        waitForText("New fee", substring = true)
+        return sent.txid
+    }
+
+    // The replaced transaction leaves the wallet as the new one goes out: the sheet must still say where it went.
+    @Test fun aSpeedUpEndsOnItsReplacement() {
+        val old = speedUp()
+        c.swaps.paidOnchain("o1", OnchainPayin(old, w.id))
+        tag("onchain-speedup-confirm").performClick()
+        waitUntil { server.broadcast.size == 2 }
+        val new = server.broadcast.last().txid
+        waitUntil { rule.onAllNodesWithTag("onchain-speedup-sheet").fetchSemanticsNodes().isEmpty() }
+        waitForTag("onchain-tx-address")
+        assertEquals(new, c.swaps.payins.value["o1"]?.txid)
+    }
+
+    // regression: 335a62b fix(send): ask for the payment lock before onchain, PSBT, USDT and fee-coin sends
+    @Test fun regression_335a62b_aLockedSpeedUpAsksFirst() {
+        speedUp()
+        c.prefs.setLock(LockPrefs(payments = true))
+        tag("onchain-speedup-confirm").performClick()
+        settle()
+        assertEquals(1, server.broadcast.size)
     }
 }
