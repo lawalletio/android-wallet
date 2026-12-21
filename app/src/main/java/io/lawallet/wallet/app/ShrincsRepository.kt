@@ -145,7 +145,7 @@ internal class ShrincsRepository(
             val byOutpoint = coins(e, signer.tree).associateBy { "${it.txid}:${it.vout}" }
             val prevouts = tx.inputs.map { i -> RawTx.Out((byOutpoint["${i.txid}:${i.vout}"] ?: throw OnchainException(OnchainException.Reason.NO_FUNDS)).value, signer.tree.script) }
             val signed = tx.inputs.indices.fold(tx) { t, i -> t.withWitness(i, P2mr.witness(sign(signer, P2mr.sighash(tx, i, prevouts, signer.tree)), signer.tree)) }
-            val txid = e.call("blockchain.transaction.broadcast", JsonArray(listOf(JsonPrimitive(signed.serialize().toHex())))).jsonPrimitive.content
+            val txid = e.broadcast(signed.serialize().toHex(), signed.txid)
             Trail.add("p2mr", "broadcast ok")
             txid
         }

@@ -412,7 +412,7 @@ internal class SilentRepository(
             val privs = coins.map { SilentPayment.outputPrivate(keys, it.tweak) }
             val signed = Taproot.signAll(tx, coins.map { RawTx.Out(it.value, it.script) }, privs) { ByteArray(32).also(random::nextBytes) }
             val hex = signed.serialize().toHex()
-            val txid = e.call("blockchain.transaction.broadcast", JsonArray(listOf(JsonPrimitive(hex)))).jsonPrimitive.content
+            val txid = e.broadcast(hex, signed.txid)
             // Our change is found from our own inputs, at once: no need to wait for the server to report it.
             val tweak = SilentPayment.tweakKey(coins.zip(privs).map { (c, k) -> SilentPayment.Input(c.txid, c.vout, k, taproot = true) }).toHex()
             val replaced = draft.replaces?.let { setOf(it) }.orEmpty()

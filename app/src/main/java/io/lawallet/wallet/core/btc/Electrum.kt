@@ -11,6 +11,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -91,6 +92,20 @@ class Electrum(val url: String, private val scope: CoroutineScope, private val a
         withTimeout(timeoutMs) { _connected.first { it } }
         return request(method, params, timeoutMs)
     }
+
+    /**
+     * Broadcasts a signed transaction. An error (or no answer at all) may come after the server took it, so it only
+     * throws when the server doesn't know [txid].
+     */
+    suspend fun broadcast(hex: String, txid: String): String = try {
+        call("blockchain.transaction.broadcast", JsonArray(listOf(JsonPrimitive(hex)))).jsonPrimitive.content
+    } catch (e: Exception) {
+        currentCoroutineContext().ensureActive()
+        if (knows(txid)) txid else throw e
+    }
+
+    /** Whether the server has [txid], in a block or its mempool; false too when it can't be asked. */
+    suspend fun knows(txid: String): Boolean = runCatching { call("blockchain.transaction.get", JsonArray(listOf(JsonPrimitive(txid)))) }.isSuccess
 
     // ---- connection ---------------------------------------------------------------------------------------------
 

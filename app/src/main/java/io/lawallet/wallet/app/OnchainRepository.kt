@@ -706,7 +706,12 @@ class OnchainRepository(context: Context, private val store: OnchainStore, priva
         val bdk = h.bdk ?: throw OnchainException(OnchainException.Reason.NO_KEY)
         if (psbt.input().any { it.finalScriptWitness == null && it.finalScriptSig == null } && !bdk.finalizePsbt(psbt)) throw OnchainException(OnchainException.Reason.NO_KEY)
         val tx = psbt.extractTx()
-        val txid = try { client(h.w.chain).transactionBroadcast(tx).toString() } catch (e: Exception) { clients.remove(h.w.chain)?.close(); throw e }
+        val txid = tx.computeTxid().toString()
+        try { client(h.w.chain).transactionBroadcast(tx) } catch (e: Exception) {
+            clients.remove(h.w.chain)?.close()
+            // The answer may be what was lost, not the transaction.
+            if (!electrum(h.w.chain).also { if (!running) it.start() }.knows(txid)) throw e
+        }
         // Shown at once as pending; the subscription confirms it.
         bdk.applyUnconfirmedTxs(listOf(UnconfirmedTx(tx, (System.currentTimeMillis() / 1000).toULong())))
         bdk.persist(h.persister!!)
