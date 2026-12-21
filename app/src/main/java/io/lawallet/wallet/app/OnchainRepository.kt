@@ -10,6 +10,7 @@ import io.lawallet.wallet.core.btc.MempoolSpace
 import io.lawallet.wallet.core.btc.DescriptorPair
 import io.lawallet.wallet.core.btc.Descriptors
 import io.lawallet.wallet.core.btc.Electrum
+import io.lawallet.wallet.core.btc.ElectrumException
 import io.lawallet.wallet.core.btc.Payjoin
 import io.lawallet.wallet.core.btc.SilentPayment
 import io.lawallet.wallet.core.btc.WatchKind
@@ -17,6 +18,7 @@ import io.lawallet.wallet.core.diag.Trail
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -55,6 +57,7 @@ import org.bitcoindevkit.Txid
 import org.bitcoindevkit.UnconfirmedTx
 import org.bitcoindevkit.Wallet
 import java.io.File
+import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.abs
 import kotlin.math.roundToLong
@@ -482,9 +485,16 @@ class OnchainRepository(context: Context, private val store: OnchainStore, priva
 
     // ---- send ---------------------------------------------------------------------------------------------------
 
+    /** The server's estimates. Throws when it can't be reached: only a server without an estimate means the minimum. */
     suspend fun fees(chain: Chain): Fees = withContext(Dispatchers.IO) {
         val e = electrum(chain).also { if (!running) it.start() }
-        suspend fun est(blocks: Int) = runCatching { Electrum.satPerVb(e.call("blockchain.estimatefee", JsonArray(listOf(JsonPrimitive(blocks)))).jsonPrimitive.double) }.getOrNull()
+        suspend fun est(blocks: Int) = try {
+            Electrum.satPerVb(e.call("blockchain.estimatefee", JsonArray(listOf(JsonPrimitive(blocks)))).jsonPrimitive.double)
+        } catch (_: ElectrumException) {
+            null
+        } catch (_: TimeoutCancellationException) {
+            throw IOException("electrum: no answer")
+        }
         val fast = (est(1) ?: est(2) ?: MIN_RATE).coerceAtLeast(MIN_RATE)
         val medium = (est(6) ?: fast).coerceIn(MIN_RATE, fast)
         val slow = (est(144) ?: medium).coerceIn(MIN_RATE, medium)

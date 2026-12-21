@@ -573,6 +573,20 @@ internal fun FeeTiers(fees: Fees?, selected: Int, onSelect: (Int) -> Unit, custo
     }
 }
 
+/** The server's fee rates for [chain]: null while they load, a failure when it can't be reached. A new [attempt] asks again. */
+@Composable
+private fun fees(chain: Chain, attempt: Int): Result<Fees>? {
+    val c = LocalContainer.current
+    return produceState<Result<Fees>?>(null, chain, attempt) { value = null; value = runCatching { c.onchainWallets.fees(chain) } }.value
+}
+
+/** Under [FeeTiers] when the rates couldn't be had. */
+@Composable
+private fun FeesRetry(onRetry: () -> Unit) = Column(Modifier.fillMaxWidth().testTag("fees-error"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    ErrorText(stringResource(R.string.onchain_err_offline))
+    LwButton(stringResource(R.string.common_retry), onRetry, Modifier.testTag("fees-retry"), BtnVariant.Glass, icon = L.drawable.lucide_ic_rotate_ccw, size = BtnSize.Sm)
+}
+
 internal fun rateText(r: Double) = if (r >= 10) "%.0f".format(r) else "%.1f".format(r).removeSuffix(".0").removeSuffix(",0")
 
 @Composable
@@ -602,7 +616,9 @@ fun OnchainSendReviewScreen() {
     val chain = Descriptors.chainOf(s0.address, wallets.find { it.id == s0.walletId }?.chain) ?: Chain.MAINNET
     var walletId by rememberSaveable { mutableStateOf(s0.walletId) }
     val w = wallets.find { it.id == walletId }
-    val fees by produceState<Fees?>(null, chain) { value = runCatching { c.onchainWallets.fees(chain) }.getOrNull() }
+    var feesAttempt by remember { mutableStateOf(0) }
+    val feesResult = fees(chain, feesAttempt)
+    val fees = feesResult?.getOrNull()
     var tier by rememberSaveable { mutableStateOf(1) }
     var custom by rememberSaveable { mutableStateOf<Double?>(null) }
     val rate = when (tier) { 0 -> fees?.fast; 1 -> fees?.medium; 2 -> fees?.slow; else -> custom }
@@ -655,6 +671,7 @@ fun OnchainSendReviewScreen() {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 FieldCaption(stringResource(R.string.send_networkFee))
                 FeeTiers(fees, tier, { tier = it }, custom, { custom = it })
+                if (feesResult?.isFailure == true) FeesRetry { feesAttempt++ }
             }
             Column(Modifier.fillMaxWidth().card().padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 KeyValueRow(stringResource(R.string.send_networkFee), d?.let { stringResource(R.string.common_sats, Currencies.formatSats(it.fee)) } ?: "…")
@@ -833,7 +850,9 @@ private fun SpeedUpSheet(w: OnchainWallet, txid: String, oldRate: Double, onDism
     val nav = LocalNav.current
     val scope = rememberCoroutineScope()
     val floor = oldRate + 1.0
-    val fees by produceState<Fees?>(null) { value = runCatching { c.onchainWallets.fees(w.chain) }.getOrNull() }
+    var feesAttempt by remember { mutableStateOf(0) }
+    val feesResult = fees(w.chain, feesAttempt)
+    val fees = feesResult?.getOrNull()
     var tier by remember { mutableStateOf(0) }
     var custom by remember { mutableStateOf<Double?>(null) }
     val rate = (when (tier) { 0 -> fees?.fast; 1 -> fees?.medium; 2 -> fees?.slow; else -> custom })?.coerceAtLeast(floor)
@@ -850,6 +869,7 @@ private fun SpeedUpSheet(w: OnchainWallet, txid: String, oldRate: Double, onDism
             DialogTitle(stringResource(R.string.onchain_speedup_title))
             MutedText(stringResource(R.string.onchain_speedup_now, rateText(oldRate)), size = 13.sp)
             FeeTiers(fees, tier, { tier = it }, custom, { custom = it }, floor)
+            if (feesResult?.isFailure == true) FeesRetry { feesAttempt++ }
             Txt(d?.let { stringResource(R.string.onchain_speedup_newFee, Currencies.formatSats(it.fee), rateText(it.feeRate)) } ?: "…", size = 14.sp, weight = FontWeight.Medium)
             ErrorText(onchainError(error ?: draft?.exceptionOrNull()))
             ModalAction(stringResource(R.string.onchain_speedup), {
