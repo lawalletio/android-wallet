@@ -642,9 +642,11 @@ fun OnchainSendReviewScreen() {
     val joins = payjoin && c.onchainWallets.canPayjoin(w, s0.address)
     // The most the receiver may take from our change for its input: one input's worth at our rate.
     val joinFee = d?.takeIf { joins }?.let { dr -> w.script?.let { kotlin.math.ceil(dr.feeRate * Payjoin.inputVbytes(it)).toLong() } }
-    val send = rememberAppSend<Pair<OnchainDraft, SendOutcome>> { result ->
+    val send = rememberAppSend<Pair<OnchainDraft, SendOutcome?>> { result ->
         val (dr, outcome) = result.getOrElse { error = it; attempt++; return@rememberAppSend }
         when (outcome) {
+            // A payjoin takes up to a minute and several steps: its own screen shows them as they happen.
+            null -> { sent = true; nav.navigate(R0.ONCHAIN_PAYJOIN) { popUpTo(R0.HOME) } }
             is SendOutcome.Sent -> {
                 sent = true
                 c.flow.onchainSend = s0.copy(walletId = walletId, draft = dr.copy(fee = dr.fee + outcome.extraFee), txid = outcome.txid, joined = outcome.payjoin)
@@ -691,16 +693,14 @@ fun OnchainSendReviewScreen() {
         Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp)) {
             if (canSign) SwipeButton(stringResource(R.string.onchain_send_swipe), {
                 val dr = d ?: return@SwipeButton
-                // A payjoin takes up to a minute and several steps: its own screen shows them as they happen.
-                if (joins) {
-                    sent = true
-                    c.flow.onchainSend = s0.copy(walletId = walletId, draft = dr)
-                    c.onchainWallets.startPayjoin(dr, s0.payjoin!!)
-                    nav.navigate(R0.ONCHAIN_PAYJOIN) { popUpTo(R0.HOME) }
-                    return@SwipeButton
-                }
                 error = null
-                send.start { dr to c.onchainWallets.send(dr, s0.payjoin) }
+                send.start(dr.amount + dr.fee) {
+                    if (joins) {
+                        c.flow.onchainSend = s0.copy(walletId = walletId, draft = dr)
+                        c.onchainWallets.startPayjoin(dr, s0.payjoin!!)
+                    }
+                    dr to if (joins) null else c.onchainWallets.send(dr, s0.payjoin)
+                }
             }, loading = send.busy, done = sent, enabled = d != null)
             else LwButton(stringResource(R.string.onchain_send_psbt), {
                 val dr = d ?: return@LwButton
@@ -880,7 +880,7 @@ private fun SpeedUpSheet(w: OnchainWallet, txid: String, oldRate: Double, onDism
             ModalAction(stringResource(R.string.onchain_speedup), {
                 val dr = d ?: return@ModalAction
                 error = null
-                send.start { c.onchainWallets.send(dr).also { if (it is SendOutcome.Sent) c.swaps.replaced(txid, it.txid) } }
+                send.start(dr.amount + dr.fee) { c.onchainWallets.send(dr).also { if (it is SendOutcome.Sent) c.swaps.replaced(txid, it.txid) } }
             }, Modifier.testTag("onchain-speedup-confirm"), enabled = d != null, loading = send.busy)
         }
     }
@@ -984,7 +984,7 @@ fun OnchainPsbtScreen(id: String) {
             if (status?.complete == true) SwipeButton(stringResource(R.string.onchain_psbt_broadcast), {
                 val signed = psbt!!
                 error = null
-                send.start { c.onchainWallets.broadcast(id, signed) }
+                send.start(status.sends.sumOf { it.second } + status.fee) { c.onchainWallets.broadcast(id, signed) }
             }, loading = send.busy, done = done)
             else if (psbt != null && !adding) LwButton(stringResource(R.string.onchain_psbt_add), { adding = true }, Modifier.fillMaxWidth().testTag("psbt-add"), BtnVariant.Primary, icon = L.drawable.lucide_ic_scan_qr_code, size = BtnSize.Lg)
         }

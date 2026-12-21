@@ -72,8 +72,10 @@ import io.lawallet.wallet.core.token.TxState
 import io.lawallet.wallet.core.token.Usdt
 import io.lawallet.wallet.core.token.formatNative
 import io.lawallet.wallet.core.token.isAddress
+import io.lawallet.wallet.core.token.nativeToSats
 import io.lawallet.wallet.core.token.parseNative
 import io.lawallet.wallet.core.token.parseTokenTarget
+import io.lawallet.wallet.core.token.toSats
 import io.lawallet.wallet.ui.LeaveWhenGone
 import io.lawallet.wallet.ui.LocalContainer
 import io.lawallet.wallet.ui.LocalNav
@@ -421,6 +423,7 @@ fun UsdtSendReviewScreen() {
         nav.navigate(R0.USDT_SENT) { popUpTo(R0.HOME) }
     }
     val q = quote?.getOrNull()
+    val rates by c.rates.rates.collectAsState()
     Column(Modifier.fillMaxSize()) {
         ScreenHeader(stringResource(R.string.usdt_send_title), if (!send.busy) ({ nav.popBackStack() }) else null)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -455,7 +458,8 @@ fun UsdtSendReviewScreen() {
             SwipeButton(stringResource(R.string.usdt_send_title), {
                 val qq = q ?: return@SwipeButton
                 error = null
-                send.start { qq to c.tokenWallets.send(w.id, qq) }
+                // The lock's threshold is in sats: USDT counts at the going rate, and always asks when there's none.
+                send.start(Usdt.toSats(qq.amount, rates) ?: Long.MAX_VALUE) { qq to c.tokenWallets.send(w.id, qq) }
             }, loading = send.busy, done = sent, enabled = q?.enough == true, modifier = Modifier.testTag("usdt-send-swipe"))
         }
     }
@@ -493,6 +497,9 @@ fun UsdtWithdrawScreen(id: String, prefill: String = "") {
     val q = quote?.getOrNull()
     val ready = q != null && q.enough && (q.value?.signum() ?: 0) > 0
     val doneText = stringResource(R.string.usdt_withdraw_sent, n.native)
+    val rates by c.rates.rates.collectAsState()
+    val prices by c.tokenWallets.nativeUsd.collectAsState()
+    LaunchedEffect(Unit) { runCatching { c.tokenWallets.refreshPrices() } }
     val send = rememberAppSend<String> { result ->
         result.onSuccess { sent = true; context.toast(doneText); nav.popBackStack() }.onFailure { error = it }
     }
@@ -537,7 +544,7 @@ fun UsdtWithdrawScreen(id: String, prefill: String = "") {
             SwipeButton(stringResource(R.string.usdt_withdraw, n.native), {
                 val qq = q ?: return@SwipeButton
                 error = null
-                send.start { c.tokenWallets.send(id, qq) }
+                send.start(n.nativeToSats(qq.value ?: java.math.BigInteger.ZERO, prices[n], rates)?.toLong() ?: Long.MAX_VALUE) { c.tokenWallets.send(id, qq) }
             }, loading = send.busy, done = sent, enabled = ready, modifier = Modifier.testTag("usdt-withdraw-swipe"))
         }
     }
