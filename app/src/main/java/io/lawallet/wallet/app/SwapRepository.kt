@@ -16,6 +16,7 @@ import io.lawallet.wallet.core.api.Swap
 import io.lawallet.wallet.core.api.SwapQuote
 import io.lawallet.wallet.core.ln.BankDestination
 import io.lawallet.wallet.core.ln.Bolt11
+import io.lawallet.wallet.core.wallet.InvoicePayment
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -77,6 +78,8 @@ class SwapRepository(
 
     /** Preimages whose `paid` report failed; retried on the next poll (the provider finds the payment anyway). */
     private val unreported = mutableMapOf<String, String>()
+    /** Orders being paid, by id: a retry first asks the wallet how the last try ended. */
+    private val payments = mutableMapOf<String, InvoicePayment>()
     private val lookups = mutableMapOf<String, BankAccount?>()
     private var lookupsBlockedUntil = 0L
 
@@ -209,7 +212,7 @@ class SwapRepository(
         // The server rounds the invoice's msats down to the sats it shows: up to one sat more is the same order.
         Bolt11.requireAmount(swap.bolt11, swap.amountSats * 1000, slackMsat = 999)
         val client = wallet.freshClient() ?: throw IllegalStateException("No wallet connected")
-        val res = client.payInvoice(swap.bolt11, null)
+        val res = payments.getOrPut(swap.id) { InvoicePayment(swap.bolt11) }.pay(client)
         val pre = res.preimage
         val paid = runCatching { api.swapPaid(swap.id, pre) }.getOrElse {
             if (pre.isNotBlank()) unreported[swap.id] = pre

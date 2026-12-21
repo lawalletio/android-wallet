@@ -243,7 +243,11 @@ data class NwcTransaction(
     @SerialName("created_at") val createdAt: Long = 0,
     @SerialName("settled_at") val settledAt: Long? = null,
     @SerialName("expires_at") val expiresAt: Long? = null,
-)
+) {
+    /** By its state; wallets that send none say so with the settlement time. */
+    val settled get() = state == "settled" || (state == null && (settledAt ?: 0) > 0)
+    val failed get() = state == "failed"
+}
 
 data class NwcNotification(val type: String, val tx: NwcTransaction)
 
