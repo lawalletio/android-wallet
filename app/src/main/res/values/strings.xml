@@ -182,6 +182,9 @@
     <string name="bunker_failed">Couldn\'t sign in</string>
     <string name="bunker_hint_connect">Approve the connection request in your signer.</string>
     <string name="bunker_hint_approve">Your signer is asking you to sign the login. Approve it there.</string>
+    <string name="bunker_confirm_title">Is this your account?</string>
+    <string name="bunker_confirm_body">A signer answered with this account:\n\n%1$s\n\nYour signer doesn\'t confirm which code it scanned, so check that this is yours before signing in.</string>
+    <string name="bunker_confirm_yes">Yes, it\'s mine</string>
     <plurals name="activity_group_count">
         <item quantity="one">%d payment</item>
         <item quantity="other">%d payments</item>
