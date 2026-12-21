@@ -153,6 +153,9 @@ android {
         getByName("androidTest").kotlin.directories += "src/sharedTest/java"
     }
     packaging {
+        // Only the ABIs the Payjoin and SHRINCS libraries are built for (scripts/build-*-ffi.sh). Dependencies bring more:
+        // an x86 install would crash on its first onchain call. Here, not abiFilters: ABI splits don't allow those.
+        jniLibs.excludes += setOf("lib/x86/**", "lib/armeabi/**", "lib/mips/**", "lib/mips64/**")
         resources.excludes += setOf("META-INF/versions/9/OSGI-INF/MANIFEST.MF", "META-INF/{AL2.0,LGPL2.1}")
     }
 }
