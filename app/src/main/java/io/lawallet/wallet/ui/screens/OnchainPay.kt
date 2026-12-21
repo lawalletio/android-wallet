@@ -579,14 +579,14 @@ internal fun FeeTiers(fees: Fees?, selected: Int, onSelect: (Int) -> Unit, custo
 
 /** The server's fee rates for [chain]: null while they load, a failure when it can't be reached. A new [attempt] asks again. */
 @Composable
-private fun fees(chain: Chain, attempt: Int): Result<Fees>? {
+internal fun fees(chain: Chain, attempt: Int): Result<Fees>? {
     val c = LocalContainer.current
     return produceState<Result<Fees>?>(null, chain, attempt) { value = null; value = runCatching { c.onchainWallets.fees(chain) } }.value
 }
 
 /** Under [FeeTiers] when the rates couldn't be had. */
 @Composable
-private fun FeesRetry(onRetry: () -> Unit) = Column(Modifier.fillMaxWidth().testTag("fees-error"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+internal fun FeesRetry(onRetry: () -> Unit) = Column(Modifier.fillMaxWidth().testTag("fees-error"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
     ErrorText(stringResource(R.string.onchain_err_offline))
     LwButton(stringResource(R.string.common_retry), onRetry, Modifier.testTag("fees-retry"), BtnVariant.Glass, icon = L.drawable.lucide_ic_rotate_ccw, size = BtnSize.Sm)
 }

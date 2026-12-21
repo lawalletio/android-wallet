@@ -80,7 +80,6 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import io.lawallet.wallet.R
-import io.lawallet.wallet.app.Fees
 import io.lawallet.wallet.app.FlowStore
 import io.lawallet.wallet.app.OnchainDraft
 import io.lawallet.wallet.app.OnchainPayin
@@ -656,7 +655,9 @@ private fun OnchainCashOutReview(f: FlowStore.CashOut, order: Swap, account: Ban
     if (w == null || address == null) { LaunchedEffect(Unit) { nav.goHome() }; return }
     val pj = order.bip21?.let(Bip21::parse)?.pj?.takeIf { Payjoin.endpoint(it) != null }
     val joins = pj != null && c.onchainWallets.canPayjoin(w, address)
-    val fees by produceState<Fees?>(null) { value = runCatching { c.onchainWallets.fees(Chain.MAINNET) }.getOrNull() }
+    var feesAttempt by remember { mutableStateOf(0) }
+    val feesResult = fees(Chain.MAINNET, feesAttempt)
+    val fees = feesResult?.getOrNull()
     var tier by rememberSaveable { mutableStateOf(1) }
     var custom by rememberSaveable { mutableStateOf<Double?>(null) }
     val rate = when (tier) { 0 -> fees?.fast; 1 -> fees?.medium; 2 -> fees?.slow; else -> custom }
@@ -732,6 +733,7 @@ private fun OnchainCashOutReview(f: FlowStore.CashOut, order: Swap, account: Ban
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 FieldCaption(stringResource(R.string.send_networkFee))
                 FeeTiers(fees, tier, { tier = it }, custom, { custom = it })
+                if (feesResult?.isFailure == true) FeesRetry { feesAttempt++ }
             }
             Column(Modifier.fillMaxWidth().card().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 KeyValueRow(stringResource(R.string.cashOut_via), providerName(order.provider)) { ProviderInline(order.provider, onchain = true) }
