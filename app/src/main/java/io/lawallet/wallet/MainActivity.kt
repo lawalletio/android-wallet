@@ -142,10 +142,10 @@ class MainActivity : AppCompatActivity() {
 }
 
 private const val LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"
-private val PRIVATE_IPV4 = Regex("""^(10|127|192\.168|172\.(1[6-9]|2\d|3[01]))\.""")
+private val PRIVATE_IPV4 = Regex("""^(?:(?:10|127)\.\d+|192\.168|172\.(?:1[6-9]|2\d|3[01]))\.\d+\.\d+$""")
 
 /** A private-network server (192.168.x.x, 10.x, 172.16–31.x, *.local), as opposed to a public instance. */
 internal fun isLanHost(url: String): Boolean {
     val host = android.net.Uri.parse(url).host ?: return false
-    return PRIVATE_IPV4.containsMatchIn(host) || host.endsWith(".local")
+    return PRIVATE_IPV4.matches(host) || host.endsWith(".local")
 }

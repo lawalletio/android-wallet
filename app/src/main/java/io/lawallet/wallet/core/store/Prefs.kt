@@ -38,6 +38,11 @@ class Prefs(context: Context) {
         get() = sp.getString("instance", null) ?: BuildConfig.DEFAULT_INSTANCE
         set(v) = sp.edit { putString("instance", v) }
 
+    /** "<instance> <origin>": the other origin the user lets logins to that instance be signed for. */
+    var trustedOrigin: String?
+        get() = sp.getString("trusted-origin", null)
+        set(v) = sp.edit { putString("trusted-origin", v) }
+
     var loginMethod: String?
         get() = sp.getString("login-method", null)
         set(v) = sp.edit { putString("login-method", v) }
@@ -214,7 +219,7 @@ class Prefs(context: Context) {
 
     /** Logout: wipes everything except the instance and display preferences (session-cache.ts). */
     fun clearSession() {
-        val keep = setOf("instance", "payment-sound", "currencies", "bg-listener", "slide-to-pay", "bunker-relays", "lncurl-provider") + DIAGNOSTICS_KEYS
+        val keep = setOf("instance", "trusted-origin", "payment-sound", "currencies", "bg-listener", "slide-to-pay", "bunker-relays", "lncurl-provider") + DIAGNOSTICS_KEYS
         sp.edit { sp.all.keys.filter { it !in keep }.forEach { remove(it) } }
         _destinations.value = emptyMap()
         _lock.value = LockPrefs()

@@ -1,5 +1,6 @@
 package io.lawallet.wallet.app
 
+import io.lawallet.wallet.isLanHost
 import io.lawallet.wallet.core.api.ApiException
 import io.lawallet.wallet.core.api.CurrentUser
 import io.lawallet.wallet.core.api.InstanceSettings
@@ -19,6 +20,7 @@ import io.lawallet.wallet.core.store.SecretStore
 import io.lawallet.wallet.core.diag.Trail
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ProcessLifecycleOwner
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -144,12 +146,52 @@ class Session(
             synchronized(prefs) { if (_signer.value == null) return; prefs.jwt = token }
             if (!probe) _jwt.value = token
         }
-    }, { _settings.value?.endpoint?.takeIf { it.isNotBlank() } }, { reachable ->
+    }, { trustedOrigin(url) }, { confirmOrigin(url) }, { reachable ->
         if (!probe) {
             if (reachable && _offline.value) Trail.add("api", "reachable again")
             _offline.value = !reachable
         }
     })
+
+    /** The origin the instance at [url] says it lives at, when it isn't [url] itself. */
+    private fun advertisedOrigin(url: String) = _settings.value?.endpoint?.let(::normalizeUrl)?.takeIf { it != url }
+
+    /**
+     * Logins are signed for the server we talk to. For the origin it advertises instead only when it's a server on the
+     * local network (development, a home node: its public address differs from the one we reach it at) or the user agreed.
+     */
+    private fun trustedOrigin(url: String) = advertisedOrigin(url)?.takeIf { isLocal(url) || prefs.trustedOrigin == "$url $it" }
+
+    private fun isLocal(url: String) = url.toHttpUrlOrNull()?.host == "localhost" || isLanHost(url)
+
+    /** Asks before signing logins to [instance] for another [origin]. */
+    class OriginPrompt(val instance: String, val origin: String) {
+        internal val reply = CompletableDeferred<Boolean>()
+        fun answer(trust: Boolean) { reply.complete(trust) }
+    }
+
+    /** The user didn't let the instance have its login. Not an [ApiException]: a refusal must not sign the account out. */
+    class OriginDeclinedException : Exception()
+
+    private val _originPrompt = MutableStateFlow<OriginPrompt?>(null)
+    /** Shown over everything (LaWalletRoot); the login waits for [OriginPrompt.answer]. */
+    val originPrompt: StateFlow<OriginPrompt?> = _originPrompt
+    /** Declined: not asked again until the next login, instance switch or app start. */
+    private var declinedOrigin: String? = null
+
+    private suspend fun confirmOrigin(url: String): String? {
+        refreshSettings() // the cached endpoint may predate the refusal
+        val origin = advertisedOrigin(url) ?: return null
+        val pair = "$url $origin"
+        if (declinedOrigin != pair) {
+            val prompt = OriginPrompt(url, origin)
+            _originPrompt.value = prompt
+            val trusted = try { prompt.reply.await() } finally { _originPrompt.value = null }
+            if (trusted) { prefs.trustedOrigin = pair; return origin }
+            declinedOrigin = pair
+        }
+        throw OriginDeclinedException()
+    }
 
     /**
      * The app came to the foreground. A process started in the background (the update's install
@@ -235,6 +277,7 @@ class Session(
 
     private suspend fun login(signer: Signer, method: String, loadMe: Boolean = true, persist: () -> Unit) {
         val previous = _signer.value
+        declinedOrigin = null
         _signer.value = signer
         prefs.jwt = null
         try {
@@ -264,7 +307,7 @@ class Session(
 
     /**
      * Validates [rawUrl] as a LaWallet instance (public settings + version), then switches to it.
-     * Requests keep going to [rawUrl]; NIP-98 signs for the instance's advertised `endpoint`.
+     * Requests keep going to [rawUrl]; so do logins, unless the user trusts its `endpoint` ([trustedOrigin]).
      */
     suspend fun switchInstance(rawUrl: String): String {
         val candidate = normalizeUrl(rawUrl) ?: throw IllegalArgumentException("Enter a valid URL")
@@ -272,6 +315,7 @@ class Session(
         val settings = probe.settings()
         probe.version()
         val url = candidate
+        declinedOrigin = null
         prefs.instanceUrl = url
         prefs.clearInstanceCaches()
         profiles.clear()

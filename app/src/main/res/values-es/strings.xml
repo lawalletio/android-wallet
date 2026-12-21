@@ -11,6 +11,9 @@
     <string name="instance_current">Actual</string>
     <string name="instance_invalid">Eso no parece una instancia de LaWallet.</string>
     <string name="instance_switched">Cambiado a %1$s</string>
+    <string name="auth_origin_title">¿Iniciar sesión para otra dirección?</string>
+    <string name="auth_origin_body">%1$s quiere que tu inicio de sesión sea para %2$s. Quien administra %1$s podría usarlo para entrar a tu cuenta en %2$s. Continuá solo si sabés que ambos son de tu comunidad.</string>
+    <string name="auth_origin_trust">Confiar en %1$s</string>
     <string name="bg_listener_title">Notificaciones en segundo plano</string>
     <string name="diag_title">Diagnóstico</string>
     <string name="diag_crash_reports">Enviar reportes de errores</string>

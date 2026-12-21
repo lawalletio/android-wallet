@@ -95,6 +95,7 @@ import io.lawallet.wallet.ui.theme.LocalTone
 import io.lawallet.wallet.ui.theme.Tone
 import io.lawallet.wallet.ui.theme.ToneBackdrop
 import io.lawallet.wallet.ui.theme.only
+import io.lawallet.wallet.ui.components.ConfirmDialog
 import io.lawallet.wallet.ui.components.DialogTitle
 import io.lawallet.wallet.ui.components.LwProgress
 import io.lawallet.wallet.ui.theme.LocalHaze
@@ -311,6 +312,17 @@ fun LaWalletRoot(container: AppContainer) {
                         // shows (predictive back would preview the one underneath). Composed after the NavHost, so it wins.
                         if (locked && loggedIn && nfcPaying) BackHandler { container.lock.nfcPaying.value = false }
                     }
+                }
+                // Outside the `when`: switching instances asks while the loading screen shows. Never over the app lock.
+                val originPrompt by container.session.originPrompt.collectAsState()
+                val covered by container.lock.locked.collectAsState()
+                originPrompt?.takeIf { !covered || auth != AuthState.LoggedIn }?.let { p ->
+                    val (from, to) = listOf(p.instance, p.origin).map { it.substringAfter("://") }
+                    ConfirmDialog(
+                        stringResource(R.string.auth_origin_body, from, to), stringResource(R.string.auth_origin_trust, to),
+                        { p.answer(true) }, { p.answer(false) }, Modifier.testTag("origin-prompt"),
+                        title = stringResource(R.string.auth_origin_title), destructive = true,
+                    )
                 }
             }
         }

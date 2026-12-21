@@ -12,6 +12,9 @@
     <string name="instance_current">Current</string>
     <string name="instance_invalid">That doesn\'t look like a LaWallet instance.</string>
     <string name="instance_switched">Switched to %1$s</string>
+    <string name="auth_origin_title">Sign in for another address?</string>
+    <string name="auth_origin_body">%1$s wants your sign-in made out to %2$s. Whoever runs %1$s could use it to enter your account on %2$s. Continue only if you know both belong to your community.</string>
+    <string name="auth_origin_trust">Trust %1$s</string>
     <string name="bg_listener_title">Background notifications</string>
     <string name="diag_title">Diagnostics</string>
     <string name="diag_crash_reports">Send crash reports</string>
