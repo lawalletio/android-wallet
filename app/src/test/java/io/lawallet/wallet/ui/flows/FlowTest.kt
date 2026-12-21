@@ -112,6 +112,19 @@ abstract class FlowTest {
 
     protected fun waitUntil(timeoutMs: Long = 10_000, condition: () -> Boolean) = await(timeoutMs, condition)
 
+    /** The system back button. */
+    protected fun back() { scenario!!.onActivity { it.onBackPressedDispatcher.onBackPressed() }; rule.waitForIdle() }
+
+    /** Android destroys the activity (the user left it): every screen and its scope are gone, the app's stay. */
+    protected fun leaveApp() { scenario?.close(); scenario = null }
+
+    /** [waitUntil] without a screen to wait on: after [leaveApp]. */
+    protected fun eventually(timeoutMs: Long = 10_000, condition: () -> Boolean) {
+        val until = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < until) { shadowOf(android.os.Looper.getMainLooper()).idle(); if (condition()) return; Thread.sleep(20) }
+        throw AssertionError("condition not met")
+    }
+
     /** Settles animations, then records/compares `<name>_<lang>.png`. */
     protected fun shot(name: String) {
         rule.waitForIdle()

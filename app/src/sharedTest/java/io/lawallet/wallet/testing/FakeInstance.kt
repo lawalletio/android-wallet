@@ -94,6 +94,10 @@ class FakeInstance(nip44: Boolean = true) : Closeable {
     @Volatile var arsPerUsdt = 1_500.0
     /** False: `/paid` only records the payment (PENDING, transferring) and the test completes the order itself. */
     @Volatile var completeOnPaid = true
+    /** The invoice of a paid username (POST /api/invoices); null: addresses can't be bought. */
+    @Volatile var registration: io.lawallet.wallet.core.api.RegistrationInvoice? = null
+    /** An order's invoice for this much more than the sats it shows. */
+    @Volatile var swapInvoiceExtraSats = 0L
     private val swapIds = AtomicInteger()
 
     val url: String get() = server.url("/").toString().trimEnd('/')
@@ -135,6 +139,11 @@ class FakeInstance(nip44: Boolean = true) : Closeable {
             }
             path == "/api/wallet/addresses" && method == "GET" -> ok(apiJson.encodeToString(ListSerializer(WalletAddress.serializer()), addresses))
             path == "/api/wallet/cards" -> ok("[]")
+            path == "/withdraw" -> ok("""{"status":"OK"}""") // an LNURL withdraw callback
+            path.startsWith("/api/lightning-addresses/check") -> ok("""{"available":true}""")
+            path == "/api/wallet/addresses" && method == "POST" && registration != null -> error(402, "Payment required")
+            path == "/api/invoices" && method == "POST" -> registration?.let { ok(apiJson.encodeToString(io.lawallet.wallet.core.api.RegistrationInvoice.serializer(), it)) } ?: error(404, "not found")
+            seg.size == 4 && seg[1] == "invoices" && seg[3] == "claim" -> ok("""{"lightningAddress":"ana@$host"}""")
             path == "/api/remote-wallets" && method == "GET" -> ok(apiJson.encodeToString(ListSerializer(RemoteWallet.serializer()), remoteWallets))
             seg.size == 3 && seg[1] == "remote-wallets" && method == "GET" ->
                 remoteWallets.find { it.id == seg[2] }?.let { ok(apiJson.encodeToString(RemoteWallet.serializer(), it)) } ?: error(404, "not found")
@@ -186,7 +195,7 @@ class FakeInstance(nip44: Boolean = true) : Closeable {
                 val sats = satsFor(ars)
                 val swap = Swap(
                     id = "swap-${swapIds.incrementAndGet()}", provider = b["provider"]!!.jsonPrimitive.content, destination = b["destination"]!!.jsonPrimitive.content,
-                    holderName = b["holderName"]?.jsonPrimitive?.content, amountArs = ars, amountSats = sats, bolt11 = invoice(sats),
+                    holderName = b["holderName"]?.jsonPrimitive?.content, amountArs = ars, amountSats = sats, bolt11 = invoice(sats + swapInvoiceExtraSats),
                     createdAt = java.time.Instant.now().toString(), expiresAt = java.time.Instant.now().plusSeconds(600).toString(),
                 )
                 swaps = listOf(swap) + swaps
@@ -235,10 +244,10 @@ class FakeInstance(nip44: Boolean = true) : Closeable {
         fun throwawaySecret() = randomHex()
 
         /**
-         * A syntactically valid mainnet BOLT11 invoice for [sats] (0 = no amount), created now. Its signature is zeros:
+         * A syntactically valid mainnet BOLT11 invoice for [sats] (0 = no amount) plus [extraMsat], created now. Its signature is zeros:
          * the app only decodes invoices, the (fake) wallet pays them.
          */
-        fun invoice(sats: Long, description: String = "test", expirySeconds: Long = 3600): String {
+        fun invoice(sats: Long, description: String = "test", expirySeconds: Long = 3600, extraMsat: Long = 0): String {
             val words = ArrayList<Int>()
             fun num(v: Long, n: Int) = (n - 1 downTo 0).map { ((v ushr (5 * it)) and 31).toInt() }
             fun tag(type: Int, data: List<Int>) { words += type; words += num(data.size.toLong(), 2); words += data }
@@ -248,7 +257,7 @@ class FakeInstance(nip44: Boolean = true) : Closeable {
             tag(13, bytes(description.toByteArray()))
             tag(6, num(expirySeconds, 4))
             words += List(104) { 0 }
-            return Bech32.encode(if (sats > 0) "lnbc${sats * 10}n" else "lnbc", words.toIntArray())
+            return Bech32.encode(when { extraMsat > 0 -> "lnbc${(sats * 1000 + extraMsat) * 10}p"; sats > 0 -> "lnbc${sats * 10}n"; else -> "lnbc" }, words.toIntArray())
         }
     }
 }

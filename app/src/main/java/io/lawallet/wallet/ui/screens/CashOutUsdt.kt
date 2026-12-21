@@ -104,9 +104,9 @@ internal fun UsdtCashOutReview(f: FlowStore.CashOut, order: Swap, account: BankA
     val mismatch = q != null && !BankDestination.exactUsdtPayin(order, q.to, q.amount)
     var picking by remember { mutableStateOf(false) }
     var topUp by remember { mutableStateOf(false) }
-    var paying by remember { mutableStateOf(false) }
-    var done by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<Throwable?>(null) }
+    val run = c.flow.cashOutRun
+    val paying = run.paying
+    val done = run.done
     val paymentGate = rememberPaymentGate()
     val deadline = BankDestination.epochMs(order.expiresAt)
     val now by produceState(System.currentTimeMillis(), deadline) { while (deadline != null) { delay(1000); value = System.currentTimeMillis() } }
@@ -118,24 +118,15 @@ internal fun UsdtCashOutReview(f: FlowStore.CashOut, order: Swap, account: BankA
         c.flow.cashOut = f.copy(order = null)
         nav.popBackStack()
     }
-    BackHandler(!paying) { leave() }
+    BackHandler { if (!paying && !done) leave() }
     fun pay() {
         val qq = q?.takeIf { it.enough && !mismatch } ?: return
-        paying = true; error = null
-        scope.launch {
-            // The lock's threshold is in sats: USDT counts at the going rate, and always asks when there's none.
-            if (!paymentGate(Usdt.toSats(micro, rates) ?: Long.MAX_VALUE)) { paying = false; return@launch }
-            runCatching { c.tokenWallets.send(w.id, qq) }
-                .onSuccess { txid ->
-                    c.swaps.paidOnchain(order.id, OnchainPayin(txid, w.id))
-                    done = true
-                    delay(450) // the swipe lands on its check before the screen moves on
-                    c.flow.cashOut = FlowStore.CashOut()
-                    nav.navigate(R0.cashOutOrder(order.id)) { popUpTo(R0.HOME) }
-                }
-                .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it; error = it; paying = false }
+        // The lock's threshold is in sats: USDT counts at the going rate, and always asks when there's none.
+        run.start(scope, c.scope, { paymentGate(Usdt.toSats(micro, rates) ?: Long.MAX_VALUE) }) {
+            c.swaps.paidOnchain(order.id, OnchainPayin(c.tokenWallets.send(w.id, qq), w.id))
         }
     }
+    LaunchedEffect(done) { if (done) paidCashOut(c, nav, order) }
     Column(Modifier.fillMaxSize()) {
         ScreenHeader(stringResource(R.string.swap_reviewTitle), { if (!paying) leave() })
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -184,7 +175,7 @@ internal fun UsdtCashOutReview(f: FlowStore.CashOut, order: Swap, account: BankA
                 when {
                     short -> stringResource(R.string.usdt_err_noUsdt)
                     mismatch -> stringResource(R.string.swap_amountMismatchUsdt)
-                    else -> usdtError(error ?: quote?.exceptionOrNull(), n)
+                    else -> usdtError(run.error ?: quote?.exceptionOrNull(), n)
                 },
                 Modifier.fillMaxWidth(),
             )

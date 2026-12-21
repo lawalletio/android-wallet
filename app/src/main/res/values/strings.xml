@@ -146,6 +146,8 @@
     <string name="payments_title">Payments</string>
     <string name="slide_to_pay_title">Slide to pay</string>
     <string name="slide_to_pay_body">Swipe to confirm a payment. Turn it off to use Confirm and Cancel buttons instead.</string>
+    <string name="pay_unconfirmed">This payment may have gone through, but your wallet hasn\'t confirmed it. Check your activity. If you try again, the app asks your wallet first so it isn\'t paid twice.</string>
+    <string name="pay_wrongAmount">The invoice doesn\'t match the amount you confirmed, so nothing was sent.</string>
     <string name="send_preview_confirm">Confirm payment</string>
     <string name="welcome_headline">Welcome to</string>
     <string name="welcome_tagline">Your keys. Your sats.</string>

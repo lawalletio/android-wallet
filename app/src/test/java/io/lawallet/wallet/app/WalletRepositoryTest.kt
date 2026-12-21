@@ -215,4 +215,12 @@ class WalletRepositoryTest {
         withTimeout(10_000) { before.await(); after.await() }
         assertEquals(20_000L, h.wallet.balance.value)
     }
+
+    // regression: 1a9e469 fix(relay): subscribe again when the relay closes a subscription
+    @Test fun regression_1a9e469_notificationsComeBackAfterTheRelayClosesThem() {
+        val (f, _) = fakeWallet()
+        listening(f)
+        f.closeSubs(23197)
+        deliver(f, FakeNwcWallet.tx("incoming", 5000, "after-close"))
+    }
 }

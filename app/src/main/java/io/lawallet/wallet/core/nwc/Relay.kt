@@ -16,7 +16,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -67,6 +67,8 @@ class Relay(val url: String, private val http: OkHttpClient, private val scope: 
     sealed interface Msg {
         data class Event(val subId: String, val event: NostrEvent) : Msg
         data class Eose(val subId: String) : Msg
+        /** The relay dropped this subscription and it won't be sent again: whoever listens on it must subscribe anew. */
+        data class Closed(val subId: String) : Msg
     }
 
     internal val _connected = MutableStateFlow(false) // internal: tests drive it without a handshake
@@ -180,21 +182,27 @@ class Relay(val url: String, private val http: OkHttpClient, private val scope: 
         out.forEach(sink)
     }
 
-    /** Publishes and waits for the relay's OK. Throws when rejected or timed out. */
-    suspend fun publish(event: NostrEvent, timeoutMs: Long = 15_000) {
+    /**
+     * Publishes and waits for the relay's OK. Throws [RelayException] when the relay rejects it, can't be reached, or
+     * ([RelayNoOkException]) never says: the event is out by then ([onWritten]) and may well have been delivered.
+     */
+    suspend fun publish(event: NostrEvent, timeoutMs: Long = 15_000, onWritten: () -> Unit = {}) {
         connect()
         val ok = CompletableDeferred<Pair<Boolean, String>>()
         pendingOk[event.id] = ok
+        var written = false
         try {
-            withTimeout(timeoutMs) {
+            withTimeoutOrNull(timeoutMs) {
                 connected.first { it }
                 sink(JsonArray(listOf(JsonPrimitive("EVENT"), NostrEvent.json.parseToJsonElement(event.toJson()))).toString())
+                written = true
+                onWritten()
                 val (accepted, message) = ok.await()
                 if (!accepted) {
                     if (isRateLimit(message)) throttle()
                     throw RelayException("Relay rejected event: $message")
                 }
-            }
+            } ?: throw if (written) RelayNoOkException() else RelayException("Could not reach the relay")
         } finally {
             pendingOk.remove(event.id)
             closeWhenIdle()
@@ -224,12 +232,13 @@ class Relay(val url: String, private val http: OkHttpClient, private val scope: 
                 val subId = arr.getOrNull(1)?.jsonPrimitive?.contentOrNull ?: return
                 val reason = arr.getOrNull(2)?.jsonPrimitive?.contentOrNull ?: ""
                 Trail.add("relay", "closed sub: ${reason.substringBefore(':')}", error = true)
-                synchronized(lock) {
+                val gone = synchronized(lock) {
                     val s = subs[subId] ?: return
                     s.sent = false // still wanted: queued again for the next flush
                     if (isTooMany(reason)) maxSubs = (subs.values.count { it.sent }).coerceAtLeast(1)
-                    else if (!isRateLimit(reason)) subs.remove(subId) // refused for good (auth, invalid…)
+                    (!isTooMany(reason) && !isRateLimit(reason)).also { if (it) subs.remove(subId) } // auth, invalid, relay error…
                 }
+                if (gone) _messages.tryEmit(Msg.Closed(subId))
                 if (isRateLimit(reason)) throttle()
                 flush()
             }
@@ -306,4 +315,7 @@ class Relay(val url: String, private val http: OkHttpClient, private val scope: 
     }
 }
 
-class RelayException(message: String) : Exception(message)
+open class RelayException(message: String) : Exception(message)
+
+/** The event was sent but the relay never answered with an OK: it may have been delivered. */
+class RelayNoOkException : RelayException("The relay did not confirm the event")

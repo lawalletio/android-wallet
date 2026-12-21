@@ -64,6 +64,7 @@ object Profiles {
                     when (m) {
                         is Relay.Msg.Event -> if (m.event.kind == 0 && m.event.pubkey == pubkey && m.event.createdAt > (best?.createdAt ?: -1)) best = m.event
                         is Relay.Msg.Eose -> answered.value++
+                        is Relay.Msg.Closed -> {} // refused: not an answer
                     }
                 }
             }

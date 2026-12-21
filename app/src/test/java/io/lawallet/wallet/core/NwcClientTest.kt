@@ -3,6 +3,8 @@ package io.lawallet.wallet.core
 import io.lawallet.wallet.core.nwc.NwcClient
 import io.lawallet.wallet.core.nwc.NwcException
 import io.lawallet.wallet.core.nwc.NwcUri
+import io.lawallet.wallet.core.nwc.RelayException
+import io.lawallet.wallet.core.nwc.RelayNoOkException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -16,6 +18,7 @@ import kotlinx.serialization.json.JsonObject
 import okhttp3.OkHttpClient
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Test
 
@@ -154,5 +157,27 @@ class NwcClientTest {
             }
         }
         assertEquals(21_000_000L, withTimeout(10_000) { nwc.getBalanceMsat() })
+    }
+
+    // regression: 332ed60 fix(nwc): keep waiting for the wallet when the relay sends no OK
+    @Test fun regression_332ed60_anAnswerCountsWithoutTheRelaysOk() = runBlocking {
+        val wallet = client(nip44 = true).first
+        val nwc = NwcClient(NwcUri.parse(wallet.connectionString), http, okTimeoutMs = 300)
+        wallet.relayOk = null
+        wallet.holdPayments = true
+        val paying = async { nwc.payInvoice("lnbc1x") }
+        withTimeout(10_000) { while (wallet.heldPayments.isEmpty()) delay(20) }
+        delay(1_000) // past the relay's time to say OK
+        wallet.releasePayments()
+        assertEquals(1000L, withTimeout(10_000) { paying.await() }.feesPaid)
+    }
+
+    @Test fun regression_332ed60_aRejectionStillFailsAtOnce() = runBlocking {
+        val (wallet, nwc) = client(nip44 = true)
+        nwc.getBalanceMsat()
+        wallet.relayOk = false
+        val e = assertThrows(RelayException::class.java) { runBlocking { withTimeout(10_000) { nwc.payInvoice("lnbc1x") } } }
+        assertFalse(e is RelayNoOkException)
+        assertEquals(emptyList<String>(), wallet.payRequests)
     }
 }
