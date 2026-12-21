@@ -166,7 +166,8 @@ class OnchainRepository(context: Context, private val store: OnchainStore, priva
         @Volatile var hashes: Map<String, Boolean> = emptyMap()
         val incoming = ConcurrentHashMap<String, String>() // "": the history was cleared (a ConcurrentHashMap holds no nulls)
         @Volatile var full = false
-        var job: Job? = null
+        /** The sync that will read [incoming] and [full]: null once it has, so a later change schedules another. */
+        @Volatile var job: Job? = null
         var shown: UInt? = null
         var synced = false
     }
@@ -327,7 +328,7 @@ class OnchainRepository(context: Context, private val store: OnchainStore, priva
         schedule(h)
     }
 
-    /** Debounced: a burst of status changes (a tx touching many addresses) is one sync. */
+    /** Debounced: a burst of status changes (a tx touching many addresses) is one sync. One during a sync gets its own. */
     private fun schedule(h: Handle) {
         if (h.job?.isActive == true) return
         h.job = scope.launch(Dispatchers.IO) { delay(400); sync(h) }
@@ -345,7 +346,10 @@ class OnchainRepository(context: Context, private val store: OnchainStore, priva
     private suspend fun sync(h: Handle) = withContext(Dispatchers.IO) {
         h.lock.withLock {
             val w = h.w
+            h.job = null
             val committing = HashMap(h.incoming)
+            val full = h.full
+            h.full = false
             setState(w.id) { it.copy(syncing = true) }
             try {
                 val before = _states.value[w.id]?.txs?.map { it.txid }?.toSet().orEmpty()
@@ -354,12 +358,11 @@ class OnchainRepository(context: Context, private val store: OnchainStore, priva
                 if (bdk == null) syncAddress(h) else {
                     val now = (System.currentTimeMillis() / 1000).toULong()
                     val c = client(w.chain)
-                    val update = if (h.full) c.fullScan(bdk.startFullScanAt(now).build(), GAP.toULong(), BATCH, true)
+                    val update = if (full) c.fullScan(bdk.startFullScanAt(now).build(), GAP.toULong(), BATCH, true)
                     else c.sync(bdk.startSyncWithRevealedSpksAt(now).build(), BATCH, true)
                     bdk.applyUpdate(update)
                     update.close()
                     bdk.persist(h.persister!!)
-                    h.full = false
                     publish(h)
                     val fresh = scripts(bdk)
                     if (fresh.keys != h.hashes.keys) { h.hashes = fresh; electrum(w.chain).watch(fresh.keys) }
@@ -372,6 +375,7 @@ class OnchainRepository(context: Context, private val store: OnchainStore, priva
                 h.synced = true
                 setState(w.id) { it.copy(syncing = false, error = null) }
             } catch (e: Exception) {
+                if (full) h.full = true
                 clients.remove(w.chain)?.close()
                 Trail.add("onchain", "sync failed: ${e.javaClass.simpleName}")
                 setState(w.id) { it.copy(syncing = false, error = e.javaClass.simpleName) }
