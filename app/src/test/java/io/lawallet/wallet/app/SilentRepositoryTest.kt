@@ -13,6 +13,7 @@ import io.lawallet.wallet.core.btc.Taproot
 import io.lawallet.wallet.core.btc.WatchKind
 import io.lawallet.wallet.core.nostr.hexToBytes
 import io.lawallet.wallet.core.nostr.toHex
+import io.lawallet.wallet.testing.FakeElectrumServer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -20,22 +21,14 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
-import java.io.PrintWriter
-import java.net.ServerSocket
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
-import kotlin.concurrent.thread
 
 /**
  * A silent payment wallet against a fake Frigate: the server reports a payment with its tweak, the wallet finds its
@@ -53,7 +46,7 @@ class SilentRepositoryTest {
 
     private val context = ApplicationProvider.getApplicationContext<Context>()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val frigate = FakeFrigate()
+    private val frigate = FakeElectrumServer()
     private val states = ConcurrentHashMap<String, OnchainState>()
     private val received = CopyOnWriteArrayList<OnchainTx>()
 
@@ -71,7 +64,7 @@ class SilentRepositoryTest {
         .getOrElse { throw AssertionError("$what: state=${states.values.firstOrNull()} calls=${frigate.calls}") }
 
     @Test fun findsAPaymentAndSpendsIt() = runBlocking {
-        val store = OnchainStore(context).apply { setFrigate(Chain.MAINNET, "tcp://127.0.0.1:${frigate.port}") }
+        val store = OnchainStore(context).apply { setFrigate(Chain.MAINNET, frigate.url) }
         frigate.txs[funding.txid] = funding
         frigate.reported += Triple(funding.txid, 0, tweak)
         val w = store.add(OnchainWallet(name = "Silent", script = ScriptType.SILENT, watch = WatchKind.SILENT, source = keys.export(), birthday = 800_000))
@@ -128,70 +121,24 @@ class SilentRepositoryTest {
         assertEquals(signet.address(), states.getValue(w.id).receive)
     }
 
-    /** Frigate, as far as a wallet uses it: silent payments subscribe (answer, then one notification), and plain Electrum. */
-    private class FakeFrigate {
-        private val server = ServerSocket(0)
-        val port get() = server.localPort
-        val calls = CopyOnWriteArrayList<String>()
-        val txs = ConcurrentHashMap<String, RawTx>()
-        val heights = ConcurrentHashMap<String, Int>()
-        val reported = CopyOnWriteArrayList<Triple<String, Int, String>>()
-        val subscribed = CopyOnWriteArrayList<String>()
-        val broadcast = CopyOnWriteArrayList<RawTx>()
-        @Volatile private var out: PrintWriter? = null
+    // regression: a26be85 fix(silent): keep a scan's start until every reported payment is fetched
+    // A payment whose transaction couldn't be fetched was skipped for good: the end of the scan moved past it.
+    @Test fun regression_a26be85_aPaymentThatFailedToLoadIsScannedForAgain() = runBlocking {
+        val store = OnchainStore(context).apply { setFrigate(Chain.MAINNET, frigate.url) }
+        frigate.txs[funding.txid] = funding
+        frigate.heights[funding.txid] = 799_000
+        frigate.reported += Triple(funding.txid, 799_000, tweak)
+        frigate.failing += "blockchain.transaction.get"
+        val w = store.add(OnchainWallet(name = "Silent", script = ScriptType.SILENT, watch = WatchKind.SILENT, source = keys.export(), birthday = 798_000))
+        val repo = repo(store)
+        repo.load(w)
+        repo.start()
+        until("scan over") { states[w.id]?.let { !it.syncing && it.error != null } == true }
 
-        init {
-            thread(isDaemon = true) {
-                while (!server.isClosed) {
-                    val s = runCatching { server.accept() }.getOrNull() ?: break
-                    val w = PrintWriter(s.getOutputStream(), true).also { out = it }
-                    thread(isDaemon = true) {
-                        runCatching {
-                            s.getInputStream().bufferedReader().forEachLine { line ->
-                                val msg = Json.parseToJsonElement(line)
-                                val list = if (msg is kotlinx.serialization.json.JsonArray) msg.map { it.jsonObject } else listOf(msg.jsonObject)
-                                list.forEach { answer(it, w) }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        fun push(hash: String, status: String) = synchronized(this) {
-            out?.println("""{"jsonrpc":"2.0","method":"blockchain.scripthash.subscribe","params":["$hash","$status"]}""")
-        }
-
-        private fun answer(req: JsonObject, w: PrintWriter) = synchronized(this) {
-            val id = req["id"]!!
-            require(req["jsonrpc"]?.jsonPrimitive?.content == "2.0") { "Frigate refuses requests without jsonrpc" }
-            val method = req["method"]!!.jsonPrimitive.content
-            val params = req["params"]!!.jsonArray.map { it.jsonPrimitive.content }
-            calls += "$method ${params.joinToString(" ")}".trim()
-            val result = when (method) {
-                "server.version" -> """["Frigate 1.6.1","1.4"]"""
-                "blockchain.headers.subscribe" -> """{"height":800100,"hex":"00"}"""
-                "server.ping" -> "null"
-                "blockchain.silentpayments.subscribe" -> {
-                    val keys = SilentPayment.Keys(params[0].hexToBytes(), params[1].hexToBytes(), null, Chain.MAINNET)
-                    val sub = """{"address":"${keys.address()}","labels":[0],"start_height":${params[2]}}"""
-                    w.println("""{"jsonrpc":"2.0","id":$id,"result":$sub}""")
-                    val history = reported.joinToString(",") { (txid, h, t) -> """{"height":$h,"tx_hash":"$txid","tweak_key":"$t"}""" }
-                    // As the real one does: the notification carries an "id" too (that of an earlier request).
-                    w.println("""{"jsonrpc":"2.0","method":"blockchain.silentpayments.subscribe","params":[$sub,1.0,[$history]],"id":1}""")
-                    return@synchronized
-                }
-                "blockchain.transaction.get" -> "\"" + txs.getValue(params[0]).serialize().toHex() + "\""
-                "blockchain.block.header" -> "\"" + "00".repeat(68) + "80f1ae66" + "00".repeat(8) + "\""
-                "blockchain.scripthash.subscribe" -> { subscribed += params[0]; "\"s0\"" }
-                "blockchain.scripthash.get_history" -> "[" + txs.keys.filter { txid -> txs.getValue(txid).let { t -> t.outputs.any { Descriptors.scripthash(it.script) == params[0] } || t.inputs.any { i -> txs[i.txid]?.outputs?.getOrNull(i.vout)?.let { Descriptors.scripthash(it.script) } == params[0] } } }
-                    .joinToString(",") { """{"tx_hash":"$it","height":${heights[it] ?: 0}}""" } + "]"
-                "blockchain.transaction.broadcast" -> RawTx.parse(params[0].hexToBytes()).let { t -> broadcast += t; txs[t.txid] = t; "\"${t.txid}\"" }
-                else -> { w.println("""{"jsonrpc":"2.0","id":$id,"error":{"code":-32601,"message":"unknown"}}"""); return@synchronized }
-            }
-            w.println("""{"jsonrpc":"2.0","id":$id,"result":$result}""")
-        }
-
-        fun close() = server.close()
+        frigate.failing.clear()
+        repo.refresh(w.id)
+        until("payment found") { states[w.id]?.balance?.total == 50_000L }
+        assertEquals(listOf("798000", "798000"), frigate.calls.filter { it.startsWith("blockchain.silentpayments.subscribe") }.map { it.substringAfterLast(' ') })
+        until("no error left") { states[w.id]?.let { !it.syncing && it.error == null } == true }
     }
 }
