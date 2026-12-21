@@ -108,8 +108,9 @@ class FakeElectrumServer {
             "blockchain.scripthash.get_balance" -> balance(params[0]).let { (c, u) -> """{"confirmed":$c,"unconfirmed":$u}""" }
             "blockchain.transaction.broadcast" -> {
                 val t = RawTx.parse(params[0].hexToBytes())
+                // Already there: refused, as many nodes do (BDK broadcasts again by itself after a dropped connection).
+                if (txs.putIfAbsent(t.txid, t) != null) { w.println("""{"jsonrpc":"2.0","id":$id,"error":{"code":1,"message":"already known"}}"""); return }
                 broadcast += t
-                txs[t.txid] = t
                 if (dropBroadcastAnswer) { dropBroadcastAnswer = false; s.close(); return }
                 "\"${t.txid}\""
             }

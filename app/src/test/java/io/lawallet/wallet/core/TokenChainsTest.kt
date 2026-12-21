@@ -2,6 +2,7 @@ package io.lawallet.wallet.core
 
 import io.lawallet.wallet.core.nostr.hexToBytes
 import io.lawallet.wallet.core.nostr.toHex
+import io.lawallet.wallet.core.token.LOST_MS
 import io.lawallet.wallet.core.token.EvmAddress
 import io.lawallet.wallet.core.token.EvmChain
 import io.lawallet.wallet.core.token.TokenException
@@ -37,12 +38,16 @@ class TokenChainsTest {
     private val requests = CopyOnWriteArrayList<Pair<String, String>>()
     @After fun stop() = server.shutdown()
 
+    /** Answers a broadcast (the node got it: it's in [requests]) instead of the route. */
+    private var broadcastAnswer: MockResponse? = null
+
     private fun serve(route: (path: String, body: String) -> String) {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val path = request.path!!
                 val body = request.body.readUtf8()
                 requests += path to body
+                if ("broadcasthex" in path || "eth_sendRawTransaction" in body) broadcastAnswer?.let { return it.clone() }
                 return MockResponse().setBody(route(path, body))
             }
         }
@@ -251,5 +256,55 @@ class TokenChainsTest {
         val sats = TokenNetwork.TRON.nativeToSats(BigInteger.valueOf(6_850_000), 0.29, mapOf("USD" to 100_000.0))!!
         assertEquals(1_986.5, sats, 0.01)
         assertEquals(null, TokenNetwork.TRON.nativeToSats(BigInteger.ONE, null, mapOf("USD" to 1.0)))
+    }
+
+    /** A server error, a proxy's page, a bare string, and a connection that drops: none of them is a no. */
+    private val noAnswers = listOf(
+        MockResponse().setResponseCode(503), MockResponse().setBody("<html>busy</html>"), MockResponse().setBody("\"ok\""),
+        MockResponse().setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.DISCONNECT_AFTER_REQUEST),
+    )
+
+    // regression: adee36d fix(usdt): keep a transfer whose broadcast got no answer as pending instead of failed
+    // The node may have taken it: reported as failed, a second try paid twice.
+    @Test fun regression_adee36d_aBroadcastWithoutAnAnswerIsNotAFailure() = runBlocking {
+        tronNode()
+        val tron = listOf(tron().quote(tronMe, tronOther, 1_000_000), tron().quoteNative(tronMe, tronOther, BigInteger.valueOf(1_000_000)))
+        for (answer in noAnswers + MockResponse().setBody("{}") + MockResponse().setBody("""{"code":"DUP_TRANSACTION_ERROR"}""")) {
+            broadcastAnswer = answer
+            for (q in tron) assertEquals(64, tron().send(tronKey, q).length)
+        }
+        broadcastAnswer = null
+        evmNode()
+        val evm = listOf(evm().quote(evmMe, evmOther, 1_000_000), evm().quoteNative(evmMe, evmOther, BigInteger.TEN))
+        for (answer in noAnswers) {
+            broadcastAnswer = answer
+            for (q in evm) assertEquals(66, evm().send(evmKey, q).length)
+        }
+    }
+
+    // The other side of adee36d: a clear no is still an error, and nothing was sent.
+    @Test fun aRefusedBroadcastIsAnError() = runBlocking {
+        tronNode()
+        val t = tron().quote(tronMe, tronOther, 1_000_000)
+        for (answer in listOf(MockResponse().setBody("""{"code":"SIGERROR"}"""), MockResponse().setResponseCode(403))) {
+            broadcastAnswer = answer
+            assertTrue(runCatching { tron().send(tronKey, t) }.exceptionOrNull() is TokenException)
+        }
+        broadcastAnswer = null
+        evmNode()
+        val e = evm().quote(evmMe, evmOther, 1_000_000)
+        broadcastAnswer = MockResponse().setBody("""{"jsonrpc":"2.0","id":1,"error":{"code":-32000,"message":"nonce too low"}}""")
+        assertEquals("nonce too low", runCatching { evm().send(evmKey, e) }.exceptionOrNull()?.message)
+    }
+
+    @Test fun aTransferIsLostOnceItCannotLandAnymore() = runBlocking {
+        val head = 1_700_000_000_000 // tronNode's latest block
+        tronNode()
+        assertFalse("in a block", tron().lost("x", head - 2 * LOST_MS))
+        serve { path, _ -> if (path.startsWith("/wallet/getnowblock")) """{"block_header":{"raw_data":{"timestamp":$head}}}""" else "{}" }
+        assertTrue(tron().lost("x", head - 2 * LOST_MS))
+        assertFalse("the node is behind", tron().lost("x", head))
+        evmNode()
+        assertTrue(evm().lost("0x1", 0)) // the node knows no transaction
     }
 }

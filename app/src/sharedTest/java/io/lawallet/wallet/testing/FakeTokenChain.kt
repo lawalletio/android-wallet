@@ -25,6 +25,12 @@ class FakeTokenChain(override val network: TokenNetwork) : TokenChain {
     val txs = CopyOnWriteArrayList<TokenTx>()
     val sent = CopyOnWriteArrayList<Quote>()
 
+    /** What [status] says of every transaction, and whether the pending ones are [lost]. */
+    @Volatile var status = Status(TxState.CONFIRMED, perTransfer)
+    @Volatile var lost = false
+    /** Runs inside [history]: a test can do something while a refresh is under way. */
+    @Volatile var duringHistory: suspend () -> Unit = {}
+
     override suspend fun balances(address: String) = Balances(usdt, native)
     override suspend fun feeModel(address: String) = FeeModel(perTransfer, price = when (network) { TokenNetwork.TRON -> BigInteger.valueOf(100); TokenNetwork.POLYGON -> BigInteger.TEN.pow(11) })
     override suspend fun quote(from: String, to: String, amount: Long): Quote {
@@ -40,8 +46,9 @@ class FakeTokenChain(override val network: TokenNetwork) : TokenChain {
         native -= quote.fee + (quote.value ?: java.math.BigInteger.ZERO)
         return "fake-tx-${sent.size}"
     }
-    override suspend fun status(txid: String) = Status(TxState.CONFIRMED, perTransfer)
-    override suspend fun history(address: String, since: Long?) = History(txs.toList(), null)
+    override suspend fun status(txid: String) = status
+    override suspend fun lost(txid: String, sentAt: Long) = lost
+    override suspend fun history(address: String, since: Long?) = History(txs.toList(), null).also { duringHistory() }
 
     companion object {
         val NATIVE_FEE: java.math.BigInteger = java.math.BigInteger.valueOf(1_000)

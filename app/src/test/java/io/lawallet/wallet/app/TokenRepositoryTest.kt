@@ -88,4 +88,53 @@ class TokenRepositoryTest {
         assertEquals(-4_000_000L, tx.amount)
         assertEquals(6_000_000L, repo.state(w.id).usdt)
     }
+
+    // regression: adee36d fix(usdt): keep a transfer whose broadcast got no answer as pending instead of failed
+    // A refresh already asking the network when a transfer went out wrote back the activity from before it.
+    @Test fun regression_adee36d_aTransferSentDuringARefreshStays() = runBlocking {
+        chain.usdt = 10_000_000
+        chain.native = BigInteger.valueOf(10_000_000)
+        repo.refresh(w.id)
+        var txid = ""
+        chain.duringHistory = { chain.duringHistory = {}; txid = repo.send(w.id, repo.quote(w.id, "TXYZ", 4_000_000)) }
+        repo.refresh(w.id)
+        assertEquals(TxState.PENDING, repo.state(w.id).txs.single { it.txid == txid }.state)
+    }
+
+    // regression: adee36d fix(usdt): keep a transfer whose broadcast got no answer as pending instead of failed
+    // A transfer the network never took stayed pending forever.
+    @Test fun regression_adee36d_aTransferThatNeverLandsFails() = runBlocking {
+        chain.usdt = 10_000_000
+        chain.native = BigInteger.valueOf(10_000_000)
+        chain.status = io.lawallet.wallet.core.token.Status(TxState.PENDING)
+        chain.lost = true
+        repo.refresh(w.id)
+        val txid = repo.send(w.id, repo.quote(w.id, "TXYZ", 4_000_000))
+        repo.refresh(w.id)
+        assertEquals(TxState.PENDING, repo.state(w.id).txs.single().state) // just sent: too soon to tell
+
+        // The app opened again, six minutes later.
+        val cache = context.getSharedPreferences("tokens-cache", Context.MODE_PRIVATE)
+        val saved = cache.getString("state:${w.id}", null)!!
+        cache.edit().putString("state:${w.id}", saved.replace(Regex("\"time\":\\d+"), "\"time\":${System.currentTimeMillis() - 360_000}")).commit()
+        val later = TokenRepository(context, store, scope, OkHttpClient()).apply { chainFactory = { _, _, _ -> chain } }
+        later.refresh(w.id)
+        val tx = later.state(w.id).txs.single { it.txid == txid }
+        assertEquals(TxState.FAILED, tx.state)
+        assertEquals(null, tx.fee) // nothing was charged
+    }
+
+    // regression: adee36d fix(usdt): keep a transfer whose broadcast got no answer as pending instead of failed
+    // A fee-coin withdrawal left no trace: one that got no answer looked like nothing had happened.
+    @Test fun regression_adee36d_aFeeCoinWithdrawalIsListed() = runBlocking {
+        chain.native = BigInteger.valueOf(10_000_000)
+        repo.refresh(w.id)
+        val txid = repo.send(w.id, repo.quoteNative(w.id, "TXYZ", BigInteger.valueOf(4_000_000)))
+        val tx = repo.state(w.id).txs.single { it.txid == txid }
+        assertEquals("-4000000", tx.native)
+        assertEquals(TxState.PENDING, tx.state)
+        assertTrue(!tx.topUp && !tx.incoming)
+        repo.refresh(w.id)
+        assertEquals(TxState.CONFIRMED, repo.state(w.id).txs.single { it.txid == txid }.state)
+    }
 }
