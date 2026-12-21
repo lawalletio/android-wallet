@@ -496,6 +496,7 @@
     <string name="usdt_tx_confirmed">Confirmada</string>
     <string name="usdt_tx_failed">Falló</string>
     <string name="usdt_tx_failedFee">La transferencia falló. Igual se cobró su comisión de red.</string>
+    <string name="usdt_tx_lost">Nunca llegó a la red: no se envió ni se cobró nada.</string>
     <string name="usdt_tx_explorer">Ver en el explorador</string>
     <string name="usdt_err_offline">No se pudo contactar el nodo de %1$s. Revisá tu conexión o su configuración.</string>
     <string name="usdt_err_noUsdt">No alcanzan los USDT</string>

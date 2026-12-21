@@ -492,6 +492,7 @@
     <string name="usdt_tx_confirmed">Confirmed</string>
     <string name="usdt_tx_failed">Failed</string>
     <string name="usdt_tx_failedFee">The transfer failed. Its network fee was still charged.</string>
+    <string name="usdt_tx_lost">It never reached the network: nothing was sent or charged.</string>
     <string name="usdt_tx_explorer">View in explorer</string>
     <string name="usdt_err_offline">Couldn\'t reach the %1$s node. Check your connection or its settings.</string>
     <string name="usdt_err_noUsdt">Not enough USDT</string>

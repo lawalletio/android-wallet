@@ -11,7 +11,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 
 private val JSON = "application/json".toMediaType()
 
-/** POST (or GET when [body] is null) JSON to a node. Non-2xx and unparsable answers are [TokenException.Reason.RPC]. */
+/** POST (or GET when [body] is null) JSON to a node. Non-2xx and unparsable answers are [TokenException.Reason.RPC]; [NoAnswerException] unless the node (or its gateway) refused. */
 internal suspend fun OkHttpClient.json(url: String, body: String?, headers: Map<String, String> = emptyMap()): JsonElement =
     withContext(Dispatchers.IO) {
         val req = Request.Builder().url(url).header("accept", "application/json").apply {
@@ -20,10 +20,13 @@ internal suspend fun OkHttpClient.json(url: String, body: String?, headers: Map<
         }.build()
         newCall(req).execute().use { res ->
             val text = res.body.string()
-            if (!res.isSuccessful) throw TokenException(TokenException.Reason.RPC, "HTTP ${res.code}")
-            runCatching { lenientJson.parseToJsonElement(text) }.getOrElse { throw TokenException(TokenException.Reason.RPC, "invalid JSON") }
+            if (!res.isSuccessful) throw if (res.code >= 500) NoAnswerException("HTTP ${res.code}") else TokenException(TokenException.Reason.RPC, "HTTP ${res.code}")
+            runCatching { lenientJson.parseToJsonElement(text) }.getOrElse { throw NoAnswerException("invalid JSON") }
         }
     }
+
+/** Whether a broadcast that ended in [e] may still have been accepted: the node never said no. */
+internal fun unanswered(e: Exception) = e is java.io.IOException || e is NoAnswerException || e is IllegalArgumentException // not the JSON it answers with
 
 /** 32-byte big-endian word, as ABI arguments are. */
 internal fun word(b: ByteArray): ByteArray = ByteArray(32 - b.size) + b

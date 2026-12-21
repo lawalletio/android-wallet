@@ -620,7 +620,7 @@ fun UsdtTxScreen(walletId: String, txid: String) {
         UsdtReceipt(
             txTitle(tx, w.network),
             when (tx.state) { TxState.PENDING -> "pending"; TxState.FAILED -> "failed"; TxState.CONFIRMED -> "settled" },
-            native?.let { w.network.formatNative(it) } ?: Usdt.format(kotlin.math.abs(tx.amount)), if (native != null) w.network.native else "USDT",
+            native?.let { w.network.formatNative(it.abs()) } ?: Usdt.format(kotlin.math.abs(tx.amount)), if (native != null) w.network.native else "USDT",
             buildList {
                 add(stringResource(R.string.onchain_tx_status) to { Value(statusText) })
                 if (tx.counterpart.isNotEmpty()) add(stringResource(if (tx.incoming) R.string.onchain_tx_address else R.string.send_to) to { CopyValue(short(tx.counterpart), tx.counterpart, Modifier.testTag("usdt-tx-address")) })
@@ -638,7 +638,7 @@ fun UsdtTxScreen(walletId: String, txid: String) {
                 })
             },
             onDone = { nav.popBackStack() },
-            note = if (tx.state == TxState.FAILED && !tx.incoming) stringResource(R.string.usdt_tx_failedFee) else null,
+            note = if (tx.state == TxState.FAILED && !tx.incoming) stringResource(if (tx.fee != null) R.string.usdt_tx_failedFee else R.string.usdt_tx_lost) else null,
         )
     }
 }
