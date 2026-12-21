@@ -141,4 +141,21 @@ class SilentRepositoryTest {
         assertEquals(listOf("798000", "798000"), frigate.calls.filter { it.startsWith("blockchain.silentpayments.subscribe") }.map { it.substringAfterLast(' ') })
         until("no error left") { states[w.id]?.let { !it.syncing && it.error == null } == true }
     }
+
+    // regression: 595acec fix(onchain): look a transaction up before reporting its broadcast failed
+    // The server took the transaction and the connection dropped before its answer: the send was reported as failed.
+    @Test fun regression_595acec_aBroadcastWhoseAnswerIsLostIsSent() = runBlocking {
+        val store = OnchainStore(context).apply { setFrigate(Chain.MAINNET, frigate.url) }
+        frigate.txs[funding.txid] = funding
+        frigate.reported += Triple(funding.txid, 0, tweak)
+        val w = store.add(OnchainWallet(name = "Silent", script = ScriptType.SILENT, watch = WatchKind.SILENT, source = keys.export(), birthday = 800_000))
+        val repo = repo(store)
+        repo.load(w)
+        repo.start()
+        until("payment found") { states[w.id]?.balance?.total == 50_000L }
+        val draft = repo.draft(w, "bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu", 20_000, 2.0)
+        frigate.dropBroadcastAnswer = true
+        val txid = repo.send(w, draft)
+        assertEquals(frigate.broadcast.single().txid, txid)
+    }
 }

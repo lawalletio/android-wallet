@@ -9,7 +9,7 @@ import io.lawallet.wallet.core.nostr.toHex
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import java.io.PrintWriter
@@ -37,7 +37,7 @@ class FakeElectrumServer {
     @Volatile var header = "00".repeat(68) + "80f1ae66" + "00".repeat(8)
     /** Methods answered with an error. */
     val failing: MutableSet<String> = ConcurrentHashMap.newKeySet()
-    /** Runs before a call is answered (its method and first parameter): a test can hold it, or drop the connection. */
+    /** Runs before a call is answered (its method and first parameter): a test can hold it, or drop the connection by throwing. */
     @Volatile var before: (method: String, param: String?) -> Unit = { _, _ -> }
     /** Take the next broadcast, but close the connection instead of answering. */
     @Volatile var dropBroadcastAnswer = false
@@ -55,6 +55,7 @@ class FakeElectrumServer {
                             (if (msg is JsonArray) msg.map { it.jsonObject } else listOf(msg.jsonObject)).forEach { answer(it, w, s) }
                         }
                     }
+                    runCatching { s.close() }
                 }
             }
         }
@@ -79,7 +80,7 @@ class FakeElectrumServer {
         val id = req["id"]!!
         require(req["jsonrpc"]?.jsonPrimitive?.content == "2.0") { "Frigate refuses requests without jsonrpc" }
         val method = req["method"]!!.jsonPrimitive.content
-        val params = req["params"]!!.jsonArray.map { it.jsonPrimitive.content }
+        val params = (req["params"] as? JsonArray).orEmpty().map { (it as? JsonPrimitive)?.content ?: it.toString() } // BDK's version range is an array
         calls += "$method ${params.joinToString(" ")}".trim()
         before(method, params.firstOrNull())
         if (method in failing) { w.println("""{"jsonrpc":"2.0","id":$id,"error":{"code":1,"message":"refused"}}"""); return }

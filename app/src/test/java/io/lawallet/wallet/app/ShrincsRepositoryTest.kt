@@ -164,6 +164,17 @@ class ShrincsRepositoryTest {
         assertEquals(kotlin.math.ceil(tx.vsize * 2.0).toLong(), draft.fee)
     }
 
+    // regression: 595acec fix(onchain): look a transaction up before reporting its broadcast failed
+    // The server took the transaction and the connection dropped before its answer: the send was reported as failed.
+    @Test fun regression_595acec_aBroadcastWhoseAnswerIsLostIsSent() = runBlocking {
+        val w = repo.fromPhrase("Quantum", words, null, fresh = true, P2mr.Kind.HASHCOVER)
+        funded(100_000)
+        val draft = repo.draft(w, "tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx", 30_000, 1.0)
+        server.dropBroadcastAnswer = true
+        val txid = repo.send(w, draft)
+        assertEquals(server.broadcast.single().txid, txid)
+    }
+
     @Test fun aBackupWithOddFieldsIsNotOne() {
         assertNull(ShrincsBackup.parse("""{"format":"shrincsnet-wallet-backup","address":{"x":1},"descriptor":"d","shrincs_pubkey":"p"}"""))
     }
@@ -207,6 +218,8 @@ class ShrincsRepositoryTest {
         val port get() = socket.localPort
         val coins = CopyOnWriteArrayList<Triple<String, Long, Int>>()
         val broadcast = CopyOnWriteArrayList<RawTx>()
+        /** Take a broadcast, but close the connection instead of answering. */
+        @Volatile var dropBroadcastAnswer = false
         /** The output script whose coins these are. */
         @Volatile var script: ByteArray? = null
 
@@ -236,7 +249,8 @@ class ShrincsRepositoryTest {
                 "server.ping" -> "null"
                 "blockchain.scripthash.listunspent" -> if (params[0] != Descriptors.scripthash(script ?: tree.script)) "[]"
                     else coins.joinToString(",", "[", "]") { (txid, v, h) -> """{"tx_hash":"$txid","tx_pos":0,"value":$v,"height":$h}""" }
-                "blockchain.transaction.broadcast" -> RawTx.parse(params[0].hexToBytes()).let { t -> broadcast += t; "\"${t.txid}\"" }
+                "blockchain.transaction.broadcast" -> RawTx.parse(params[0].hexToBytes()).let { t -> broadcast += t; if (dropBroadcastAnswer) { w.close(); return@synchronized }; "\"${t.txid}\"" }
+                "blockchain.transaction.get" -> broadcast.firstOrNull { it.txid == params[0] }?.let { "\"${it.serialize().toHex()}\"" } ?: "null"
                 else -> { w.println("""{"jsonrpc":"2.0","id":$id,"error":{"code":-32601,"message":"unknown"}}"""); return@synchronized }
             }
             w.println("""{"jsonrpc":"2.0","id":$id,"result":$result}""")
