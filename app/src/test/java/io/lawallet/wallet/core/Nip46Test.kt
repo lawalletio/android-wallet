@@ -97,7 +97,7 @@ class Nip46Test {
         val b = FakeBunker(nip44 = true, authUrlFirst = true).start().also { bunkers += it }
         val opened = CopyOnWriteArrayList<String>()
         val uri = BunkerUri.parse(b.bunkerUri(null))
-        val client = Nip46Client(Keys.generate(), uri.relays, http, scope) { opened += it }.also { it.remotePubkey = uri.remotePubkey }
+        val client = Nip46Client(Keys.generate(), uri.relays, http, scope, { opened += it }).also { it.remotePubkey = uri.remotePubkey }
         client.connect(null)
         assertEquals(listOf("https://signer.example/approve"), opened)
         client.close()
@@ -155,11 +155,26 @@ class Nip46Test {
             val b = FakeBunker(nip44 = true, authUrlFirst = true, authUrl = url).start().also { bunkers += it }
             val opened = CopyOnWriteArrayList<String>()
             val uri = BunkerUri.parse(b.bunkerUri(null))
-            val client = Nip46Client(Keys.generate(), uri.relays, http, scope) { opened += it }.also { it.remotePubkey = uri.remotePubkey }
+            val client = Nip46Client(Keys.generate(), uri.relays, http, scope, { opened += it }).also { it.remotePubkey = uri.remotePubkey }
             client.connect(null) // answered after the auth_url, so it has been handled by now
             assertEquals(if (url.startsWith("HTTPS")) listOf(url) else emptyList<String>(), opened)
             client.close()
         }
+    }
+
+    // regression: fe168c6 fix(bunker): keep waiting for the signer when a relay sends no OK
+    // A request the relay never confirmed failed after 15 s, with the user still approving it in the signer.
+    @Test fun regression_fe168c6_aSignerThatAnswersWithoutTheRelaysOkIsHeard() = runBlocking {
+        val b = FakeBunker(nip44 = true).start().also { bunkers += it }
+        b.relayOk = false
+        b.hold = java.util.concurrent.CountDownLatch(1)
+        val uri = BunkerUri.parse(b.bunkerUri(null))
+        val client = Nip46Client(Keys.generate(), uri.relays, http, scope, okTimeoutMs = 200).also { it.remotePubkey = uri.remotePubkey }
+        val key = async(Dispatchers.IO) { runCatching { client.getPublicKey() } }
+        kotlinx.coroutines.delay(1_000) // well past the wait for the OK
+        b.hold!!.countDown()
+        assertEquals(b.userKeys.pubkey, key.await().getOrThrow())
+        client.close()
     }
 
     // It is shown to the user as an npub, which only a real key has.
@@ -179,6 +194,10 @@ class Nip46Test {
         val userKeys = Keys.generate()
         /** What get_public_key answers instead of [userKeys]'. */
         @Volatile var answerPubkey: String? = null
+        /** False: the relay passes events on but never says OK. */
+        @Volatile var relayOk = true
+        /** Requests are answered once this opens. */
+        @Volatile var hold: java.util.concurrent.CountDownLatch? = null
         val methods = CopyOnWriteArrayList<String>()
         private val sockets = CopyOnWriteArrayList<WebSocket>()
         private val subs = ConcurrentHashMap<String, Pair<WebSocket, JsonObject>>()
@@ -202,13 +221,14 @@ class Nip46Test {
                 "CLOSE" -> subs.remove(msg[1].jsonPrimitive.content)
                 "EVENT" -> {
                     val ev = NostrEvent.json.decodeFromJsonElement(NostrEvent.serializer(), msg[1])
-                    webSocket.send("""["OK","${ev.id}",true,""]""")
+                    if (relayOk) webSocket.send("""["OK","${ev.id}",true,""]""")
                     if (ev.kind == 24133) handle(ev)
                 }
             }
         }
 
         private fun handle(ev: NostrEvent) {
+            hold?.await(10, java.util.concurrent.TimeUnit.SECONDS)
             check(ev.content.contains("?iv=") != nip44) { "client used the wrong encryption" }
             val plain = if (nip44) Nip44.decrypt(ev.content, signerKeys, ev.pubkey) else Nip04.decrypt(ev.content, signerKeys, ev.pubkey)
             val req = NostrEvent.json.parseToJsonElement(plain).jsonObject
