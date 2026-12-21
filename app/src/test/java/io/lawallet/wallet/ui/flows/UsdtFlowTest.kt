@@ -5,16 +5,20 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.test.performTextInput
+import io.lawallet.wallet.app.FlowStore
 import io.lawallet.wallet.app.TokenStore
 import io.lawallet.wallet.app.TokenWallet
 import io.lawallet.wallet.core.token.TokenNetwork
 import io.lawallet.wallet.core.token.isAddress
+import io.lawallet.wallet.core.store.LockPrefs
 import io.lawallet.wallet.testing.FakeTokenChain
 import io.lawallet.wallet.ui.Intents
 import io.lawallet.wallet.ui.R0
 import io.lawallet.wallet.ui.screens.HomePager
 import io.lawallet.wallet.ui.screens.USDT
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -230,5 +234,94 @@ class UsdtFlowTest : FlowTest() {
         shot("usdt_withdraw")
         runBlocking { c.tokenWallets.send(w.id, c.tokenWallets.quoteNative(w.id, TokenNetwork.TRON.contract, null)) }
         assertEquals(BigInteger.ZERO, tron.native)
+    }
+
+    private fun swipe(tag: String = "usdt-send-swipe") = tag(tag).performTouchInput { swipeRight(startX = left + 30f, endX = right - 5f) }
+    /** A funded wallet on the send review of 4 USDT. */
+    private fun review(): TokenWallet {
+        tron.usdt = 10_000_000
+        tron.native = BigInteger.valueOf(20_000_000)
+        val w = wallet()
+        runBlocking { c.tokenWallets.refresh(w.id) }
+        launch()
+        waitForTag("home-settings")
+        c.flow.usdtSend = FlowStore.UsdtSend(w.id, TokenNetwork.TRON.contract, 4_000_000)
+        Intents.routes.trySend(R0.USDT_SEND_REVIEW)
+        waitForText("6.5 TRX")
+        return w
+    }
+    private fun withdrawal() {
+        tron.native = BigInteger.valueOf(20_000_000)
+        val w = wallet()
+        runBlocking { c.tokenWallets.refresh(w.id) }
+        launch()
+        waitForTag("home-settings")
+        Intents.routes.trySend(R0.usdtWithdraw(w.id, TokenNetwork.TRON.contract))
+        waitForTag("usdt-withdraw-max")
+        tag("usdt-withdraw-max").performClick()
+        waitForTagText("usdt-withdraw-amount", "19.999")
+    }
+    /** Long enough for a send that doesn't ask to have gone out. */
+    private fun settle() { val end = System.currentTimeMillis() + 1_000; waitUntil { System.currentTimeMillis() > end } }
+
+    // regression: 335a62b fix(send): ask for the payment lock before onchain, PSBT, USDT and fee-coin sends
+    // "Lock payments" didn't cover USDT: anyone holding the open phone could send it.
+    @Test fun regression_335a62b_aLockedUsdtSendAsksFirst() {
+        c.prefs.setLock(LockPrefs(payments = true))
+        review()
+        swipe()
+        settle()
+        assertTrue(tron.sent.isEmpty())
+    }
+
+    // regression: 335a62b fix(send): ask for the payment lock before onchain, PSBT, USDT and fee-coin sends
+    @Test fun regression_335a62b_aLockedFeeCoinWithdrawalAsksFirst() {
+        c.prefs.setLock(LockPrefs(payments = true))
+        withdrawal()
+        swipe("usdt-withdraw-swipe")
+        settle()
+        assertTrue(tron.sent.isEmpty())
+    }
+
+    // regression: 31c765c fix(send): finish onchain and USDT sends on the app's scope and keep their result
+    // Back left the review with the transfer going out: no receipt, and no word if it failed.
+    @Test fun regression_31c765c_backWaitsForTheUsdtSend() {
+        val hold = CompletableDeferred<Unit>()
+        tron.duringSend = { hold.await() }
+        review()
+        swipe()
+        settle()
+        androidx.test.espresso.Espresso.pressBack()
+        rule.waitForIdle()
+        tag("usdt-send-swipe").assertExists()
+        hold.complete(Unit)
+        waitForTag("usdt-sent-address")
+        assertEquals(1, tron.sent.size)
+    }
+
+    // regression: 31c765c fix(send): finish onchain and USDT sends on the app's scope and keep their result
+    @Test fun regression_31c765c_backWaitsForTheWithdrawal() {
+        val hold = CompletableDeferred<Unit>()
+        tron.duringSend = { hold.await() }
+        withdrawal()
+        swipe("usdt-withdraw-swipe")
+        settle()
+        androidx.test.espresso.Espresso.pressBack()
+        rule.waitForIdle()
+        tag("usdt-withdraw-to").assertExists()
+        hold.complete(Unit)
+        waitUntil { rule.onAllNodesWithTag("usdt-withdraw-to", useUnmergedTree = true).fetchSemanticsNodes().isEmpty() }
+        assertEquals(1, tron.sent.size)
+    }
+
+    // regression: 2bd2340 fix(usdt): say when a transfer isn't in the wallet instead of loading forever
+    // A transfer the wallet doesn't have (an old notification) loaded forever.
+    @Test fun regression_2bd2340_aTransferThatIsNotThereSaysSo() {
+        val w = wallet()
+        runBlocking { c.tokenWallets.refresh(w.id) }
+        launch()
+        waitForTag("home-settings")
+        Intents.routes.trySend(R0.usdtTx(w.id, "nope"))
+        waitForTag("usdt-tx-gone")
     }
 }

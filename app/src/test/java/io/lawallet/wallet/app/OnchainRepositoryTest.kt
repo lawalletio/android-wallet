@@ -49,11 +49,9 @@ class OnchainRepositoryTest {
     private fun repo() = OnchainRepository(context, store, scope, OkHttpClient()).also { shown = it; it.start() }
     private fun watched() = store.add(OnchainWallet(name = "Watched", watch = WatchKind.ADDRESS, source = address))
 
-    /** The phrase's wallet, on a chain that is only its genesis block (BDK checks it), funded in the mempool. */
+    /** The phrase's wallet, funded in the mempool. */
     private fun seed(): OnchainWallet {
-        server.tip = 0
-        server.header = "01000000" + "00".repeat(32) + "3ba3edfd7a7b12b27ac72c3e67768f617fc81bc3888a51323a9fb8aa4b1e5e4a29ab5f49ffff001d1dac2b7c"
-        listOf(parent, funding).forEach { server.txs[it.txid] = it } // BDK also reads what a transaction spends
+        server.genesis(parent, funding) // BDK also reads what a transaction spends
         return store.add(OnchainWallet(name = "Savings", script = ScriptType.P2WPKH, words = 12), words.joinToString(" "))
     }
 

@@ -61,6 +61,13 @@ class FakeElectrumServer {
         }
     }
 
+    /** A chain that is only its genesis block (BDK checks it), with [mempool]: what a BDK wallet needs to sync. */
+    fun genesis(vararg mempool: RawTx) {
+        tip = 0
+        header = "01000000" + "00".repeat(32) + "3ba3edfd7a7b12b27ac72c3e67768f617fc81bc3888a51323a9fb8aa4b1e5e4a29ab5f49ffff001d1dac2b7c"
+        mempool.forEach { txs[it.txid] = it }
+    }
+
     /** Notifies a scripthash's new [status], to the app's own socket (not BDK's, which doesn't subscribe). */
     fun push(hash: String, status: String) { out?.println("""{"jsonrpc":"2.0","method":"blockchain.scripthash.subscribe","params":["$hash","$status"]}""") }
 
