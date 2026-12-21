@@ -139,19 +139,28 @@ class Session(
     }
 
     /** [probe]: a candidate instance being validated, whose reachability says nothing about ours. */
-    private fun buildApi(url: String, probe: Boolean = false) = LaWalletApi(url, http, { _signer.value }, object : LaWalletApi.TokenStore {
-        override fun load() = prefs.jwt
-        override fun save(token: String?) {
-            // A mint still in flight at logout must not store a token for the signed-out account (lock: see logout).
-            synchronized(prefs) { if (_signer.value == null) return; prefs.jwt = token }
-            if (!probe) _jwt.value = token
-        }
-    }, { trustedOrigin(url) }, { confirmOrigin(url) }, { reachable ->
-        if (!probe) {
-            if (reachable && _offline.value) Trail.add("api", "reachable again")
-            _offline.value = !reachable
-        }
-    })
+    private fun buildApi(url: String, probe: Boolean = false): LaWalletApi {
+        lateinit var api: LaWalletApi
+        api = LaWalletApi(url, http, { _signer.value }, object : LaWalletApi.TokenStore {
+            override fun load() = prefs.jwt
+            // A mint still in flight at logout or a switch must not store a token for the account that comes next.
+            override fun save(token: String?) { ifCurrent(api) { prefs.jwt = token; _jwt.value = token } }
+        }, { trustedOrigin(url) }, { confirmOrigin(url) }, { reachable ->
+            if (!probe) {
+                if (reachable && _offline.value) Trail.add("api", "reachable again")
+                _offline.value = !reachable
+            }
+        })
+        return api
+    }
+
+    /**
+     * Stores an answer of [api] only while it's still the session's: signed in, same instance, no logout in between
+     * ([logout] and [switchInstance] replace [_api] under the same lock). False when it came too late.
+     */
+    private inline fun ifCurrent(api: LaWalletApi, store: () -> Unit): Boolean = synchronized(prefs) {
+        (_signer.value != null && _api.value === api).also { if (it) store() }
+    }
 
     /** The origin the instance at [url] says it lives at, when it isn't [url] itself. */
     private fun advertisedOrigin(url: String) = _settings.value?.endpoint?.let(::normalizeUrl)?.takeIf { it != url }
@@ -203,16 +212,29 @@ class Session(
 
     private fun inForeground() = ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
 
-    suspend fun refreshSettings(): InstanceSettings? = runCatching { _api.value.settings() }.getOrNull()?.also {
-        _settings.value = it
-        prefs.settingsCache = LaWalletApi.json.encodeToString(InstanceSettings.serializer(), it)
+    suspend fun refreshSettings(): InstanceSettings? {
+        val api = _api.value
+        val s = runCatching { api.settings() }.getOrNull() ?: return null
+        // Public, so a logout in between doesn't matter; another instance's would.
+        synchronized(prefs) {
+            if (api.baseUrl != _api.value.baseUrl) return null
+            _settings.value = s
+            prefs.settingsCache = LaWalletApi.json.encodeToString(InstanceSettings.serializer(), s)
+        }
+        return s
     }
 
     /** Re-reads /api/users/me — also creates the account + courtesy wallet on first call. */
-    suspend fun refreshMe(): CurrentUser = _api.value.me().also {
-        _me.value = it
+    suspend fun refreshMe(): CurrentUser {
+        val api = _api.value
+        val me = api.me()
         // Holds the NWC string: Keystore-wrapped.
-        withContext(Dispatchers.IO) { prefs.setSecretCached("me", LaWalletApi.json.encodeToString(CurrentUser.serializer(), it)) }
+        val stored = withContext(Dispatchers.IO) {
+            ifCurrent(api) { _me.value = me; prefs.setSecretCached("me", LaWalletApi.json.encodeToString(CurrentUser.serializer(), me)) }
+        }
+        // Thrown, not returned: callers open the wallet of whatever account they get.
+        check(stored) { "The session changed" }
+        return me
     }
 
     /** Own avatar: background refresh past the TTL, or now when [force]d (pull-to-refresh). */
@@ -295,13 +317,16 @@ class Session(
 
     fun logout() {
         (_signer.value as? Nip46Signer)?.close()
-        // Signer first, under the token store's lock: a request starting now can't mint, one finishing can't save.
-        synchronized(prefs) { _signer.value = null; prefs.clearSession() }
+        // Signer first, under the lock of [ifCurrent]: a request starting now can't mint, one finishing can't save.
+        synchronized(prefs) {
+            _signer.value = null
+            _api.value = buildApi(prefs.instanceUrl)
+            prefs.clearSession()
+            _me.value = null
+        }
         scope.launch(Dispatchers.IO) { avatars.clear() }
-        _me.value = null
         _nostrProfile.value = null
         profiles.clear()
-        _api.value = buildApi(prefs.instanceUrl)
         _auth.value = AuthState.LoggedOut
     }
 
@@ -316,13 +341,15 @@ class Session(
         probe.version()
         val url = candidate
         declinedOrigin = null
-        prefs.instanceUrl = url
-        prefs.clearInstanceCaches()
+        synchronized(prefs) {
+            prefs.instanceUrl = url
+            prefs.clearInstanceCaches()
+            _settings.value = settings
+            _api.value = buildApi(url)
+            prefs.settingsCache = LaWalletApi.json.encodeToString(InstanceSettings.serializer(), settings)
+            _me.value = null
+        }
         profiles.clear()
-        _settings.value = settings
-        _api.value = buildApi(url)
-        prefs.settingsCache = LaWalletApi.json.encodeToString(InstanceSettings.serializer(), settings)
-        _me.value = null
         if (_signer.value != null) {
             _auth.value = AuthState.Loading
             runCatching { _api.value.login(); refreshMe() }
