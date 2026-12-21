@@ -2,6 +2,7 @@ package io.lawallet.wallet.core.btc
 
 import io.lawallet.wallet.core.diag.Perf
 import io.lawallet.wallet.core.diag.Trail
+import io.lawallet.wallet.core.nostr.hexToBytes
 import io.lawallet.wallet.core.nwc.Relay
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -68,6 +69,7 @@ class Electrum(val url: String, private val scope: CoroutineScope, private val a
 
     private val watched: MutableSet<String> = ConcurrentHashMap.newKeySet()
     private val pending = ConcurrentHashMap<Int, CompletableDeferred<JsonElement>>()
+    private val times = ConcurrentHashMap<Int, Long>()
     private val ids = AtomicInteger()
     private val writeLock = Any()
     @Volatile private var socket: Socket? = null
@@ -106,6 +108,12 @@ class Electrum(val url: String, private val scope: CoroutineScope, private val a
 
     /** Whether the server has [txid], in a block or its mempool; false too when it can't be asked. */
     suspend fun knows(txid: String): Boolean = runCatching { call("blockchain.transaction.get", JsonArray(listOf(JsonPrimitive(txid)))) }.isSuccess
+
+    /** When the block at [height] was mined, in milliseconds (its header's own time); null when it can't be read. */
+    suspend fun blockTime(height: Int): Long? = times[height] ?: runCatching {
+        val header = call("blockchain.block.header", JsonArray(listOf(JsonPrimitive(height)))).jsonPrimitive.content.hexToBytes()
+        (0..3).fold(0L) { acc, i -> acc or ((header[68 + i].toLong() and 0xff) shl (8 * i)) } * 1000
+    }.getOrNull()?.also { times[height] = it }
 
     // ---- connection ---------------------------------------------------------------------------------------------
 

@@ -87,7 +87,6 @@ internal class SilentRepository(
     private val handles = ConcurrentHashMap<String, Handle>()
     private val servers = ConcurrentHashMap<Chain, Electrum>()
     private val jobs = ConcurrentHashMap<Chain, List<Job>>()
-    private val times = ConcurrentHashMap<Int, Long>()
     @Volatile private var running = false
 
     fun has(id: String) = handles.containsKey(id)
@@ -237,14 +236,9 @@ internal class SilentRepository(
     private suspend fun know(h: Handle, e: Electrum, txid: String, height: Int, tweak: String?) {
         val old = h.saved.txs[txid]
         val hex = old?.hex ?: e.call("blockchain.transaction.get", JsonArray(listOf(JsonPrimitive(txid)))).jsonPrimitive.content
-        val time = if (height > 0) blockTime(e, height) ?: old?.time ?: now() else old?.time?.takeIf { it > 0 } ?: now()
+        val time = if (height > 0) e.blockTime(height) ?: old?.time ?: now() else old?.time?.takeIf { it > 0 } ?: now()
         h.saved = h.saved.copy(txs = h.saved.txs + (txid to Known(hex, height, tweak ?: old?.tweak, time)))
     }
-
-    private suspend fun blockTime(e: Electrum, height: Int): Long? = times[height] ?: runCatching {
-        val header = e.call("blockchain.block.header", JsonArray(listOf(JsonPrimitive(height)))).jsonPrimitive.content.hexToBytes()
-        (0..3).fold(0L) { acc, i -> acc or ((header[68 + i].toLong() and 0xff) shl (8 * i)) } * 1000
-    }.getOrNull()?.also { times[height] = it }
 
     /** A coin's scripthash changed (confirmed, spent, a spend replaced): its history, again. */
     private suspend fun onStatus(hash: String, status: String?) {

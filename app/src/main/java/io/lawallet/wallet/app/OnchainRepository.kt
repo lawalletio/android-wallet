@@ -401,6 +401,7 @@ class OnchainRepository(context: Context, private val store: OnchainStore, priva
         // Our outputs, so a later tx spending one counts as sent.
         val ours = raw.flatMap { (id, tx) -> tx.output().mapIndexedNotNull { i, o -> if (o.scriptPubkey.toBytes().contentEquals(script)) "$id:$i" to o.value.toSat().toLong() else null } }.toMap()
         val now = System.currentTimeMillis()
+        val known = _states.value[w.id]?.txs.orEmpty().associate { it.txid to it.time }
         val txs = history.map { item ->
             val id = item.jsonObject["tx_hash"]!!.jsonPrimitive.content
             val height = item.jsonObject["height"]!!.jsonPrimitive.int.takeIf { it > 0 }
@@ -408,7 +409,7 @@ class OnchainRepository(context: Context, private val store: OnchainStore, priva
             val received = tx.output().filter { it.scriptPubkey.toBytes().contentEquals(script) }.sumOf { it.value.toSat().toLong() }
             val sent = tx.input().sumOf { ours["${it.previousOutput.txid}:${it.previousOutput.vout}"] ?: 0L }
             val others = tx.output().filter { !it.scriptPubkey.toBytes().contentEquals(script) }
-            OnchainTx(id, received - sent, null, null, height, now, if (sent > 0) others.firstOrNull()?.let { addressOf(it.scriptPubkey.toBytes(), w.chain) } else address, tx.isExplicitlyRbf(),
+            OnchainTx(id, received - sent, null, null, height, height?.let { e.blockTime(it) } ?: known[id] ?: now, if (sent > 0) others.firstOrNull()?.let { addressOf(it.scriptPubkey.toBytes(), w.chain) } else address, tx.isExplicitlyRbf(),
                 others.sumOf { it.value.toSat().toLong() }.takeIf { sent > 0 && it > 0 })
         }.sortedWith(compareBy<OnchainTx> { !it.pending }.thenByDescending { it.height ?: Int.MAX_VALUE })
         setBalance(w.id, OnchainBalance(confirmed + unconfirmed, confirmed, unconfirmed))
