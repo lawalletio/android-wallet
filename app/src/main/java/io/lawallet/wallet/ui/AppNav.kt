@@ -270,10 +270,11 @@ object R0 {
 object Intents {
     // Channels (not SharedFlows) so a link that arrives before the UI subscribes is not lost.
     val routes = Channel<String>(Channel.BUFFERED)
-    val payloads = Channel<String>(Channel.BUFFERED)
-    /** Prefix on a payload that came from an NFC tap, so the pay screen can say so. */
-    const val NFC = "nfc:"
+    val payloads = Channel<Payload>(Channel.BUFFERED)
 }
+
+/** Something to pay or open. [nfc]: read from a tag, so the pay screen says so and auto-pay may apply. */
+data class Payload(val raw: String, val nfc: Boolean = false)
 
 fun NavHostController.goHome() = navigate(R0.HOME) { popUpTo(0) { inclusive = true }; launchSingleTop = true }
 
@@ -473,7 +474,7 @@ private fun AppNavHost(container: AppContainer, loggedIn: Boolean) {
     }
     LaunchedEffect(loggedIn) {
         Intents.payloads.receiveAsFlow().collect { p ->
-            handleScanPayload(container, nav, p.removePrefix(Intents.NFC), viaNfc = p.startsWith(Intents.NFC))
+            handleScanPayload(container, nav, p.raw, viaNfc = p.nfc)
             container.lock.nfcRouted(nav.currentDestination?.route in PAY_ROUTES)
         }
     }

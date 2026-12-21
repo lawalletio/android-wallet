@@ -21,6 +21,7 @@ import io.lawallet.wallet.core.ln.NdefRecordData
 import io.lawallet.wallet.core.ln.NdefUrl
 import io.lawallet.wallet.ui.Intents
 import io.lawallet.wallet.ui.LaWalletRoot
+import io.lawallet.wallet.ui.Payload
 import io.lawallet.wallet.ui.R0
 import io.lawallet.wallet.ui.screens.findOwnCard
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
@@ -88,9 +89,9 @@ class MainActivity : AppCompatActivity() {
 
     private var lastTap: Pair<String, Long>? = null
 
-    /** [tag]: the chip, when we have it; its UID tells one of the account's own cards from anyone else's. */
-    private fun dispatchNdef(msg: NdefMessage, tag: Tag?) {
-        val url = NdefUrl.firstPaymentUrl(msg.records.map { NdefRecordData(it.tnf, it.type, it.payload) })
+    /** [tag]: the chip; its UID tells one of the account's own cards from anyone else's. */
+    private fun dispatchNdef(msg: NdefMessage, tag: Tag) {
+        val url = msg.paymentUrl()
             ?: return Trail.add("nfc", "no payment link in ${msg.records.size} record(s) tnf=${msg.records.joinToString { "${it.tnf}/${String(it.type)}" }}", error = true)
         runOnUiThread {
             // A POS phone (HCE) stays in the field and re-presents its tag: one tap, one payment screen.
@@ -99,8 +100,8 @@ class MainActivity : AppCompatActivity() {
             lastTap = url to now
             Trail.add("nfc", if (NdefUrl.isInvoice(url)) "invoice tapped" else "card link tapped")
             // Invoices are for us to pay; card links charge the invoice the receive screen shows.
-            if (NdefUrl.isInvoice(url)) { container.lock.nfcTapped(); Intents.payloads.trySend(Intents.NFC + url) }
-            else NfcBus.consumer?.invoke(url) ?: onCardLink(url, tag?.id?.joinToString("") { "%02x".format(it) })
+            if (NdefUrl.isInvoice(url)) { container.lock.nfcTapped(); Intents.payloads.trySend(Payload(url, nfc = true)) }
+            else NfcBus.consumer?.invoke(url) ?: onCardLink(url, tag.id?.joinToString("") { "%02x".format(it) })
         }
     }
 
@@ -113,7 +114,7 @@ class MainActivity : AppCompatActivity() {
             Intents.routes.trySend(R0.CARDS)
         } else {
             container.lock.nfcTapped()
-            Intents.payloads.trySend(url)
+            Intents.payloads.trySend(Payload(url))
         }
     }
 
@@ -123,23 +124,35 @@ class MainActivity : AppCompatActivity() {
         // Emulators have no NFC: `--es devNfc lightning:lnbc…` runs a tap through the same path; add
         // `--es devCardUid <chip uid hex>` to make it a card tap (one of ours opens My Cards on it).
         if (BuildConfig.DEBUG) intent.getStringExtra("devCardUid")?.let { onCardLink(intent.getStringExtra("devNfc").orEmpty(), it); return }
-        if (BuildConfig.DEBUG) intent.getStringExtra("devNfc")?.let { Intents.payloads.trySend(Intents.NFC + it); return }
+        if (BuildConfig.DEBUG) intent.getStringExtra("devNfc")?.let { Intents.payloads.trySend(Payload(it, nfc = true)); return }
         if (BuildConfig.DEBUG) intent.getStringExtra("devPayment")?.let { type ->
             container.scope.launch { container.wallet.simulatePayment(type != "outgoing", intent.getLongExtra("devSats", 2_100)) }
             return
         }
         when (intent.action) {
             NfcAdapter.ACTION_NDEF_DISCOVERED -> {
-                val msgs = if (Build.VERSION.SDK_INT >= 33) intent.getParcelableArrayExtra(NfcAdapter.EXTRA_NDEF_MESSAGES, NdefMessage::class.java)
-                else @Suppress("DEPRECATION") intent.getParcelableArrayExtra(NfcAdapter.EXTRA_NDEF_MESSAGES)?.filterIsInstance<NdefMessage>()?.toTypedArray()
-                val tag = if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(NfcAdapter.EXTRA_TAG, Tag::class.java)
-                else @Suppress("DEPRECATION") intent.getParcelableExtra(NfcAdapter.EXTRA_TAG)
-                msgs?.firstOrNull()?.let { dispatchNdef(it, tag) }
+                val tag = intent.nfcTag() ?: run { linkPayload(intent)?.let { Intents.payloads.trySend(it) }; return }
+                intent.ndefMessage()?.let { dispatchNdef(it, tag) }
             }
-            Intent.ACTION_VIEW -> intent.dataString?.let { Intents.payloads.trySend(it) }
+            Intent.ACTION_VIEW -> linkPayload(intent)?.let { Intents.payloads.trySend(it) }
         }
     }
 }
+
+private fun NdefMessage.paymentUrl() = NdefUrl.firstPaymentUrl(records.map { NdefRecordData(it.tnf, it.type, it.payload) })
+
+private fun Intent.nfcTag(): Tag? = if (Build.VERSION.SDK_INT >= 33) getParcelableExtra(NfcAdapter.EXTRA_TAG, Tag::class.java)
+else @Suppress("DEPRECATION") getParcelableExtra(NfcAdapter.EXTRA_TAG)
+
+private fun Intent.ndefMessage(): NdefMessage? = (if (Build.VERSION.SDK_INT >= 33) getParcelableArrayExtra(NfcAdapter.EXTRA_NDEF_MESSAGES, NdefMessage::class.java)
+else @Suppress("DEPRECATION") getParcelableArrayExtra(NfcAdapter.EXTRA_NDEF_MESSAGES)?.filterIsInstance<NdefMessage>()?.toTypedArray())?.firstOrNull()
+
+/** What an intent that is not a tap asks to open: a link, or an NDEF message that came without its tag. */
+internal fun linkPayload(intent: Intent): Payload? = when {
+    intent.action == Intent.ACTION_VIEW -> intent.dataString
+    intent.nfcTag() == null -> intent.ndefMessage()?.paymentUrl()
+    else -> null
+}?.let { Payload(it) }
 
 private val ENTRY_ROUTE = Regex("(activity|usdt/wallet|cashout/order|(onchain|usdt)/tx/[\\w-]+)/[\\w-]+")
 

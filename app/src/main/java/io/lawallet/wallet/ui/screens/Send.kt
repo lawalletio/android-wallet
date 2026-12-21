@@ -518,7 +518,7 @@ fun SendPreviewScreen() {
     // An NFC-tapped invoice under the auto-pay limit pays on its own: once, and not under the lock screen
     // (unless this payment stands in for it). The payment lock still asks.
     LaunchedEffect(locked, nfcPaying) {
-        if (!autoTried && s.viaNfc && invoice?.amountSats != null && autoPay.enabled && amount < autoPay.maxSats && !expired && !short && (!locked || nfcPaying)) { autoTried = true; pay() }
+        if (!autoTried && s.viaNfc && invoice?.amountSats != null && autoPay.enabled && amount < autoPay.maxSats && !expired && !short && (!locked || nfcPaying) && c.prefs.reserveNfcAutoPay(amount)) { autoTried = true; pay() }
     }
 
     Column(Modifier.fillMaxSize()) {
