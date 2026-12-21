@@ -607,10 +607,20 @@ fun UsdtTxScreen(walletId: String, txid: String) {
     val states by c.tokenWallets.states.collectAsState()
     val w = wallets.find { it.id == walletId }
     if (w == null) { LeaveWhenGone(); return }
-    val tx = states[walletId]?.txs?.find { it.txid == txid }
+    val st = states[walletId]
+    val tx = st?.txs?.find { it.txid == txid }
     Column(Modifier.fillMaxSize()) {
         ScreenHeader(null, { nav.popBackStack() })
-        if (tx == null) { Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { Spinner() }; return@Column }
+        if (tx == null) {
+            Box(Modifier.weight(1f).fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+                when {
+                    st?.error != null -> MutedText(stringResource(R.string.usdt_err_offline, w.network.label), align = TextAlign.Center)
+                    st == null || st.syncing || !st.synced -> Spinner()
+                    else -> MutedText(stringResource(R.string.usdt_tx_gone), Modifier.testTag("usdt-tx-gone"), align = TextAlign.Center)
+                }
+            }
+            return@Column
+        }
         // A cash-out's deposit: its order says where the pesos are.
         if (!tx.incoming) c.swaps.byHash(txid)?.let { sw ->
             io.lawallet.wallet.ui.components.Callout(L.drawable.lucide_ic_landmark, stringResource(R.string.swap_txOrder, sw.holderName ?: stringResource(R.string.swap_bankAccount)), tone.light,
