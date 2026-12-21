@@ -753,7 +753,8 @@ fun OnchainTxScreen(walletId: String, txid: String) {
     val states by c.onchainWallets.states.collectAsState()
     val w = wallets.find { it.id == walletId }
     val tx = states[walletId]?.txs?.find { it.txid == txid }
-    var speeding by remember { mutableStateOf(false) }
+    // The rate to beat. Kept here: the replaced tx drops out of the wallet before the sheet hears how it went.
+    var speeding by remember { mutableStateOf<Double?>(null) }
     var explaining by remember { mutableStateOf(false) }
     val sp = remember(txid) { if (tx?.incoming == false) c.onchainWallets.silentPayment(txid) else null }
     if (w == null) { LeaveWhenGone(); return }
@@ -774,7 +775,7 @@ fun OnchainTxScreen(walletId: String, txid: String) {
                 { nav.navigate(R0.cashOutOrder(sw.id)) }, Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("onchain-tx-swap"))
         }
         if (tx.pending && !tx.incoming && tx.rbf && w.canSend) Callout(
-            L.drawable.lucide_ic_rocket, stringResource(R.string.onchain_speedup_body), LocalTone.current.light, { speeding = true },
+            L.drawable.lucide_ic_rocket, stringResource(R.string.onchain_speedup_body), LocalTone.current.light, { speeding = tx.feeRate ?: OnchainRepository.MIN_RATE },
             Modifier.padding(horizontal = 16.dp).testTag("onchain-speedup"),
         )
         val confirmations = tx.confirmations(tip)
@@ -811,10 +812,10 @@ fun OnchainTxScreen(walletId: String, txid: String) {
         )
     }
     if (explaining && sp != null) SilentPaymentSheet(sp) { explaining = false }
-    if (speeding && tx != null) SpeedUpSheet(w, tx.txid, tx.feeRate ?: OnchainRepository.MIN_RATE, { speeding = false }) { newTxid ->
-        speeding = false
+    speeding?.let { rate -> SpeedUpSheet(w, txid, rate, { speeding = null }) { newTxid ->
+        speeding = null
         nav.navigate(R0.onchainTx(walletId, newTxid)) { popUpTo(R0.onchainTx(walletId, txid)) { inclusive = true } }
-    }
+    } }
 }
 
 /** What the SP badge means: a one-time address made from [sp], which the user pays again instead. */
@@ -964,7 +965,8 @@ fun OnchainPsbtScreen(id: String) {
         busy = true; error = null
         scope.launch {
             // A signature is this phone's yes: another signer can send it from there.
-            try { if (paymentGate(total)) c.onchainWallets.sign(id, seen).let { psbt = it; c.flow.psbt = it; toSign = false } } finally { busy = false }
+            if (paymentGate(total)) runCatching { c.onchainWallets.sign(id, seen) }.onSuccess { psbt = it; c.flow.psbt = it; toSign = false }.onFailure { error = it.message }
+            busy = false
         }
     }
     val needsUs = toSign && status?.complete == false
