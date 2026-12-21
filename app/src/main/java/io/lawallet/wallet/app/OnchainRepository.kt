@@ -134,8 +134,8 @@ sealed interface SendOutcome {
     data class NeedsSignatures(val psbt: String) : SendOutcome
 }
 
-/** How far along a PSBT is: [signed] of [required] signatures on every input. */
-data class PsbtStatus(val signed: Int, val required: Int, val fee: Long, val sends: List<Pair<String, Long>>) {
+/** How far along a PSBT is: [signed] of [required] signatures on every input. [fee]: null when it doesn't say what its inputs are worth. */
+data class PsbtStatus(val signed: Int, val required: Int, val fee: Long?, val sends: List<Pair<String, Long>>) {
     val complete get() = signed >= required
 }
 
@@ -707,7 +707,7 @@ class OnchainRepository(context: Context, private val store: OnchainStore, priva
         val bdk = h.bdk
         val sends = p.extractTxUncheckedFeeRate().output().filter { bdk == null || !bdk.isMine(it.scriptPubkey) }
             .map { (addressOf(it.scriptPubkey.toBytes(), h.w.chain) ?: "?") to it.value.toSat().toLong() }
-        return PsbtStatus(signed, required, runCatching { p.fee().toLong() }.getOrDefault(0), sends)
+        return PsbtStatus(signed, required, runCatching { p.fee().toLong() }.getOrNull(), sends)
     }
 
     /** Finalises and broadcasts a fully signed PSBT. */

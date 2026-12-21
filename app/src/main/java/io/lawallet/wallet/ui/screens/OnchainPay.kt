@@ -494,13 +494,13 @@ internal fun lightningOnly(text: String): Destination? =
 
 /** Who's paid; [payjoin]: the request offers one, badged so it's noticed from the first screen. */
 @Composable
-private fun RecipientRow(address: String, label: String?, payjoin: Boolean = false) =
+private fun RecipientRow(address: String, label: String?, payjoin: Boolean = false, full: Boolean = false) =
     Row(Modifier.fillMaxWidth().glass(LwShape.Control, GlassLevel.Thin).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
         IconDisc(L.drawable.lucide_ic_bitcoin, tint = LocalTone.current.light)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Txt(label ?: stringResource(R.string.send_to), size = 13.sp, color = Lw.Text2, maxLines = 1)
-            Txt(short(address), size = 15.sp, mono = true, maxLines = 1)
+            Txt(if (full) grouped(address) else short(address), Modifier.testTag("onchain-recipient"), size = 15.sp, mono = true, maxLines = if (full) Int.MAX_VALUE else 1)
         }
         if (payjoin) Box(Modifier.testTag("onchain-payjoin-badge")) { Pill(stringResource(R.string.onchain_payjoin), Lw.Success) }
     }
@@ -662,7 +662,7 @@ fun OnchainSendReviewScreen() {
                 val amount = d?.amount ?: s0.sats
                 if (amount != null) AmountDisplay(Currencies.formatSats(amount), "sats") else Box(Modifier.height(58.dp), contentAlignment = Alignment.Center) { Spinner() }
             }
-            RecipientRow(s0.address, s0.label, payjoin)
+            RecipientRow(s0.address, s0.label, payjoin, full = true)
             if (payjoin) PayjoinNote(joins)
             SettingsGroup {
                 val others = payingWallets(c, chain).size > 1
@@ -920,6 +920,8 @@ fun OnchainPsbtScreen(id: String) {
     val w = wallets.find { it.id == id }
     var psbt by remember { mutableStateOf(c.flow.psbt) }
     var adding by remember { mutableStateOf(psbt == null) }
+    // Loaded here, not from a send of ours: this phone signs it only once it's been seen.
+    var toSign by rememberSaveable { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var done by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -941,7 +943,7 @@ fun OnchainPsbtScreen(id: String) {
         c.flow.psbt = null
         nav.navigate(R0.onchainTx(id, txid)) { popUpTo(R0.HOME) }
     }
-    /** Another copy of this PSBT (or the first one): merged in, then signed here if this phone can. */
+    /** Another copy of this PSBT (or the first one), merged in. */
     fun take(incoming: String) {
         error = null
         busy = true
@@ -949,11 +951,23 @@ fun OnchainPsbtScreen(id: String) {
             runCatching {
                 val merged = psbt?.let { c.onchainWallets.combine(it, incoming) } ?: incoming
                 c.onchainWallets.status(id, merged) // throws for a PSBT this wallet can't read
-                if (!w.watchOnly) c.onchainWallets.sign(id, merged) else merged
-            }.onSuccess { psbt = it; c.flow.psbt = it; adding = false }.onFailure { error = if (psbt == null) invalid else wrong }
+                merged
+            }.onSuccess { if (psbt == null) toSign = !w.watchOnly; psbt = it; c.flow.psbt = it; adding = false }.onFailure { error = if (psbt == null) invalid else wrong }
             busy = false
         }
     }
+    val paymentGate = rememberPaymentGate()
+    // What leaves the wallet, for the lock's threshold; it always asks when the PSBT doesn't tell.
+    val total = status?.fee?.let { fee -> status.sends.sumOf { it.second } + fee } ?: Long.MAX_VALUE
+    fun sign() {
+        val seen = psbt ?: return
+        busy = true; error = null
+        scope.launch {
+            // A signature is this phone's yes: another signer can send it from there.
+            try { if (paymentGate(total)) c.onchainWallets.sign(id, seen).let { psbt = it; c.flow.psbt = it; toSign = false } } finally { busy = false }
+        }
+    }
+    val needsUs = toSign && status?.complete == false
     Column(Modifier.fillMaxSize()) {
         ScreenHeader(stringResource(R.string.onchain_psbt_title), if (!send.busy) ({ nav.popBackStack() }) else null)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).animateContentSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -964,10 +978,14 @@ fun OnchainPsbtScreen(id: String) {
                     size = 15.sp, weight = FontWeight.SemiBold, color = if (status.complete) Lw.Success else Lw.Text,
                 )
                 Column(Modifier.fillMaxWidth().card().padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    status.sends.forEach { (to, sats) -> KeyValueRow(short(to), stringResource(R.string.common_sats, Currencies.formatSats(sats))) }
-                    KeyValueRow(stringResource(R.string.send_networkFee), stringResource(R.string.common_sats, Currencies.formatSats(status.fee)))
+                    status.sends.forEach { (to, sats) ->
+                        Txt(grouped(to), Modifier.testTag("psbt-to"), size = 14.sp, mono = true)
+                        KeyValueRow(stringResource(R.string.send_amountTitle), stringResource(R.string.common_sats, Currencies.formatSats(sats)))
+                    }
+                    KeyValueRow(stringResource(R.string.send_networkFee), status.fee?.let { stringResource(R.string.common_sats, Currencies.formatSats(it)) } ?: stringResource(R.string.onchain_psbt_feeUnknown))
                 }
-                if (!status.complete) {
+                if (needsUs) MutedText(stringResource(R.string.onchain_psbt_check), align = TextAlign.Center, size = 13.sp)
+                else if (!status.complete) {
                     MutedText(stringResource(R.string.onchain_psbt_body), align = TextAlign.Center, size = 13.sp)
                     PsbtQr(psbt!!)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -984,8 +1002,9 @@ fun OnchainPsbtScreen(id: String) {
             if (status?.complete == true) SwipeButton(stringResource(R.string.onchain_psbt_broadcast), {
                 val signed = psbt!!
                 error = null
-                send.start(status.sends.sumOf { it.second } + status.fee) { c.onchainWallets.broadcast(id, signed) }
+                send.start(total) { c.onchainWallets.broadcast(id, signed) }
             }, loading = send.busy, done = done)
+            else if (needsUs && !adding) LwButton(stringResource(R.string.onchain_psbt_sign), ::sign, Modifier.fillMaxWidth().testTag("psbt-sign"), BtnVariant.Primary, loading = busy, icon = L.drawable.lucide_ic_file_pen_line, size = BtnSize.Lg)
             else if (psbt != null && !adding) LwButton(stringResource(R.string.onchain_psbt_add), { adding = true }, Modifier.fillMaxWidth().testTag("psbt-add"), BtnVariant.Primary, icon = L.drawable.lucide_ic_scan_qr_code, size = BtnSize.Lg)
         }
     }
