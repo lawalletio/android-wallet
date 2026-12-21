@@ -46,8 +46,8 @@ hummingbird = "1.7.6"
 cbor = "0.9"
 # Onchain wallets: descriptors, sync, coin selection, PSBT, RBF (16 KB-aligned .so since 2.2).
 bdk = "3.1.1"
-# The Payjoin Dev Kit bindings (org.payjoindevkit) load their .so through JNA, the version bdk-android brings.
-jna = "5.14.0"
+# The Payjoin Dev Kit bindings (org.payjoindevkit) load their .so through JNA (bdk-android asks for 5.14.0, whose x86_64 .so is 4 KB-aligned).
+jna = "5.19.1"
 # BIP-353 names: DNS over HTTPS answers, DNSSEC validated on the phone (never trusting the resolver).
 dnsjava = "3.7.1"
 
