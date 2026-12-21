@@ -40,6 +40,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -47,6 +50,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -608,8 +612,6 @@ private fun FeeChip(name: String, eta: String?, rate: Double?, on: Boolean, modi
 fun OnchainSendReviewScreen() {
     val c = LocalContainer.current
     val nav = LocalNav.current
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val s0 = c.flow.onchainSend
     if (s0 == null) { LeaveWhenGone(); return }
     val wallets by c.onchain.wallets.collectAsState()
@@ -630,7 +632,6 @@ fun OnchainSendReviewScreen() {
         value = runCatching { c.onchainWallets.draft(walletId, s0.address, if (s0.max) null else s0.sats, r) }
     }
     var picking by remember { mutableStateOf(false) }
-    var sending by remember { mutableStateOf(false) }
     var sent by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<Throwable?>(null) }
     val d = draft?.getOrNull()
@@ -641,7 +642,8 @@ fun OnchainSendReviewScreen() {
     val joins = payjoin && c.onchainWallets.canPayjoin(w, s0.address)
     // The most the receiver may take from our change for its input: one input's worth at our rate.
     val joinFee = d?.takeIf { joins }?.let { dr -> w.script?.let { kotlin.math.ceil(dr.feeRate * Payjoin.inputVbytes(it)).toLong() } }
-    fun onDone(outcome: SendOutcome, dr: OnchainDraft) {
+    val send = rememberAppSend<Pair<OnchainDraft, SendOutcome>> { result ->
+        val (dr, outcome) = result.getOrElse { error = it; attempt++; return@rememberAppSend }
         when (outcome) {
             is SendOutcome.Sent -> {
                 sent = true
@@ -652,7 +654,7 @@ fun OnchainSendReviewScreen() {
         }
     }
     Column(Modifier.fillMaxSize()) {
-        ScreenHeader(stringResource(R.string.onchain_send_title), { nav.popBackStack() })
+        ScreenHeader(stringResource(R.string.onchain_send_title), if (!send.busy) ({ nav.popBackStack() }) else null)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Column(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 val amount = d?.amount ?: s0.sats
@@ -663,7 +665,7 @@ fun OnchainSendReviewScreen() {
             SettingsGroup {
                 val others = payingWallets(c, chain).size > 1
                 SettingsRow(
-                    stringResource(R.string.onchain_send_from), if (others) ({ picking = true }) else null, Modifier.testTag("onchain-send-from"),
+                    stringResource(R.string.onchain_send_from), if (others && !send.busy) ({ picking = true }) else null, Modifier.testTag("onchain-send-from"),
                     leading = { OnchainMark(w, 32) }, value = w.name,
                     trailing = if (others) null else ({}),
                 )
@@ -697,12 +699,9 @@ fun OnchainSendReviewScreen() {
                     nav.navigate(R0.ONCHAIN_PAYJOIN) { popUpTo(R0.HOME) }
                     return@SwipeButton
                 }
-                sending = true; error = null
-                scope.launch {
-                    runCatching { c.onchainWallets.send(dr, s0.payjoin) }.onSuccess { onDone(it, dr) }.onFailure { error = it; attempt++ }
-                    sending = false
-                }
-            }, loading = sending, done = sent, enabled = d != null)
+                error = null
+                send.start { dr to c.onchainWallets.send(dr, s0.payjoin) }
+            }, loading = send.busy, done = sent, enabled = d != null)
             else LwButton(stringResource(R.string.onchain_send_psbt), {
                 val dr = d ?: return@LwButton
                 c.flow.psbt = dr.psbt
@@ -814,7 +813,6 @@ fun OnchainTxScreen(walletId: String, txid: String) {
     if (explaining && sp != null) SilentPaymentSheet(sp) { explaining = false }
     if (speeding && tx != null) SpeedUpSheet(w, tx.txid, tx.feeRate ?: OnchainRepository.MIN_RATE, { speeding = false }) { newTxid ->
         speeding = false
-        c.swaps.replaced(txid, newTxid)
         nav.navigate(R0.onchainTx(walletId, newTxid)) { popUpTo(R0.onchainTx(walletId, txid)) { inclusive = true } }
     }
 }
@@ -844,11 +842,11 @@ private fun SilentPaymentSheet(sp: String, onDismiss: () -> Unit) = LwBottomShee
 }
 
 /** RBF: the same payment again at a higher rate (at least the old one plus 1 sat/vB, BIP-125's increment). */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SpeedUpSheet(w: OnchainWallet, txid: String, oldRate: Double, onDismiss: () -> Unit, onSent: (String) -> Unit) {
     val c = LocalContainer.current
     val nav = LocalNav.current
-    val scope = rememberCoroutineScope()
     val floor = oldRate + 1.0
     var feesAttempt by remember { mutableStateOf(0) }
     val feesResult = fees(w.chain, feesAttempt)
@@ -861,10 +859,17 @@ private fun SpeedUpSheet(w: OnchainWallet, txid: String, oldRate: Double, onDism
         val r = rate ?: return@produceState
         value = runCatching { c.onchainWallets.bump(w.id, txid, r) }
     }
-    var sending by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<Throwable?>(null) }
     val d = draft?.getOrNull()
-    LwBottomSheet(onDismiss, "onchain-speedup-sheet") {
+    val send = rememberAppSend<SendOutcome> { result ->
+        when (val o = result.getOrElse { error = it; return@rememberAppSend }) {
+            is SendOutcome.Sent -> onSent(o.txid)
+            is SendOutcome.NeedsSignatures -> { onDismiss(); c.flow.psbt = o.psbt; nav.navigate(R0.onchainPsbt(w.id)) }
+        }
+    }
+    val busy by rememberUpdatedState(send.busy)
+    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true, confirmValueChange = { it != SheetValue.Hidden || !busy })
+    LwBottomSheet({ if (!busy) onDismiss() }, "onchain-speedup-sheet", sheet) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).navigationBarsPadding().padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             DialogTitle(stringResource(R.string.onchain_speedup_title))
             MutedText(stringResource(R.string.onchain_speedup_now, rateText(oldRate)), size = 13.sp)
@@ -874,17 +879,9 @@ private fun SpeedUpSheet(w: OnchainWallet, txid: String, oldRate: Double, onDism
             ErrorText(onchainError(error ?: draft?.exceptionOrNull()))
             ModalAction(stringResource(R.string.onchain_speedup), {
                 val dr = d ?: return@ModalAction
-                sending = true; error = null
-                scope.launch {
-                    runCatching { c.onchainWallets.send(dr) }.onSuccess { o ->
-                        when (o) {
-                            is SendOutcome.Sent -> onSent(o.txid)
-                            is SendOutcome.NeedsSignatures -> { onDismiss(); c.flow.psbt = o.psbt; nav.navigate(R0.onchainPsbt(w.id)) }
-                        }
-                    }.onFailure { error = it }
-                    sending = false
-                }
-            }, Modifier.testTag("onchain-speedup-confirm"), enabled = d != null, loading = sending)
+                error = null
+                send.start { c.onchainWallets.send(dr).also { if (it is SendOutcome.Sent) c.swaps.replaced(txid, it.txid) } }
+            }, Modifier.testTag("onchain-speedup-confirm"), enabled = d != null, loading = send.busy)
         }
     }
 }
@@ -938,6 +935,12 @@ fun OnchainPsbtScreen(id: String) {
             runCatching { withContext(Dispatchers.IO) { context.contentResolver.openOutputStream(uri)?.use { it.write(PsbtCodec.bytes(p)) } } }.onSuccess { context.toast(saved) }
         }
     }
+    val send = rememberAppSend<String> { result ->
+        val txid = result.getOrElse { error = it.message; return@rememberAppSend }
+        done = true
+        c.flow.psbt = null
+        nav.navigate(R0.onchainTx(id, txid)) { popUpTo(R0.HOME) }
+    }
     /** Another copy of this PSBT (or the first one): merged in, then signed here if this phone can. */
     fun take(incoming: String) {
         error = null
@@ -952,7 +955,7 @@ fun OnchainPsbtScreen(id: String) {
         }
     }
     Column(Modifier.fillMaxSize()) {
-        ScreenHeader(stringResource(R.string.onchain_psbt_title), { nav.popBackStack() })
+        ScreenHeader(stringResource(R.string.onchain_psbt_title), if (!send.busy) ({ nav.popBackStack() }) else null)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).animateContentSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
             if (status != null) {
                 SignatureDots(status.signed.coerceAtMost(status.required), status.required)
@@ -979,16 +982,10 @@ fun OnchainPsbtScreen(id: String) {
         }
         Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp)) {
             if (status?.complete == true) SwipeButton(stringResource(R.string.onchain_psbt_broadcast), {
-                busy = true; error = null
-                scope.launch {
-                    runCatching { c.onchainWallets.broadcast(id, psbt!!) }.onSuccess { txid ->
-                        done = true
-                        c.flow.psbt = null
-                        nav.navigate(R0.onchainTx(id, txid)) { popUpTo(R0.HOME) }
-                    }.onFailure { error = it.message }
-                    busy = false
-                }
-            }, loading = busy, done = done)
+                val signed = psbt!!
+                error = null
+                send.start { c.onchainWallets.broadcast(id, signed) }
+            }, loading = send.busy, done = done)
             else if (psbt != null && !adding) LwButton(stringResource(R.string.onchain_psbt_add), { adding = true }, Modifier.fillMaxWidth().testTag("psbt-add"), BtnVariant.Primary, icon = L.drawable.lucide_ic_scan_qr_code, size = BtnSize.Lg)
         }
     }
