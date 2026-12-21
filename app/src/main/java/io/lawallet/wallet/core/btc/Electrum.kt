@@ -180,13 +180,16 @@ class Electrum(val url: String, private val scope: CoroutineScope, private val a
         val params = o["params"] as? JsonArray ?: return
         when ((o["method"] as? JsonPrimitive)?.contentOrNull) {
             "blockchain.headers.subscribe" -> params.firstOrNull()?.jsonObject?.get("height")?.jsonPrimitive?.int?.let { _tip.value = it }
-            "blockchain.silentpayments.subscribe" -> _silent.tryEmit(params)
+            "blockchain.silentpayments.subscribe" -> if (!_silent.tryEmit(params)) overrun()
             "blockchain.scripthash.subscribe" -> {
                 val hash = params.getOrNull(0)?.jsonPrimitive?.contentOrNull ?: return
-                _status.tryEmit(hash to params.getOrNull(1)?.jsonPrimitive?.contentOrNull)
+                if (!_status.tryEmit(hash to params.getOrNull(1)?.jsonPrimitive?.contentOrNull)) overrun()
             }
         }
     }
+
+    /** Nobody took the notifications in time and one was lost: reconnect, which asks for all of them again. */
+    private fun overrun(): Nothing = throw IOException("electrum: notifications overrun")
 
     // A socket write is network I/O: never on the caller's (possibly main) thread.
     private suspend fun send(text: String) = withContext(Dispatchers.IO) {

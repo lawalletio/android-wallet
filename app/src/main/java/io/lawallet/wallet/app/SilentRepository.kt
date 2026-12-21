@@ -4,6 +4,7 @@ import io.lawallet.wallet.BuildConfig
 import io.lawallet.wallet.core.btc.Chain
 import io.lawallet.wallet.core.btc.Descriptors
 import io.lawallet.wallet.core.btc.Electrum
+import io.lawallet.wallet.core.btc.ElectrumException
 import io.lawallet.wallet.core.btc.RawTx
 import io.lawallet.wallet.core.btc.SilentPayment
 import io.lawallet.wallet.core.btc.Taproot
@@ -14,6 +15,8 @@ import io.lawallet.wallet.core.nostr.toHex
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.filter
@@ -75,6 +78,8 @@ internal class SilentRepository(
         @Volatile var hashes: Map<String, String> = emptyMap()
         var synced = false
         var subscribed = false
+        /** Reported transactions that couldn't be fetched: until they are, the scan hasn't got past them. */
+        val missed = mutableSetOf<String>()
         val file get() = File(dir, "${w.id}.sp.json")
     }
 
@@ -194,21 +199,33 @@ internal class SilentRepository(
         val history = params.getOrNull(2) as? JsonArray ?: JsonArray(emptyList())
         val e = servers[chain] ?: return
         h.lock.withLock {
+            var failure: Exception? = null
             try {
                 for (item in history) {
                     val o = item.jsonObject
                     val txid = o["tx_hash"]?.jsonPrimitive?.contentOrNull ?: continue
                     val height = o["height"]?.jsonPrimitive?.int ?: 0
                     val tweak = o["tweak_key"]?.jsonPrimitive?.contentOrNull
-                    know(h, e, txid, height, tweak)
+                    // The connection failed: the rest would only wait for it one by one.
+                    if (failure != null && failure !is ElectrumException) { h.missed += txid; continue }
+                    try {
+                        know(h, e, txid, height, tweak)
+                        h.missed -= txid
+                    } catch (x: Exception) {
+                        currentCoroutineContext().ensureActive()
+                        h.missed += txid
+                        failure = x
+                    }
                 }
-                if (progress >= 1.0) {
+                // Not past a transaction we don't have: the next subscribe asks for it again.
+                if (progress >= 1.0 && h.missed.isEmpty()) {
                     e.tip.value?.let { tip -> h.saved = h.saved.copy(scanned = tip) }
                     h.synced = true
                 }
                 save(h)
                 rebuild(h, announce = true)
-                setState(h.w.id) { it.copy(syncing = progress < 1.0, progress = progress.toFloat().takeIf { p -> p < 1f }, error = null) }
+                failure?.let { Trail.add("silent", "fetch failed: ${it.javaClass.simpleName}", error = true) }
+                setState(h.w.id) { it.copy(syncing = progress < 1.0, progress = progress.toFloat().takeIf { p -> p < 1f }, error = failure?.javaClass?.simpleName ?: it.error.takeIf { h.missed.isNotEmpty() }) }
             } catch (x: Exception) {
                 Trail.add("silent", "scan failed: ${x.javaClass.simpleName}", error = true)
                 setState(h.w.id) { it.copy(syncing = false, error = x.javaClass.simpleName) }
