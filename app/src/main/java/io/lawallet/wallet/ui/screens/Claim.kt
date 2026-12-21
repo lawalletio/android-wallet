@@ -85,7 +85,9 @@ import io.lawallet.wallet.R
 import io.lawallet.wallet.core.api.ApiException
 import io.lawallet.wallet.core.api.RegistrationInvoice
 import io.lawallet.wallet.core.fx.Currencies
+import io.lawallet.wallet.app.PayRun
 import io.lawallet.wallet.core.ln.Bolt11
+import io.lawallet.wallet.core.wallet.InvoicePayment
 import io.lawallet.wallet.ui.LocalContainer
 import io.lawallet.wallet.ui.LocalNav
 import io.lawallet.wallet.ui.components.BtnVariant
@@ -121,6 +123,7 @@ fun ClaimUsernameScreen(from: String?, bonus: Boolean) {
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var invoice by remember { mutableStateOf<RegistrationInvoice?>(null) }
+    val run = remember(invoice) { PayRun() }
     var claimed by remember { mutableStateOf<String?>(null) }
     val domain = settings?.domain ?: stringResource(R.string.claim_yourDomain)
     val fromActivate = from == "activate"
@@ -161,11 +164,12 @@ fun ClaimUsernameScreen(from: String?, bonus: Boolean) {
         c.wallet.refreshAddresses()
     }
 
-    suspend fun claimPaid(inv: RegistrationInvoice, preimage: String) {
+    // On the app's scope: once the invoice is paid, leaving the screen must not leave the address unclaimed.
+    suspend fun claimPaid(inv: RegistrationInvoice, preimage: String) = c.scope.launch {
         runCatching { c.session.api.value.claimInvoice(inv.id, preimage) }
             .onSuccess { finish(it.lightningAddress) }
             .onFailure { if (it.message?.contains("already been claimed", true) == true) finish(null) else error = it.message }
-    }
+    }.join()
 
     // Poll LUD-21 verify while the payment step is up.
     LaunchedEffect(invoice) {
@@ -177,9 +181,9 @@ fun ClaimUsernameScreen(from: String?, bonus: Boolean) {
     val celebrate = rememberCelebration(step == "success")
     // First address: flash the success, then the dashboard (as /admin/addresses/register does).
     LaunchedEffect(step) { if (fromAddresses && step == "success" && priorAddresses == 0) { delay(2000); nav.goHome() } }
-    androidx.activity.compose.BackHandler(step == "payment") { step = "username"; invoice = null }
+    androidx.activity.compose.BackHandler(step == "payment") { if (!run.paying) { step = "username"; invoice = null } }
     Column(Modifier.fillMaxSize().imePadding()) {
-        ScreenHeader(if (step == "success") null else stringResource(if (step == "payment") R.string.claim_paymentTitle else R.string.claim_headerTitle), if ((fromActivate && step == "username") || step == "success") null else ({ if (step == "payment") { step = "username"; invoice = null } else nav.popBackStack() }), close = step != "payment")
+        ScreenHeader(if (step == "success") null else stringResource(if (step == "payment") R.string.claim_paymentTitle else R.string.claim_headerTitle), if ((fromActivate && step == "username") || step == "success") null else ({ if (step != "payment") nav.popBackStack() else if (!run.paying) { step = "username"; invoice = null } }), close = step != "payment")
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             when (step) {
                 "username" -> {
@@ -214,17 +218,18 @@ fun ClaimUsernameScreen(from: String?, bonus: Boolean) {
                             Txt(stringResource(R.string.claim_payAmount, Currencies.formatSats(inv.amountSats)), style = LwType.Title)
                             QrDisplay("lightning:${inv.bolt11}".uppercase(), null, copyValue = inv.bolt11)
                             Row(verticalAlignment = Alignment.CenterVertically) { Spinner(14.dp, Lw.Text2); Spacer(Modifier.width(8.dp)); MutedText(stringResource(R.string.claim_waitingPayment)) }
-                            ErrorText(error, Modifier.fillMaxWidth())
+                            ErrorText(error ?: payError(run.error, noPayment), Modifier.fillMaxWidth())
                             LwButton(stringResource(R.string.claim_payWithWallet), {
-                                scope.launch {
-                                    if (!paymentGate(inv.amountSats)) return@launch
-                                    loading = true
-                                    runCatching { Bolt11.requireAmount(inv.bolt11, inv.amountSats * 1000); c.wallet.freshClient()?.payInvoice(inv.bolt11) ?: error("no wallet") }
-                                        .onSuccess { if (it.preimage.isNotEmpty()) claimPaid(inv, it.preimage) }
-                                        .onFailure { error = it.message }
-                                    loading = false
+                                run.start(scope, c.scope, { paymentGate(inv.amountSats) }) {
+                                    error = null
+                                    Bolt11.requireAmount(inv.bolt11, inv.amountSats * 1000)
+                                    val payment = run.invoice ?: InvoicePayment(inv.bolt11).also { run.invoice = it }
+                                    val paid = payment.pay(c.wallet.freshClient() ?: error("no wallet"))
+                                    if (paid.preimage.isNotEmpty()) claimPaid(inv, paid.preimage)
+                                    // Paid but not claimed: another tap only claims, the payment is kept.
+                                    error?.let { throw IllegalStateException(it) }
                                 }
-                            }, Modifier.fillMaxWidth(), BtnVariant.Primary, loading = loading, enabled = c.wallet.hasWallet, size = BtnSize.Lg)
+                            }, Modifier.fillMaxWidth().testTag("claim-pay"), BtnVariant.Primary, loading = run.paying, enabled = c.wallet.hasWallet && !run.done, size = BtnSize.Lg)
                             LwButton(stringResource(R.string.claim_checkNow), {
                                 scope.launch {
                                     val (settled, pre) = runCatching { c.lnurl.verifyOnce(inv.verify ?: "") }.getOrDefault(false to null)

@@ -47,6 +47,8 @@ class FlowStore {
         val sourceLabel: String? = null,
         /** The destination is the wallet in use: its invoice comes from the open connection, no LaWallet call needed. */
         val toActive: Boolean = false,
+        /** This payment's progress. A copy keeps it; another recipient or amount is another payment, with its own. */
+        val run: PayRun = PayRun(),
     )
 
     data class SendResult(val amountSats: Long, val feesSats: Long, val preimage: String?, val paymentHash: String?, val to: String, val note: String?, val at: Long)
@@ -68,6 +70,10 @@ class FlowStore {
         val usdtWallet: String? = null,
     )
     var cashOut = CashOut()
+        set(v) { if (v.order?.id != field.order?.id) cashOutRun = PayRun(); field = v }
+    /** The payment of [cashOut]'s order. */
+    var cashOutRun = PayRun()
+        private set
 
     /**
      * An onchain payment in progress: who pays, where to, how much ([max]: everything), the receiver's payjoin endpoint,
@@ -95,7 +101,13 @@ class FlowStore {
     var send = Send()
     var receive = Receive()
     var withdraw: WithdrawParams? = null
+        set(v) { if (v != null) withdrawRun = PayRun(); field = v }
+    var withdrawRun = PayRun()
+        private set
     var cashu: io.lawallet.wallet.core.ln.CashuToken? = null
+        set(v) { if (v != null) cashuRun = PayRun(); field = v }
+    var cashuRun = PayRun()
+        private set
     var activityDetail: Tx? = null
 
     fun resetSend() { send = Send() }
