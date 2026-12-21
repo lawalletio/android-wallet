@@ -13,6 +13,11 @@ User-facing overview: [README.md](README.md).
   ```
 - `compileSdk`/`targetSdk` 37, `minSdk` 28, Kotlin toolchain 17. Dependency versions live in
   `gradle/libs.versions.toml` — add libraries there, not inline.
+- Dependency limits: `bdk-android` and `bdk-jvm` stay on one version (3.2.1 has no JVM build, so 3.1.x for now).
+  `compileSdk` is 37.0: Coil 3.7 and Haze 2.3 need 37.1, so don't upgrade them alone. Only arm64-v8a, armeabi-v7a and
+  x86_64 ship. A new `.so` must be 16 KB-aligned.
+- Generated code is never edited by hand: `org/payjoindevkit`, `org/shrincs` and `jniLibs` (skill `update-native`), and
+  `strings_web.xml`.
 - Configuration cache is on. Pass `--no-configuration-cache` when you change signing env vars between builds.
 
 ## Commands
@@ -21,14 +26,15 @@ User-facing overview: [README.md](README.md).
 ./gradlew testDebugUnitTest                # JVM tests: unit, Robolectric, Compose flows (run for any change)
 ./gradlew verifyRoborazziDebug             # screenshot goldens; recordRoborazziDebug rewrites them
 scripts/test-device.sh                     # instrumented + e2e on an emulator, as a separate .e2e copy: docs/testing.md
-./gradlew lintDebug                        # lint; abortOnError = true, so warnings-as-errors matter
+./gradlew lintDebug                        # lint; errors fail the build, warnings don't
+./gradlew koverVerifyDebug                 # line-coverage floor of the JVM tests
 ./gradlew assembleDebug                    # debug APK → app/build/outputs/apk/debug/
-./gradlew testDebugUnitTest lintDebug assembleDebug   # exactly what CI runs on every PR
+./gradlew testDebugUnitTest koverVerifyDebug lintDebug assembleDebug   # what CI runs on every PR
+./gradlew assembleRelease                  # R8 build, debug-signed without a keystore: run it when Gradle, ProGuard or native files change
 scripts/perf-report.py pull -s <serial>; scripts/perf-report.py report   # performance data from a device
 scripts/plugins-dev.py                     # serve plugins-dev/ (gitignored) to debug builds: docs/plugins.md
 scripts/build-payjoin-ffi.sh               # rebuild the Payjoin Dev Kit .so files (jniLibs) and org/payjoindevkit bindings (generated)
 scripts/build-shrincs-ffi.sh               # rebuild libshrincs_ffi (SHRINCS signatures: jniLibs, org/shrincs bindings, host libs for JVM tests)
-scripts/release-image.py 1.9.1                # release social card: docs/releases/v<version>.json → .png (2400×1350)
 scripts/brand-assets.py <branding>/logo/svg    # regenerate the logo, isotype, launcher icon and splash vectors from the brand kit
 ```
 
@@ -104,7 +110,7 @@ shared by both in `app/src/sharedTest`.
   bug). Breadcrumbs go through `Trail.add(category, message)`.
 - **Privacy is a hard rule.** Keys, nsec/npub, NWC strings, invoices, preimages, amounts, Lightning addresses and
   LNURL callback URLs must never reach logs, breadcrumbs or crash reports. `core/diag/Scrubber.kt` is an allowlist;
-  keep it that way and extend `ScrubberTest` if you touch it. Background: `docs/monitoring-plan.md`.
+  keep it that way and extend `ScrubberTest` if you touch it. What is sent and when: `docs/monitoring.md`.
 - **Self-update vs Play:** only APKs built with `-PabiSplits` (GitHub/Zapstore) get `REQUEST_INSTALL_PACKAGES` and
   the in-app APK updater (`BuildConfig.SELF_UPDATE`). The Play AAB must never download or install APKs.
 - Commits use Conventional Commits with a scope: `feat(home): …`, `fix(relay): …`. Work goes through PRs into `main`.
@@ -121,19 +127,9 @@ The app is under active development and we track as much as we can to keep impro
   GPU), cold start, memory/CPU/threads every minute, and every NWC request's latency, to `files/perf/perf.jsonl` on
   the device and the `LwPerf` logcat tag. Sentry adds the same per-screen measurements; debug builds with a DSN
   (`-PsentryDsn=…`) trace and profile every screen.
-- **Workflow for any change that touches UI, animation, navigation or startup:** measure before and after on the same
-  device and build type, and report the numbers.
-  ```bash
-  scripts/perf-report.py clear -s <serial>
-  # run the affected flow a few times
-  scripts/perf-report.py pull -s <serial> --label before
-  # change, install, clear, run the same flow again
-  scripts/perf-report.py pull -s <serial> --label after
-  scripts/perf-report.py compare perf-data/<before>.jsonl perf-data/<after>.jsonl
-  ```
-  `scripts/perf-report.py report` summarises the newest pull (`--route`, `--since-min` to narrow it); pulls stay in
-  `perf-data/` (gitignored) as history. Don't drive the user's phone to measure while they're using it: ask, or
-  pull what their own use recorded.
+- **Any change that touches UI, animation, navigation or startup:** measure before and after on the same device and build
+  type, and report the numbers (`scripts/perf-report.py`, steps in docs/performance.md, skill `perf-compare`). Don't drive
+  the user's phone to measure while they're using it: ask, or pull what their own use recorded.
 - **Judge smoothness on release builds** (R8 + baseline profile); debug Compose is much slower. Compare debug only
   against debug.
 - **Targets:** enter transitions under 5% janky frames, screens at rest under 1%, no frozen frames, cold start under
@@ -163,20 +159,10 @@ The app is under active development and we track as much as we can to keep impro
    APKs (`lawallet-<version>-<abi>.apk`, the names the in-app updater matches), runs tests and `lintRelease`, creates
    the GitHub release with generated notes, and uploads the AAB to Play's internal track. `versionName` comes from
    the tag; `versionCode` is the commit count.
-2. Zapstore: automatic. `.github/workflows/zapstore.yml` runs when the Release workflow succeeds on a tag (or a
-   release is published by hand) and `zsp` publishes the arm64 APK with metadata from `fastlane/metadata`, signed
-   by the maintainer's NIP-46 remote signer (`ZAPSTORE_BUNKER` secret, a `bunker://` string, plus `ZAPSTORE_BUNKER_CLIENT_KEY`, the client key zsp keeps for that bunker and the signer already approved; never commit either).
-   It refuses to publish when GitHub's latest release isn't the highest version, so Zapstore never goes backwards:
-   always release through a tag above the highest one. Fallback: `./scripts/publish-zapstore.sh` signs with the NIP-07
-   browser extension in an interactive terminal.
+2. Zapstore is manual: `scripts/publish-zapstore.sh`, run by the maintainer in an interactive terminal, waits for the
+   Release workflow and signs with their NIP-07 browser extension. `.github/workflows/zapstore.yml` (remote signer) is disabled
+   on GitHub; don't re-enable it without asking. Zapstore takes GitHub's latest release, so always release through a tag above
+   the highest one. Never commit the signer's `bunker://` string or client key.
 3. Play listing, store metadata and console declarations: [PLAY_STORE.md](PLAY_STORE.md).
-4. Social card: write `docs/releases/vX.Y.Z.json` (copy the last one: headline, one flagship feature, three
-   cards, two app screenshots from `app/src/test/screenshots`), run `scripts/release-image.py X.Y.Z`, look at the PNG
-   and commit both. Then `gh release upload vX.Y.Z` it as `lawallet-X.Y.Z-card.png` (no `.apk`, so zsp and the
-   updater skip it) and put `![LaWallet vX.Y.Z](<its download URL>)` at the top of the release notes. The look
-   lives in `scripts/release-image/template.html`.
-5. Release notes: write `docs/releases/vX.Y.Z.md` (copy the last one) from the release's PRs (`gh pr view <n>`): the
-   card on top, a one-line pitch, a `##` section per feature (flagship first) with `###` subsections and bullets that
-   say what users get and how, then Fixes, Under the hood and Download, and GitHub's generated "What's Changed" list
-   at the end. `gh release edit vX.Y.Z --notes-file docs/releases/vX.Y.Z.md`. No keys, addresses or amounts from real
-   wallets.
+4. Social card and release notes: the `release` skill (`.claude/skills/release/SKILL.md`) has every step, and asks before
+   each one that publishes. No keys, addresses or amounts from real wallets in either.

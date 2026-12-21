@@ -26,7 +26,16 @@ A native Android version of the [LaWallet](https://github.com/lawalletio/lawalle
   - Create or restore a BIP-39 wallet (BIP-44/49/84/86), import a watch-only xpub/ypub/zpub, descriptor or address, or set up a multisig vault (`wsh(sortedmulti)`, a key on this phone plus cosigners from Sparrow, Nunchuk, Coldcard or a hardware wallet).
   - Live balances over Electrum subscriptions (your server, per network, in Settings → Onchain). Signet for testing.
   - Receive to a rotating address; send with fee tiers, RBF on by default and Speed up for a pending send; PSBTs by animated BC-UR QR, file or text.
-  - Built on BDK. Keys stay in the Android Keystore; the Electrum server only sees scripthashes.
+  - Pay `sp1…` silent payment addresses, and receive to one with a silent payment wallet (synced through a Frigate server).
+  - Payjoin (BIP-77 and BIP-78) when the request supports it, and ₿names (BIP-353) with DNSSEC checked on the phone.
+  - Quantum-resistant wallets on the SHRINCSnet test network (P2MR, SHRINCS signatures).
+  - Built on BDK. Keys stay on the phone, wrapped with the Android Keystore; the Electrum server only sees scripthashes.
+- **USDT wallets (on this device only):** create or import on Tron or Polygon, send to an address or a `user@domain`, and
+  see how many transfers your fee coin (TRX or POL) still covers.
+- **Cash out to an Argentine bank account:** pay an alias or CBU/CVU in pesos from Lightning, Bitcoin onchain or USDT on
+  Polygon, and follow the order until the pesos arrive.
+- **Home:** Lightning, Onchain and USDT pages, each with a price ticker, a live chart and the network's status.
+- **Plugins (debug builds only for now):** add other kinds of wallet as sandboxed JavaScript, see [docs/plugins.md](docs/plugins.md).
 - **Security:**
   - See your npub and role.
   - Reveal your nsec backup behind the device lock.
@@ -44,10 +53,13 @@ You need Android Studio's JBR (JDK 21) and the Android SDK with platform 37.
 ```bash
 export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
 ./gradlew testDebugUnitTest          # JVM tests: crypto vectors, NWC client vs a fake wallet relay, API client, parsers
-./gradlew connectedDebugAndroidTest  # Compose UI tests on a device/emulator
+scripts/test-device.sh               # instrumented and e2e tests on an emulator, as a separate .e2e copy
 ./gradlew lintDebug assembleDebug    # debug APK → app/build/outputs/apk/debug/
 ./gradlew assembleRelease            # R8-minified release APK
 ```
+
+Don't use Gradle's `connected…AndroidTest` tasks on a device with a real install: they uninstall the app and wipe its account.
+More in [docs/testing.md](docs/testing.md).
 
 Debug builds allow cleartext HTTP, so you can point the instance at a local dev server: `http://10.0.2.2:<port>` from the emulator. Release builds require HTTPS.
 
@@ -87,10 +99,15 @@ Never register a publicly known debug key on a real instance: any app signed wit
 core/nostr   keys, bech32, events, NIP-04/44/98, signers
 core/nwc     relay (reconnecting WebSocket), NIP-47 client
 core/ln      bolt11, destination/LNURL/activation/NDEF parsing, Bolt card charge
+core/btc     onchain: descriptors, Electrum, PSBT, payjoin, silent payments, SHRINCSnet
+core/token   USDT on Tron and Polygon
+core/plugin  JavaScript plugin runtime and registry
 core/api     LaWallet REST client (NIP-98 → JWT session)
 core/fx      currencies, keypad logic, Yadio rates
-core/auth    passkeys (Credential Manager + PRF → HKDF), Amber
-app/         session, wallet repository, flow store
+core/auth    passkeys (Credential Manager + PRF → HKDF), Amber, NIP-46 bunker
+core/store   preferences, Keystore-wrapped secrets
+core/diag    crash-report scrubber, activity trail, performance log
+app/         session, wallet, onchain, USDT and cash-out repositories
 service/     payment listener (foreground), notifications, sounds
 ui/          theme, components, one screen file per /wallet route
 ```

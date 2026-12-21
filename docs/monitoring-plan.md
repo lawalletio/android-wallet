@@ -1,7 +1,7 @@
 # Crash, process-death and performance monitoring — plan
 
-_Status: Phases 1–3 implemented (see [Implementation notes](#implementation-notes)): Phase 3 is the app-wide trail
-and sampled tracing. Phase 4 (review) is still to do._
+> **Historical.** This is the October 2026 plan and how it was carried out, kept for its reasoning. Settings, line
+> numbers and defaults below are out of date: what the app does today is in [monitoring.md](monitoring.md).
 
 **The problem.** After running for hours, the app dies with no visible error, and the payment-listener
 foreground service notification disappears with it. The suspected cause is memory. Today we can't tell a crash, an

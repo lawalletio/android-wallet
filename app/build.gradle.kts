@@ -165,7 +165,7 @@ kotlin {
 }
 
 // Only the R8 mapping upload (CI, when SENTRY_AUTH_TOKEN is set). No auto-installed integrations
-// or bytecode instrumentation: OkHttp URLs carry invoices and LNURL k1s (docs/monitoring-plan.md).
+// or bytecode instrumentation: OkHttp URLs carry invoices and LNURL k1s (docs/monitoring.md).
 sentry {
     org.set("la-crypta")
     projectName.set("lawallet-android")
