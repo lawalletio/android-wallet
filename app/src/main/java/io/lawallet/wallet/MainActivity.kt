@@ -119,7 +119,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun handle(intent: Intent?) {
         intent ?: return
-        intent.getStringExtra("route")?.let { Intents.routes.trySend(it); return }
+        intent.getStringExtra("route")?.let { if (isEntryRoute(it)) Intents.routes.trySend(it); return }
         // Emulators have no NFC: `--es devNfc lightning:lnbc…` runs a tap through the same path; add
         // `--es devCardUid <chip uid hex>` to make it a card tap (one of ours opens My Cards on it).
         if (BuildConfig.DEBUG) intent.getStringExtra("devCardUid")?.let { onCardLink(intent.getStringExtra("devNfc").orEmpty(), it); return }
@@ -140,6 +140,11 @@ class MainActivity : AppCompatActivity() {
         }
     }
 }
+
+private val ENTRY_ROUTE = Regex("(activity|usdt/wallet|cashout/order|(onchain|usdt)/tx/[\\w-]+)/[\\w-]+")
+
+/** The routes our own notifications open. Debug builds take any: scripts jump to screens with `--es route`. */
+internal fun isEntryRoute(route: String, debug: Boolean = BuildConfig.DEBUG) = debug || ENTRY_ROUTE.matches(route)
 
 private const val LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"
 private val PRIVATE_IPV4 = Regex("""^(?:(?:10|127)\.\d+|192\.168|172\.(?:1[6-9]|2\d|3[01]))\.\d+\.\d+$""")

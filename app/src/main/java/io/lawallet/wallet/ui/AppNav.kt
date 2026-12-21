@@ -432,6 +432,8 @@ private fun TabBar(route: String?, shown: Map<String, State<Float>>, nav: NavHos
 @Composable
 private fun AppNavHost(container: AppContainer, loggedIn: Boolean) {
     val nav = rememberNavController()
+    // Also with a plugin already installed: its wallet's card opens the Plugins screen.
+    val plugins = remember { BuildConfig.DEBUG || BuildConfig.PLUGINS || container.plugins.installed.value.isNotEmpty() }
     val entry by nav.currentBackStackEntryAsState()
     val route = entry?.destination?.route
     // The route pattern (`activity/{hash}`), never its arguments. Traced over the transition and
@@ -603,8 +605,10 @@ private fun AppNavHost(container: AppContainer, loggedIn: Boolean) {
                 screen(R0.DIAGNOSTICS) { DiagnosticsScreen() }
                 screen(R0.UPDATES) { UpdatesScreen() }
                 screen(R0.FEEDBACK) { FeedbackScreen() }
-                screen(R0.PLUGINS) { PluginsScreen() }
-                screen(R0.PLUGIN_ADD) { PluginAddScreen(it.arguments?.getString("url").orEmpty()) }
+                if (plugins) {
+                    screen(R0.PLUGINS) { PluginsScreen() }
+                    screen(R0.PLUGIN_ADD) { PluginAddScreen(it.arguments?.getString("url").orEmpty()) }
+                }
                 screen("poll/{slug}") { PollScreen(it.arguments?.getString("slug").orEmpty()) }
             }
             }
