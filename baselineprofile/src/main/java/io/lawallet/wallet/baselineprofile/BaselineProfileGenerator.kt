@@ -8,7 +8,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * Generates app/src/release/generated/baselineProfiles/baseline-prof.txt:
+ * Generates baseline-prof.txt and startup-prof.txt in app/src/release/generated/baselineProfiles:
  *   ./gradlew :app:generateReleaseBaselineProfile
  * Ahead-of-time compiles startup, onboarding and the logged-in screens so first uses don't run in the
  * interpreter/JIT (less jank, faster cold start). Library profiles (Compose etc.) merge in too.
@@ -20,8 +20,17 @@ class BaselineProfileGenerator {
     @get:Rule val rule = BaselineProfileRule()
     @get:Rule val instance = FakeInstance()
 
+    /**
+     * Startup only: R8 lays these classes out first in the dex, so a profile of every screen would defeat it.
+     * ponytail: covers the logged-out landing; add a cold start into Home (a kept session) to cover returning users.
+     */
     @Test
-    fun generate() = rule.collect(packageName = targetPackage, includeInStartupProfile = true) {
+    fun startup() = rule.collect(packageName = targetPackage, includeInStartupProfile = true) {
+        startToLanding()
+    }
+
+    @Test
+    fun generate() = rule.collect(packageName = targetPackage, includeInStartupProfile = false) {
         startToLanding()
         onboardingJourney()
         loggedInJourney()
