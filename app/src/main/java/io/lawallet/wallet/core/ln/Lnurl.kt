@@ -145,10 +145,10 @@ class Lnurl(private val http: OkHttpClient) {
         val sentComment = commentWithinBudget(comment, meta.commentAllowed)
         val base = meta.callback.toHttpUrl().newBuilder().setQueryParameter("amount", msat.toString())
         return try {
-            fetchInvoice(base.apply { if (sentComment != null) setQueryParameter("comment", sentComment) }.build().toString(), sentComment)
+            fetchInvoice(base.apply { if (sentComment != null) setQueryParameter("comment", sentComment) }.build().toString(), sentComment, msat)
         } catch (e: Exception) {
             if (sentComment == null) throw e
-            fetchInvoice(base.removeAllQueryParameters("comment").build().toString(), null)
+            fetchInvoice(base.removeAllQueryParameters("comment").build().toString(), null, msat)
         }
     }
 
@@ -175,12 +175,13 @@ class Lnurl(private val http: OkHttpClient) {
         return layer to address
     }
 
-    private suspend fun fetchInvoice(url: String, comment: String?): LnurlInvoice {
+    private suspend fun fetchInvoice(url: String, comment: String?, msat: Long): LnurlInvoice {
         val json = fetch(url) { "Recipient callback returned $it" }
         val pr = json.str("pr")
         if (json.str("status") == "ERROR" || pr.isNullOrBlank()) {
             throw LnurlException(json.str("reason") ?: "Recipient refused the invoice request", "refused")
         }
+        Bolt11.requireAmount(pr, msat)
         return LnurlInvoice(pr, comment, json.str("verify"))
     }
 

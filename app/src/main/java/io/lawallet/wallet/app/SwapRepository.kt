@@ -15,6 +15,7 @@ import io.lawallet.wallet.core.api.LaWalletApi
 import io.lawallet.wallet.core.api.Swap
 import io.lawallet.wallet.core.api.SwapQuote
 import io.lawallet.wallet.core.ln.BankDestination
+import io.lawallet.wallet.core.ln.Bolt11
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -205,6 +206,8 @@ class SwapRepository(
 
     /** Pays the order's invoice from the wallet in use and tells the server (best effort; polling catches up). */
     suspend fun pay(swap: Swap): Swap {
+        // The server rounds the invoice's msats down to the sats it shows: up to one sat more is the same order.
+        Bolt11.requireAmount(swap.bolt11, swap.amountSats * 1000, slackMsat = 999)
         val client = wallet.freshClient() ?: throw IllegalStateException("No wallet connected")
         val res = client.payInvoice(swap.bolt11, null)
         val pre = res.preimage

@@ -484,7 +484,7 @@ fun SendPreviewScreen() {
                     is Destination.LnurlPay -> c.lnurl.requestInvoice(d.lnurlpUrl, amount, s.comment).also { sentComment = it.comment }.paymentRequest to null
                     is Destination.Wallet -> {
                         val to = if (s.toActive) c.wallet.client.value ?: c.wallet.freshClient() else c.remoteWallets.walletById(d.id)
-                        ((to ?: throw IllegalStateException(noWallet)).makeInvoice(amount * 1000, transferTo).invoice ?: throw IllegalStateException(failed)) to null
+                        ((to ?: throw IllegalStateException(noWallet)).makeInvoice(amount * 1000, transferTo).invoice ?: throw IllegalStateException(failed)).also { Bolt11.requireAmount(it, amount * 1000) } to null
                     }
                     else -> throw IllegalStateException(failed)
                 }

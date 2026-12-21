@@ -85,6 +85,7 @@ import io.lawallet.wallet.R
 import io.lawallet.wallet.core.api.ApiException
 import io.lawallet.wallet.core.api.RegistrationInvoice
 import io.lawallet.wallet.core.fx.Currencies
+import io.lawallet.wallet.core.ln.Bolt11
 import io.lawallet.wallet.ui.LocalContainer
 import io.lawallet.wallet.ui.LocalNav
 import io.lawallet.wallet.ui.components.BtnVariant
@@ -218,7 +219,7 @@ fun ClaimUsernameScreen(from: String?, bonus: Boolean) {
                                 scope.launch {
                                     if (!paymentGate(inv.amountSats)) return@launch
                                     loading = true
-                                    runCatching { c.wallet.freshClient()?.payInvoice(inv.bolt11) ?: error("no wallet") }
+                                    runCatching { Bolt11.requireAmount(inv.bolt11, inv.amountSats * 1000); c.wallet.freshClient()?.payInvoice(inv.bolt11) ?: error("no wallet") }
                                         .onSuccess { if (it.preimage.isNotEmpty()) claimPaid(inv, it.preimage) }
                                         .onFailure { error = it.message }
                                     loading = false
