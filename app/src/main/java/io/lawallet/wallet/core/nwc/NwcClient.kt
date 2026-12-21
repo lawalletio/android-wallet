@@ -10,8 +10,10 @@ import io.lawallet.wallet.core.nostr.toHex
 import io.lawallet.wallet.core.wallet.Wallet
 import io.sentry.Sentry
 import io.sentry.SpanStatus
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.withContext
@@ -24,6 +26,7 @@ import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.onCompletion
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.onSubscription
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
@@ -42,7 +45,7 @@ import okhttp3.OkHttpClient
  * NIP-47 client — the Kotlin counterpart of @getalby/sdk `NWCClient` the web wallet uses.
  * Talks straight to the wallet's relay; the LaWallet server is never in the payment path.
  */
-class NwcClient(val uri: NwcUri, http: OkHttpClient, private val infoTimeoutMs: Long = 10_000) : Wallet {
+class NwcClient(val uri: NwcUri, http: OkHttpClient, private val infoTimeoutMs: Long = 10_000, private val okTimeoutMs: Long = 15_000) : Wallet {
     // ponytail: first relay only (same as the web SDK default); fan out if wallets start listing several.
     // Shared socket (RelayPool): switching wallets swaps subscriptions, never the connection.
     val relay = RelayPool.get(uri.relays.first(), http)
@@ -141,15 +144,24 @@ class NwcClient(val uri: NwcUri, http: OkHttpClient, private val infoTimeoutMs: 
                 relay.messages.filterIsInstance<Relay.Msg.Event>()
                     .first { it.subId == subId && it.event.pubkey == uri.walletPubkey && it.event.tag("e") == request.id }
             }
+            var publish: Job? = null
             try {
                 relay.subscribe(subId, buildJsonObject {
                     putJsonArray("kinds") { add(JsonPrimitive(23195)) }
                     putJsonArray("authors") { add(JsonPrimitive(uri.walletPubkey)) }
                     putJsonArray("#e") { add(JsonPrimitive(request.id)) }
                 })
-                relay.publish(request)
+                // The answer is what counts: once the request is out, a relay that never sends its OK may still have passed
+                // it on. A rejection (or never reaching the relay) fails the request through the scope.
+                val written = CompletableDeferred<Unit>()
+                var confirmed = false
+                publish = launch {
+                    try { relay.publish(request, okTimeoutMs) { written.complete(Unit) }; confirmed = true } catch (_: RelayNoOkException) { Trail.add("nwc", "no OK from the relay", error = true) }
+                }
+                written.await()
                 val ev = withTimeoutOrNull(timeoutMs) { response.await() }?.event
                     ?: run {
+                        if (!confirmed) throw RelayNoOkException() // the relay's silence, not (known to be) the wallet's
                         // A wallet that ignores us may be one we're speaking the wrong encryption to: ask again next time.
                         encryptionCache.remove(uri.walletPubkey)
                         throw NwcException("TIMEOUT", "The wallet did not answer in time")
@@ -158,6 +170,7 @@ class NwcClient(val uri: NwcUri, http: OkHttpClient, private val infoTimeoutMs: 
                 reply.error?.let { throw NwcException(it.code, it.message) }
                 reply.result ?: JsonNull
             } finally {
+                publish?.cancel()
                 response.cancel()
                 relay.unsubscribe(subId)
             }
