@@ -17,10 +17,13 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.filterIsInstance
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.onCompletion
-import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.onSubscription
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
@@ -59,14 +62,16 @@ class NwcClient(val uri: NwcUri, http: OkHttpClient, private val infoTimeoutMs: 
     /**
      * payment_received / payment_sent notifications, on the one kind matching the negotiated
      * encryption (23197 NIP-44, else 23196 NIP-04) like @getalby/sdk: a wallet that publishes
-     * every notification on both kinds would otherwise deliver each payment twice.
+     * every notification on both kinds would otherwise deliver each payment twice. Throws when the relay closes the
+     * subscription: nothing would arrive on it any more, so the collector has to start over.
      */
     override fun notifications(): Flow<NwcNotification> {
         // Same wallet + client key → same id: a second collector shares the REQ (refcounted) instead of opening another.
         val subId = "ntf-" + keys.pubkey.take(8) + uri.walletPubkey.take(8)
-        return relay.messages
-            .onStart {
-                val kind = if (encryption() == Enc.NIP44) 23197 else 23196
+        return flow {
+            val kind = if (encryption() == Enc.NIP44) 23197 else 23196
+            // onSubscription, not onStart: an answer to the REQ can't slip in before we're listening.
+            emitAll(relay.messages.onSubscription {
                 relay.subscribe(subId, buildJsonObject {
                     putJsonArray("kinds") { add(JsonPrimitive(kind)) }
                     putJsonArray("authors") { add(JsonPrimitive(uri.walletPubkey)) }
@@ -75,6 +80,10 @@ class NwcClient(val uri: NwcUri, http: OkHttpClient, private val infoTimeoutMs: 
                     put("since", System.currentTimeMillis() / 1000 - 60)
                 })
             }
+            .onEach { if (it is Relay.Msg.Closed && it.subId == subId) throw RelayException("The relay closed the subscription") }
+            // Closed by the relay: it's gone already, and a collector that started over may hold a new one by this id.
+            .onCompletion { if (it !is RelayException) relay.unsubscribe(subId) })
+        }
             .filterIsInstance<Relay.Msg.Event>()
             .mapNotNull { msg ->
                 if (msg.subId != subId || msg.event.pubkey != uri.walletPubkey) return@mapNotNull null
@@ -87,7 +96,6 @@ class NwcClient(val uri: NwcUri, http: OkHttpClient, private val infoTimeoutMs: 
                     Trail.add("nwc", "notify ${it.type} kind=${msg.event.kind} ev=${msg.event.id.take(8)} hash=${it.tx.paymentHash.take(8)}")
                 }
             }
-            .onCompletion { relay.unsubscribe(subId) }
             .flowOn(Dispatchers.Default)
     }
 

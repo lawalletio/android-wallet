@@ -67,6 +67,8 @@ class Relay(val url: String, private val http: OkHttpClient, private val scope: 
     sealed interface Msg {
         data class Event(val subId: String, val event: NostrEvent) : Msg
         data class Eose(val subId: String) : Msg
+        /** The relay dropped this subscription and it won't be sent again: whoever listens on it must subscribe anew. */
+        data class Closed(val subId: String) : Msg
     }
 
     internal val _connected = MutableStateFlow(false) // internal: tests drive it without a handshake
@@ -224,12 +226,13 @@ class Relay(val url: String, private val http: OkHttpClient, private val scope: 
                 val subId = arr.getOrNull(1)?.jsonPrimitive?.contentOrNull ?: return
                 val reason = arr.getOrNull(2)?.jsonPrimitive?.contentOrNull ?: ""
                 Trail.add("relay", "closed sub: ${reason.substringBefore(':')}", error = true)
-                synchronized(lock) {
+                val gone = synchronized(lock) {
                     val s = subs[subId] ?: return
                     s.sent = false // still wanted: queued again for the next flush
                     if (isTooMany(reason)) maxSubs = (subs.values.count { it.sent }).coerceAtLeast(1)
-                    else if (!isRateLimit(reason)) subs.remove(subId) // refused for good (auth, invalid…)
+                    (!isTooMany(reason) && !isRateLimit(reason)).also { if (it) subs.remove(subId) } // auth, invalid, relay error…
                 }
+                if (gone) _messages.tryEmit(Msg.Closed(subId))
                 if (isRateLimit(reason)) throttle()
                 flush()
             }
