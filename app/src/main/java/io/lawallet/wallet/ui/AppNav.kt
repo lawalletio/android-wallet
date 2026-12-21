@@ -469,7 +469,8 @@ private fun AppNavHost(container: AppContainer, loggedIn: Boolean) {
         Intents.routes.receiveAsFlow().collect { r ->
             // Already there: even launchSingleTop swaps in a fresh copy of the screen (state lost, a fade).
             if (nav.currentDestination?.route == r) return@collect
-            if (loggedIn || r.startsWith("activate/")) nav.navigate(r) { launchSingleTop = true }
+            // Read now: this collector outlives a login (restarting it could drop a route it had already taken).
+            if (container.session.auth.value == AuthState.LoggedIn || r.startsWith("activate/")) nav.navigate(r) { launchSingleTop = true }
         }
     }
     LaunchedEffect(loggedIn) {
