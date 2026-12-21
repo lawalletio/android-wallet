@@ -24,6 +24,8 @@ class FakeTokenChain(override val network: TokenNetwork) : TokenChain {
     val perTransfer: BigInteger = when (network) { TokenNetwork.TRON -> BigInteger.valueOf(6_500_000); TokenNetwork.POLYGON -> BigInteger.TEN.pow(16) }
     val txs = CopyOnWriteArrayList<TokenTx>()
     val sent = CopyOnWriteArrayList<Quote>()
+    /** Set: a send goes out, but its answer waits for this. */
+    @Volatile var hold: kotlinx.coroutines.CompletableDeferred<Unit>? = null
 
     override suspend fun balances(address: String) = Balances(usdt, native)
     override suspend fun feeModel(address: String) = FeeModel(perTransfer, price = when (network) { TokenNetwork.TRON -> BigInteger.valueOf(100); TokenNetwork.POLYGON -> BigInteger.TEN.pow(11) })
@@ -38,7 +40,9 @@ class FakeTokenChain(override val network: TokenNetwork) : TokenChain {
         sent += quote
         usdt -= quote.amount
         native -= quote.fee + (quote.value ?: java.math.BigInteger.ZERO)
-        return "fake-tx-${sent.size}"
+        val txid = "fake-tx-${sent.size}"
+        hold?.await()
+        return txid
     }
     override suspend fun status(txid: String) = Status(TxState.CONFIRMED, perTransfer)
     override suspend fun history(address: String, since: Long?) = History(txs.toList(), null)

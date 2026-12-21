@@ -3,6 +3,7 @@ package io.lawallet.wallet.core
 import io.lawallet.wallet.core.nwc.Relay
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import okhttp3.OkHttpClient
@@ -78,5 +79,19 @@ class RelaySubsTest {
         assertTrue(Relay.backoffMs(50, mid) in 22_500L..37_500L)
         assertTrue(Relay.isRateLimit("rate-limited: slow down"))
         assertTrue(Relay.isTooMany("too many subscriptions"))
+    }
+
+    // regression: 1a9e469 fix(relay): subscribe again when the relay closes a subscription
+    @Test fun regression_1a9e469_tellsListenersWhenTheRelayDropsASub() {
+        val r = relay()
+        val seen = mutableListOf<Relay.Msg>()
+        val job = CoroutineScope(Dispatchers.Unconfined).launch { r.messages.collect { seen += it } }
+        r.subscribe("a", filter(1))
+        r.subscribe("b", filter(2))
+        r.onFrame("""["CLOSED","a","rate-limited: slow down"]""") // still wanted: sent again later
+        assertEquals(emptyList<Relay.Msg>(), seen)
+        r.onFrame("""["CLOSED","b","error: shutting down"]""")
+        assertEquals(listOf<Relay.Msg>(Relay.Msg.Closed("b")), seen)
+        job.cancel()
     }
 }

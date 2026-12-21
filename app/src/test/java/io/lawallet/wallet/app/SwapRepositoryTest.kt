@@ -4,10 +4,19 @@ import android.app.Application
 import io.lawallet.wallet.core.api.BankAccount
 import io.lawallet.wallet.core.api.BankOwner
 import io.lawallet.wallet.core.api.CurrentUser
+import io.lawallet.wallet.core.api.Swap
+import io.lawallet.wallet.core.FakeNwcWallet
+import io.lawallet.wallet.core.ln.InvoiceAmountException
+import io.lawallet.wallet.testing.FakeInstance
+import kotlinx.coroutines.async
+import okhttp3.mockwebserver.MockResponse
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -22,7 +31,12 @@ class SwapRepositoryTest {
     private val h = RepoHarness()
     private val swaps by lazy { SwapRepository(h.context, h.session, h.prefs, h.wallet, h.scope) }
 
-    @After fun tearDown() = h.close()
+    private var fake: FakeNwcWallet? = null
+
+    @After fun tearDown() {
+        h.close()
+        fake?.let { it.dropConnections(); runCatching { it.server.shutdown() } }
+    }
 
     private val ana = BankAccount("0000003100010000000001", alias = "Ana.MP", bank = "Mercado Pago", owners = listOf(BankOwner("F", "27123456784", "Ana Pérez")))
     private val beto = BankAccount("0170000000000000000002", alias = "beto.galicia", bank = "Galicia")
@@ -110,5 +124,56 @@ class SwapRepositoryTest {
         assertEquals("o1", swaps.byHash("tx2")?.id)
         // Kept across restarts.
         assertEquals(OnchainPayin("tx2", "w1", true), SwapRepository(h.context, h.session, h.prefs, h.wallet, h.scope).payins.value["o1"])
+    }
+
+    /** Logged in on a fake wallet, with an order for 1,000 sats whose invoice is for [msat]. */
+    private fun paying(msat: Long): Pair<FakeNwcWallet, Swap> = runBlocking {
+        val f = FakeNwcWallet(nip44 = true).start().also { fake = it }
+        h.login(CurrentUser("u1", effectiveNwcString = f.connectionString))
+        eventually(message = "wallet connected") { h.wallet.client.value != null }
+        f to Swap(id = "p1", provider = "wapu", amountSats = 1_000, bolt11 = msatInvoice(msat), createdAt = "2026-11-20T00:00:00Z")
+    }
+
+    private fun msatInvoice(msat: Long) = FakeInstance.invoice(msat / 1000, extraMsat = msat % 1000)
+
+    // regression: 82ce7ae fix(payments): check the invoice is for the confirmed amount
+    @Test fun regression_82ce7ae_anOrderIsOnlyPaidForTheSatsItShows() {
+        // The server shows whole sats: the msats it rounds away are fine.
+        val (wallet, order) = paying(1_000_999)
+        h.instance.on("POST /api/wallet/swaps/p1/paid", """{"id":"p1","provider":"wapu","status":"COMPLETED","createdAt":"2026-11-20T00:00:00Z"}""")
+        for (msat in listOf(1_001_000L, 999_999L, 0L)) assertThrows("$msat", InvoiceAmountException::class.java) {
+            runBlocking { swaps.pay(order.copy(bolt11 = msatInvoice(msat))) }
+        }
+        assertEquals(emptyList<String>(), wallet.payRequests)
+        assertEquals("COMPLETED", runBlocking { swaps.pay(order) }.status)
+        assertEquals(listOf(order.bolt11), wallet.payRequests)
+    }
+
+    // regression: 89aab39 fix(cashout): clear orders and recipients from memory on logout
+    @Test fun regression_89aab39_ordersAndRecipientsLeaveMemory() {
+        loggedIn()
+        order(ana, "Ana", id = "s1", hash = "abc")
+        swaps.paidOnchain("s1", OnchainPayin("tx1", "w1"))
+        h.session.logout()
+        eventually(message = "cleared") { swaps.swaps.value.isEmpty() && swaps.recipients.value.isEmpty() && swaps.payins.value.isEmpty() }
+        assertNull(swaps.byHash("abc"))
+        assertEquals(emptyList<BankRecipient>(), swaps.matching("ana"))
+    }
+
+    @Test fun regression_89aab39_aLateAnswerIsNotKept() {
+        loggedIn()
+        order(ana, "Ana", id = "s1")
+        val asked = CountDownLatch(1); val answer = CountDownLatch(1)
+        h.instance.routes["GET /api/wallet/swaps/s1"] = {
+            asked.countDown(); answer.await(10, TimeUnit.SECONDS)
+            MockResponse().setBody("""{"id":"s1","provider":"wapu","destination":"x","createdAt":"2026-11-20T00:00:00Z"}""")
+        }
+        val late = h.scope.async { runCatching { swaps.refresh("s1") } }
+        assertTrue(asked.await(10, TimeUnit.SECONDS))
+        h.session.logout()
+        eventually(message = "cleared") { swaps.swaps.value.isEmpty() }
+        answer.countDown()
+        assertTrue(runBlocking { late.await() }.isFailure)
+        assertEquals(emptyList<Swap>(), swaps.swaps.value)
     }
 }
