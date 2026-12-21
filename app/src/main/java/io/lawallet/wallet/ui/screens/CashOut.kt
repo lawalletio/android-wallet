@@ -80,6 +80,7 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import io.lawallet.wallet.R
+import io.lawallet.wallet.app.OnchainException
 import io.lawallet.wallet.app.FlowStore
 import io.lawallet.wallet.app.OnchainDraft
 import io.lawallet.wallet.app.OnchainPayin
@@ -680,8 +681,12 @@ private fun OnchainCashOutReview(f: FlowStore.CashOut, order: Swap, account: Ban
     val expired = leftMs != null && leftMs <= 0
     // The most Bull Bitcoin's input may take from our change: one input's worth at our rate.
     val joinFee = d?.takeIf { joins }?.let { dr -> w.script?.let { ceil(dr.feeRate * Payjoin.inputVbytes(it)).toLong() } }
+    // Only the wallet's own refusals come before the broadcast. After any other error the transaction may be out: the
+    // order stays (it ends by itself if nobody pays it), and a retry sends the same transaction, never a second one.
+    var maybeSent by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(run.error) { if (run.error != null && run.error !is OnchainException) maybeSent = true }
     fun leave() {
-        if (!done) c.scope.launch { c.swaps.cancel(order.id) }
+        if (!done && !maybeSent) c.scope.launch { c.swaps.cancel(order.id) }
         c.flow.cashOut = f.copy(order = null)
         nav.popBackStack()
     }
@@ -726,13 +731,13 @@ private fun OnchainCashOutReview(f: FlowStore.CashOut, order: Swap, account: Ban
             SettingsGroup {
                 val others = payingWallets(c, Chain.MAINNET).count { !it.watchOnly && !it.multisig } > 1
                 SettingsRow(
-                    stringResource(R.string.onchain_send_from), if (others && !paying) ({ picking = true }) else null, Modifier.testTag("cashout-onchain-wallet"),
+                    stringResource(R.string.onchain_send_from), if (others && !paying && !maybeSent) ({ picking = true }) else null, Modifier.testTag("cashout-onchain-wallet"),
                     leading = { OnchainMark(w, 32) }, value = w.name, trailing = if (others) null else ({}),
                 )
             }
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 FieldCaption(stringResource(R.string.send_networkFee))
-                FeeTiers(fees, tier, { tier = it }, custom, { custom = it })
+                FeeTiers(fees, tier, { if (!maybeSent) tier = it }, custom, { if (!maybeSent) custom = it })
                 if (feesResult?.isFailure == true) FeesRetry { feesAttempt++ }
             }
             Column(Modifier.fillMaxWidth().card().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -742,7 +747,14 @@ private fun OnchainCashOutReview(f: FlowStore.CashOut, order: Swap, account: Ban
                 if (joinFee != null && joinFee > 0) KeyValueRow(stringResource(R.string.onchain_payjoin_fee), stringResource(R.string.onchain_payjoin_feeUpTo, Currencies.formatSats(joinFee)))
                 KeyValueRow(stringResource(R.string.onchain_send_total), d?.let { stringResource(R.string.common_sats, Currencies.formatSats(it.amount + it.fee)) } ?: "…")
             }
-            ErrorText(if (mismatch) stringResource(R.string.swap_amountMismatch) else onchainError(run.error ?: draft?.exceptionOrNull()), Modifier.fillMaxWidth())
+            ErrorText(
+                when {
+                    maybeSent && !paying -> stringResource(R.string.pay_maybeSent)
+                    mismatch -> stringResource(R.string.swap_amountMismatch)
+                    else -> onchainError(run.error ?: draft?.exceptionOrNull())
+                },
+                Modifier.fillMaxWidth(),
+            )
             if (expired && !paying && !done) LwButton(stringResource(R.string.swap_newQuote), { leave() }, Modifier.fillMaxWidth(), BtnVariant.Glass)
             Spacer(Modifier.height(4.dp))
         }
