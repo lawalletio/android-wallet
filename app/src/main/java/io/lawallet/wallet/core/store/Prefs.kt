@@ -26,7 +26,10 @@ import kotlinx.serialization.builtins.serializer
 /** Settings → Locking. [onStartup]: cold start only; [onAccess]: every time the app comes to the front. [paymentsMinSats]: payments from this amount up ask for the device lock (0 = all). */
 @Serializable data class LockPrefs(val onStartup: Boolean = false, val onAccess: Boolean = false, val sensitive: Boolean = false, val payments: Boolean = false, val paymentsMinSats: Long = 0)
 /** Payments → NFC taps: an invoice tapped by NFC under [maxSats] pays without the swipe. */
-@Serializable data class NfcAutoPay(val enabled: Boolean = false, val maxSats: Long = 1000)
+@Serializable data class NfcAutoPay(val enabled: Boolean = false, val maxSats: Long = 1000) {
+    /** What a day's taps can add up to without a swipe (the setting's text says it too). */
+    val dailySats get() = maxSats * 5
+}
 @Serializable data class Contact(val address: String, val name: String? = null, val picture: String? = null, val savedAt: Long = 0)
 
 /** Small typed wrapper over SharedPreferences — the Android twin of the web wallet's localStorage keys. */
@@ -37,6 +40,11 @@ class Prefs(context: Context) {
     var instanceUrl: String
         get() = sp.getString("instance", null) ?: BuildConfig.DEFAULT_INSTANCE
         set(v) = sp.edit { putString("instance", v) }
+
+    /** "<instance> <origin>": the other origin the user lets logins to that instance be signed for. */
+    var trustedOrigin: String?
+        get() = sp.getString("trusted-origin", null)
+        set(v) = sp.edit { putString("trusted-origin", v) }
 
     var loginMethod: String?
         get() = sp.getString("login-method", null)
@@ -118,6 +126,13 @@ class Prefs(context: Context) {
         sp.getString("nfc-autopay", null)?.let { runCatching { json.decodeFromString(NfcAutoPay.serializer(), it) }.getOrNull() } ?: NfcAutoPay(),
     )
     val nfcAutoPay: StateFlow<NfcAutoPay> = _nfcAutoPay
+    /** Counts [sats] towards [day]'s auto-pays; false (nothing counted) when they'd go past [NfcAutoPay.dailySats]. */
+    @Synchronized fun reserveNfcAutoPay(sats: Long, day: Long = java.time.LocalDate.now().toEpochDay()): Boolean {
+        val spent = sp.getString("nfc-autopay-spent", null)?.split(':')?.takeIf { it[0] == "$day" }?.get(1)?.toLongOrNull() ?: 0L
+        if (spent + sats > _nfcAutoPay.value.dailySats) return false
+        sp.edit { putString("nfc-autopay-spent", "$day:${spent + sats}") }
+        return true
+    }
     fun setNfcAutoPay(v: NfcAutoPay) { _nfcAutoPay.value = v; sp.edit { putString("nfc-autopay", json.encodeToString(NfcAutoPay.serializer(), v)) } }
 
     /** Opt-in crash reporting (docs/monitoring-plan.md). Device-level: survives logout. Forced on in beta builds;
@@ -214,7 +229,7 @@ class Prefs(context: Context) {
 
     /** Logout: wipes everything except the instance and display preferences (session-cache.ts). */
     fun clearSession() {
-        val keep = setOf("instance", "payment-sound", "currencies", "bg-listener", "slide-to-pay", "bunker-relays", "lncurl-provider") + DIAGNOSTICS_KEYS
+        val keep = setOf("instance", "trusted-origin", "payment-sound", "currencies", "bg-listener", "slide-to-pay", "bunker-relays", "lncurl-provider") + DIAGNOSTICS_KEYS
         sp.edit { sp.all.keys.filter { it !in keep }.forEach { remove(it) } }
         _destinations.value = emptyMap()
         _lock.value = LockPrefs()
@@ -223,7 +238,7 @@ class Prefs(context: Context) {
 
     /** Instance switch: the session and every per-instance cache go; the key stays. */
     fun clearInstanceCaches() {
-        val keep = setOf("instance", "payment-sound", "currencies", "bg-listener", "slide-to-pay", "login-method", "signer-secret", "ext-signer-pubkey", "ext-signer-pkg", "bunker", "bunker-relays", "lock", "nfc-autopay", "lncurl-provider") + DIAGNOSTICS_KEYS
+        val keep = setOf("instance", "payment-sound", "currencies", "bg-listener", "slide-to-pay", "login-method", "signer-secret", "ext-signer-pubkey", "ext-signer-pkg", "bunker", "bunker-relays", "lock", "nfc-autopay", "nfc-autopay-spent", "lncurl-provider") + DIAGNOSTICS_KEYS
         sp.edit { sp.all.keys.filter { it !in keep && !it.startsWith("settings:") }.forEach { remove(it) } }
         _destinations.value = emptyMap()
     }

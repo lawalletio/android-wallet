@@ -603,7 +603,7 @@ fun UsdtWalletScreen(id: String) {
         LwBottomSheet({ keyShown = null }, "usdt-key-sheet") {
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).navigationBarsPadding().padding(bottom = 16.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 DialogTitle(stringResource(R.string.onchain_privateKey))
-                QrDisplay(key, null)
+                QrDisplay(key, null, sensitive = true)
                 Txt(key, Modifier.fillMaxWidth().glass(LwShape.Control, GlassLevel.Thin).padding(12.dp), size = 12.sp, mono = true, lineHeight = 17.sp)
             }
         }

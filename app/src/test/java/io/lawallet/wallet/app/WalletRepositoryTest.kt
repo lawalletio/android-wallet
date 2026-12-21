@@ -223,4 +223,35 @@ class WalletRepositoryTest {
         f.closeSubs(23197)
         deliver(f, FakeNwcWallet.tx("incoming", 5000, "after-close"))
     }
+
+    // regression: 518896a fix(wallet): drop replies from a wallet that is no longer in use
+    @Test fun regression_518896a_aLateReplyFromTheLastWalletIsNotShownNorCachedAsThisOnes() = runBlocking {
+        val (a, _) = fakeWallet()
+        val (b, bKey) = fakeWallet()
+        b.balanceMsat = 5_000_000
+        b.holdActivity = true // b's own rows never arrive: anything shown is a's
+        h.login(me.copy(effectiveNwcString = a.connectionString))
+        eventually { h.wallet.client.value != null }
+        h.wallet.refreshBalance()
+        a.holdBalance = true; a.holdActivity = true
+        val late = listOf(
+            h.scope.async { h.wallet.refreshBalance() },
+            h.scope.async { h.wallet.refreshActivity() },
+            h.scope.async { h.wallet.page(null) },
+        )
+        eventually(message = "a was asked") { a.heldBalances.size >= 3 }
+
+        h.instance.on("GET /api/users/me", io.lawallet.wallet.core.api.LaWalletApi.json.encodeToString(CurrentUser.serializer(), me.copy(effectiveNwcString = b.connectionString)))
+        h.session.refreshMe()
+        eventually(message = "on b") { connectedTo() == b.walletKeys.pubkey }
+        h.wallet.refreshBalance()
+        assertEquals(5_000L, h.wallet.balance.value)
+        a.releaseBalances()
+        withTimeout(10_000) { late.forEach { it.await() } }
+
+        assertEquals(5_000L, h.wallet.balance.value)
+        assertEquals(5_000L, h.prefs.cachedBalance(bKey))
+        assertEquals(emptyList<Any>(), h.wallet.recent.value)
+        assertNull(h.prefs.activityCache(bKey))
+    }
 }

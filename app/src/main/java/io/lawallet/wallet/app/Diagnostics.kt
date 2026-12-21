@@ -357,7 +357,7 @@ object Diagnostics {
     private fun watch(context: Context, c: AppContainer) {
         c.scope.launch { c.session.auth.collect { Trail.add("session", "auth=${it.name.lowercase()}" + if (it == AuthState.LoggedIn) " method=${c.session.loginMethod}" else "") } }
         c.scope.launch { c.wallet.client.map { it != null }.distinctUntilChanged().collect { Trail.add("wallet", if (it) "client ready" else "no client") } }
-        c.scope.launch { c.wallet.relayError.filterNotNull().distinctUntilChanged().collect { Trail.add("wallet", "error: $it", error = true) } }
+        c.scope.launch { c.wallet.relayError.filterNotNull().map(::errorKind).distinctUntilChanged().collect { Trail.add("wallet", "error: $it", error = true) } }
         c.scope.launch { c.wallet.notices.collect { Trail.add("payment", it.type) } } // the type only — never the amount
         c.scope.launch { c.prefs.backgroundListener.collect { Trail.add("app", "listener ${if (it) "on" else "off"}") } }
         ProcessLifecycleOwner.get().lifecycle.addObserver(LifecycleEventObserver { _, event ->
@@ -388,4 +388,13 @@ object Diagnostics {
     private const val MAX_AGE_MS = 25 * 24 * 3600_000L
 
     private val ABNORMAL = setOf("signaled", "low_memory", "crash", "crash_native", "anr", "initialization_failure", "excessive_resource_usage", "freezer", "other")
+}
+
+/** A connection error as a category: its text can name a host, or be whatever the wallet service wrote. */
+internal fun errorKind(message: String): String = when {
+    Regex("resolve host|no address associated", RegexOption.IGNORE_CASE) in message -> "dns"
+    Regex("timed? ?out|timeout|in time", RegexOption.IGNORE_CASE) in message -> "timeout"
+    Regex("ssl|certif|handshake|trust anchor", RegexOption.IGNORE_CASE) in message -> "tls"
+    Regex("connect|reset|abort|closed|unreachable|broken pipe|unavailable", RegexOption.IGNORE_CASE) in message -> "connection"
+    else -> "other"
 }

@@ -120,7 +120,7 @@ class FakeNwcWallet(private val nip44: Boolean) : WebSocketListener() {
         else buildJsonObject { put("result_type", method); put("error", buildJsonObject { put("code", error); put("message", if (error == "INSUFFICIENT_BALANCE") "Not enough sats" else error) }) }
         val reply = NostrEvent.sign(walletKeys, 23195, encrypt(body.toString()), listOf(listOf("p", clientKeys.pubkey), listOf("e", ev.id)))
         val publish = { publishReply(ev.id, reply) }
-        if (method == "get_balance" && holdBalance) heldBalances += publish
+        if (method == "get_balance" && holdBalance || method == "list_transactions" && holdActivity) heldBalances += publish
         else if (method == "pay_invoice" && holdPayments) heldPayments += publish
         else publish()
     }
@@ -141,6 +141,8 @@ class FakeNwcWallet(private val nip44: Boolean) : WebSocketListener() {
 
     /** True: get_balance answers (with the balance at the time it was asked) wait for [releaseBalances], like a slow wallet. */
     @Volatile var holdBalance = false
+    /** The same for list_transactions; [releaseBalances] sends those too. */
+    @Volatile var holdActivity = false
     val heldBalances = CopyOnWriteArrayList<() -> Unit>()
     fun releaseBalances() { heldBalances.toList().also { heldBalances.clear() }.forEach { it() } }
 

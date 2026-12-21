@@ -290,42 +290,48 @@ class WalletRepository(
         read.await()
     }
 
+    /** What [c] answers is dropped once another wallet is in use: it would show, and be cached, as that one's. */
     private suspend fun readBalance(c: Wallet) {
         try {
             val sats = c.getBalanceMsat() / 1000
+            if (c !== _client.value) return
             _balance.value = sats
             _error.value = null
             silentStrikes = 0; _silent.value = false
             nwcKey?.let { prefs.setCachedBalance(it, sats) }
         } catch (e: Exception) {
+            if (c !== _client.value) return
             _error.value = e.message ?: "Wallet relay unavailable"
             // ponytail: two strikes, so one slow answer doesn't suggest destroying a wallet; tune if it flags live ones.
-            if (e is NwcException && c === _client.value && ++silentStrikes >= 2) _silent.value = true
-        } finally {
-            _balanceLoading.value = false
+            if (e is NwcException && ++silentStrikes >= 2) _silent.value = true
         }
+        _balanceLoading.value = false
     }
 
     suspend fun refreshActivity(): List<Tx> {
         val c = _client.value ?: return emptyList()
         return runCatching { c.listTransactions(limit = 25).map(Tx::from) }
-            .onSuccess { merge(it) }
-            .getOrDefault(_recent.value)
+            .onSuccess { merge(it, c) }
+            .getOrNull()?.takeIf { c === _client.value } ?: _recent.value
     }
 
     suspend fun page(until: Long?, limit: Int = 25): List<Tx> {
         val c = _client.value ?: return emptyList()
-        return c.listTransactions(limit = limit, until = until).map(Tx::from).also { merge(it) }
+        val txs = c.listTransactions(limit = limit, until = until).map(Tx::from)
+        return if (merge(txs, c)) txs else emptyList()
     }
 
     fun findTx(paymentHash: String) = _recent.value.firstOrNull { it.paymentHash == paymentHash }
 
-    private fun merge(txs: List<Tx>) {
+    /** Adds [from]'s [txs] to the activity shown. False (nothing added) when another wallet is in use by now. */
+    private fun merge(txs: List<Tx>, from: Wallet): Boolean {
+        if (from !== _client.value) return false
         val merged = mergeActivity(txs, _recent.value)
         // Every Home visit refetches the same page: skip re-encoding up to 200 txs on the main thread.
-        if (merged == _recent.value) return
+        if (merged == _recent.value) return true
         _recent.value = merged
         nwcKey?.let { prefs.setActivityCache(it, json.encodeToString(ListSerializer(Tx.serializer()), merged)) }
+        return true
     }
 
     private suspend fun notificationLoop(c: Wallet, key: String) {
@@ -334,7 +340,7 @@ class WalletRepository(
             try {
                 c.notifications().collect { n ->
                     backoff = 1000L
-                    onPayment(key, n.type, Tx.from(n.tx))
+                    onPayment(c, key, n.type, Tx.from(n.tx))
                 }
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
@@ -353,12 +359,12 @@ class WalletRepository(
             // balance read once for the batch, not once per payment.
             ?.filter { notice(key, if (it.incoming) "payment_received" else "payment_sent", it) }
             ?.takeIf { it.isNotEmpty() }
-            ?.let { merge(it); refreshBalance() }
+            ?.let { merge(it, c); refreshBalance() }
     }
 
-    private suspend fun onPayment(key: String, type: String, tx: Tx) {
+    private suspend fun onPayment(c: Wallet, key: String, type: String, tx: Tx) {
         if (!notice(key, type, tx)) return
-        merge(listOf(tx))
+        merge(listOf(tx), c)
         refreshBalance()
     }
 
