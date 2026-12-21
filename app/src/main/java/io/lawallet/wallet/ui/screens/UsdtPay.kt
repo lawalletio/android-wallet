@@ -348,14 +348,14 @@ fun UsdtSendScreen(from: String?) {
 
 /** Who's paid, on which network. */
 @Composable
-private fun UsdtRecipientRow(w: TokenWallet, address: String, handle: String?) =
+private fun UsdtRecipientRow(w: TokenWallet, address: String, handle: String?, full: Boolean = false) =
     Row(Modifier.fillMaxWidth().card(LwShape.Panel).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
         Image(painterResource(w.network.mark), null, Modifier.size(40.dp))
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Txt(stringResource(R.string.send_to), size = 13.sp, color = Lw.Text3, maxLines = 1)
             handle?.let { Txt(it, size = 15.sp, weight = FontWeight.SemiBold, maxLines = 1) }
-            Txt(short(address), size = if (handle != null) 13.sp else 15.sp, mono = true, maxLines = 1, color = if (handle != null) Lw.Text2 else Lw.Text)
+            Txt(if (full) grouped(address) else short(address), Modifier.testTag("usdt-recipient"), size = if (handle != null) 13.sp else 15.sp, mono = true, maxLines = if (full) Int.MAX_VALUE else 1, color = if (handle != null) Lw.Text2 else Lw.Text)
         }
     }
 
@@ -430,7 +430,7 @@ fun UsdtSendReviewScreen() {
             Column(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 AmountDisplay(Usdt.format(s.amount), "USDT")
             }
-            UsdtRecipientRow(w, s.address, s.handle)
+            UsdtRecipientRow(w, s.address, s.handle, full = true)
             SettingsGroup {
                 SettingsRow(stringResource(R.string.onchain_send_from), null, Modifier.testTag("usdt-send-from"), leading = { UsdtMark(n, 32) }, value = w.name, trailing = {})
             }
