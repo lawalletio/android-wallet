@@ -8,6 +8,7 @@ plugins {
     alias(libs.plugins.baselineprofile)
     alias(libs.plugins.sentry)
     alias(libs.plugins.roborazzi)
+    alias(libs.plugins.kover)
 }
 
 // Signing: a private keystore (never committed), from keystore.properties locally or the
@@ -182,6 +183,23 @@ sentry {
 // Screenshot goldens (Roborazzi): `recordRoborazziDebug` writes them, `verifyRoborazziDebug` diffs against them.
 roborazzi {
     outputDir.set(file("src/test/screenshots"))
+}
+
+// JVM test coverage (docs/testing.md): `koverHtmlReportDebug`, `koverXmlReportDebug`, and `koverVerifyDebug`, which
+// fails when line coverage drops below the floor. Only generated code is left out.
+kover {
+    reports {
+        filters.excludes {
+            classes(
+                "org.payjoindevkit.*", "org.shrincs.*",
+                "*.BuildConfig", "*.R", "*.R$*",
+                "*$\$serializer",
+                "*.ComposableSingletons$*",
+            )
+        }
+        // A floor, not a goal: raise it as coverage grows. Whole numbers only.
+        variant("debug") { verify.rule("line coverage") { minBound(57) } }
+    }
 }
 
 androidComponents {
