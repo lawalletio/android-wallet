@@ -1,5 +1,6 @@
 package io.lawallet.wallet.app
 
+import kotlinx.coroutines.coroutineScope
 import android.app.Application
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
@@ -161,5 +162,112 @@ class SessionTest {
         val c = container()
         val keys = c.loginThrowaway()
         withTimeout(3_000) { c.session.accountPubkey.first { it == keys.pubkey } }
+    }
+
+    /** Logged in on the fake [instance] reached at a public name (localhost is exempt from the origin check). */
+    private suspend fun publicContainer(): AppContainer {
+        val http = TestContainer.localOnlyHttp().newBuilder().apply {
+            interceptors().add(0) { chain ->
+                val r = chain.request()
+                if (r.url.host != "wallet.example") chain.proceed(r)
+                else chain.proceed(r.newBuilder().url(r.url.newBuilder().scheme("http").host(instance.server.hostName).port(instance.server.port).build()).build())
+            }
+        }.build()
+        val c = TestContainer.create(context, instance, CoroutineScope(SupervisorJob() + Dispatchers.Default).also { scopes += it }, http)
+        c.session.switchInstance(PUBLIC)
+        return c
+    }
+
+    private fun advertise(origin: String) { instance.settings = instance.settings + ("endpoint" to origin) }
+
+    // regression: f9eafbd fix(session): sign logins for the server being contacted
+    @Test fun regression_f9eafbd_aLoginIsSignedForTheServerContactedNotTheOneItAdvertises() = runBlocking<Unit> {
+        advertise(OTHER)
+        val c = publicContainer()
+        c.loginThrowaway()
+        assertEquals(setOf(PUBLIC), instance.loginOrigins.toSet())
+        assertNull(c.session.originPrompt.value)
+    }
+
+    // regression: f9eafbd fix(session): sign logins for the server being contacted
+    @Test fun regression_f9eafbd_anotherOriginIsSignedForOnlyOnceTheUserTrustsIt() = runBlocking<Unit> {
+        advertise(OTHER)
+        instance.acceptedOrigin = OTHER
+        val c = publicContainer()
+        val login = async(Dispatchers.Default) { c.loginThrowaway() }
+        val prompt = withTimeout(5_000) { c.session.originPrompt.first { it != null }!! }
+        assertEquals(PUBLIC to OTHER, prompt.instance to prompt.origin)
+        assertFalse(OTHER in instance.loginOrigins)
+        prompt.answer(true)
+        withTimeout(5_000) { login.await() }
+        assertEquals(AuthState.LoggedIn, c.session.auth.value)
+        assertEquals(OTHER, instance.loginOrigins.last())
+        // Remembered: the next token needs no question.
+        c.prefs.jwt = null
+        withTimeout(5_000) { c.session.refreshMe() }
+        assertNull(c.session.originPrompt.value)
+    }
+
+    // An account saved before the check: its server only takes logins signed for its other address.
+    // regression: f9eafbd fix(session): sign logins for the server being contacted
+    @Test fun regression_f9eafbd_decliningTheOtherOriginKeepsTheAccountSignedIn() = runBlocking<Unit> {
+        val c = publicContainer()
+        c.loginThrowaway()
+        advertise(OTHER)
+        instance.acceptedOrigin = OTHER
+        c.prefs.jwt = null
+        val refresh = async(Dispatchers.Default) { runCatching { c.session.refreshMe() } }
+        withTimeout(5_000) { c.session.originPrompt.first { it != null }!! }.answer(false)
+        assertTrue(withTimeout(5_000) { refresh.await() }.exceptionOrNull() is Session.OriginDeclinedException)
+        // Not asked again by every background request, nor signed for behind the user's back.
+        assertTrue(withTimeout(5_000) { runCatching { c.session.refreshMe() } }.exceptionOrNull() is Session.OriginDeclinedException)
+        assertFalse(OTHER in instance.loginOrigins)
+        assertEquals(AuthState.LoggedIn, c.session.auth.value)
+        assertNotNull(c.session.secretHex())
+    }
+
+    @Test fun aServerOnTheLocalNetworkMayAdvertiseAnotherOriginWithoutAsking() = runBlocking<Unit> {
+        advertise(OTHER)
+        instance.acceptedOrigin = OTHER
+        val c = container()
+        c.session.refreshSettings()
+        withTimeout(5_000) { c.loginThrowaway() }
+        assertEquals(OTHER, instance.loginOrigins.last())
+    }
+
+    /** `/me` asked for on [c] and still unanswered when [change] runs. */
+    private suspend fun meAnsweredAfter(c: AppContainer, change: suspend () -> Unit) = coroutineScope {
+        fun asked() = instance.requests.count { it.path == "/api/users/me" }
+        val before = asked()
+        instance.username = "stale"
+        instance.meDelayMs = 700
+        val inFlight = async(Dispatchers.Default) { runCatching { c.session.refreshMe() } }
+        withTimeout(5_000) { while (asked() == before) delay(10) }
+        change()
+        assertTrue(inFlight.await().isFailure)
+    }
+
+    // regression: 1418a42 fix(session): drop account data that arrives after a logout or a switch
+    @Test fun regression_1418a42_anAccountAnsweredAfterLogoutIsNotRestored() = runBlocking<Unit> {
+        val c = container()
+        c.loginThrowaway()
+        meAnsweredAfter(c) { c.session.logout() }
+        assertNull(c.session.me.value)
+        assertNull(c.prefs.secretCached("me"))
+    }
+
+    // regression: 1418a42 fix(session): drop account data that arrives after a logout or a switch
+    @Test fun regression_1418a42_theOldInstancesAccountDoesNotReplaceTheNewOne() = runBlocking<Unit> {
+        val c = container()
+        c.loginThrowaway()
+        val other = newInstance().apply { username = "other" }
+        meAnsweredAfter(c) { c.session.switchInstance(other.url) }
+        assertEquals("other@${other.server.hostName}", c.session.me.value?.lightningAddress)
+        assertTrue(c.prefs.secretCached("me")!!.contains("other@"))
+    }
+
+    private companion object {
+        const val PUBLIC = "https://wallet.example"
+        const val OTHER = "https://other.example"
     }
 }

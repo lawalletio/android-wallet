@@ -1,5 +1,7 @@
 package io.lawallet.wallet.core.store
 
+import org.junit.Assert.assertTrue
+import org.junit.Assert.assertFalse
 import android.app.Application
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
@@ -76,7 +78,7 @@ class PrefsTest {
         assertEquals(
             setOf(
                 "instance", "payment-sound", "currencies", "bg-listener", "slide-to-pay", "lncurl-provider", "login-method", "signer-secret",
-                "ext-signer-pubkey", "ext-signer-pkg", "lock", "nfc-autopay", "settings:https://old.example", "crash-prompt-declined", "last-exit-ts", "exit-log", "last-anr-trace",
+                "ext-signer-pubkey", "ext-signer-pkg", "lock", "nfc-autopay", "nfc-autopay-spent", "settings:https://old.example", "crash-prompt-declined", "last-exit-ts", "exit-log", "last-anr-trace",
             ),
             sp.all.keys,
         )
@@ -103,6 +105,7 @@ class PrefsTest {
         prefs.setAddressLocked("satoshi", true)
         prefs.setLock(LockPrefs(onStartup = true))
         prefs.setNfcAutoPay(NfcAutoPay(enabled = true))
+        prefs.reserveNfcAutoPay(1)
         prefs.crashPromptDeclined = true
         prefs.lastExitTs = 1
         prefs.exitLog = listOf("exit")
@@ -119,5 +122,15 @@ class PrefsTest {
         prefs.bonusSats = 1
         prefs.selectedAddress = "alias"
         prefs.ratesJson = "{}"
+    }
+
+    // regression: 800c65b fix(nfc): treat a payment as a tap only when a tag was read
+    @Test fun regression_800c65b_autoPaysAddUpToADailyLimit() {
+        prefs.setNfcAutoPay(NfcAutoPay(enabled = true, maxSats = 1_000))
+        repeat(5) { assertTrue(prefs.reserveNfcAutoPay(900, day = 1)) }
+        assertFalse(prefs.reserveNfcAutoPay(900, day = 1))
+        assertTrue(prefs.reserveNfcAutoPay(500, day = 1)) // what's left still fits: the refusal counted nothing
+        assertFalse(Prefs(context).reserveNfcAutoPay(1, day = 1)) // nor does a restart start over
+        assertTrue(prefs.reserveNfcAutoPay(900, day = 2))
     }
 }

@@ -135,11 +135,50 @@ class Nip46Test {
         client.close()
     }
 
+    // regression: 3dc352d fix(bunker): confirm the account when a signer does not echo the secret
+    @Test fun regression_3dc352d_onlyAnEchoedSecretVouchesForTheSigner() = runBlocking {
+        for (answer in listOf("ack", "s3cret")) {
+            val b = FakeBunker(nip44 = true).start().also { bunkers += it }
+            val keys = Keys.generate()
+            val client = Nip46Client(keys, listOf(b.relayUrl), http, scope)
+            val remote = async(start = CoroutineStart.UNDISPATCHED) { client.awaitConnect("s3cret", 10_000) }
+            b.scanNostrConnect(NostrConnectUri(keys.pubkey, listOf(b.relayUrl), answer, null, null))
+            remote.await()
+            assertEquals(answer, answer == "s3cret", client.secretEchoed)
+            client.close()
+        }
+    }
+
+    // regression: 3dc352d fix(bunker): confirm the account when a signer does not echo the secret
+    @Test fun regression_3dc352d_anApprovalPageOpensOnlyOverHttps() = runBlocking {
+        for (url in listOf("http://signer.example/approve", "intent://x#Intent;end", "HTTPS://signer.example/ok")) {
+            val b = FakeBunker(nip44 = true, authUrlFirst = true, authUrl = url).start().also { bunkers += it }
+            val opened = CopyOnWriteArrayList<String>()
+            val uri = BunkerUri.parse(b.bunkerUri(null))
+            val client = Nip46Client(Keys.generate(), uri.relays, http, scope) { opened += it }.also { it.remotePubkey = uri.remotePubkey }
+            client.connect(null) // answered after the auth_url, so it has been handled by now
+            assertEquals(if (url.startsWith("HTTPS")) listOf(url) else emptyList<String>(), opened)
+            client.close()
+        }
+    }
+
+    // It is shown to the user as an npub, which only a real key has.
+    @Test fun aPublicKeyThatIsNotHexIsRefused() = runBlocking {
+        val b = FakeBunker(nip44 = true).start().also { bunkers += it }
+        b.answerPubkey = "z".repeat(64)
+        val uri = BunkerUri.parse(b.bunkerUri(null))
+        val client = Nip46Client(Keys.generate(), uri.relays, http, scope).also { it.remotePubkey = uri.remotePubkey }
+        assertTrue(runCatching { client.getPublicKey() }.exceptionOrNull() is Nip46Exception)
+        client.close()
+    }
+
     /** A relay and a NIP-46 remote signer in one. Signer key != user key, as nsec.app does it. */
-    class FakeBunker(private val nip44: Boolean, private val authUrlFirst: Boolean = false, private val rejectSecret: Boolean = false) : WebSocketListener() {
+    class FakeBunker(private val nip44: Boolean, private val authUrlFirst: Boolean = false, private val authUrl: String = "https://signer.example/approve", private val rejectSecret: Boolean = false) : WebSocketListener() {
         val server = MockWebServer()
         val signerKeys = Keys.generate()
         val userKeys = Keys.generate()
+        /** What get_public_key answers instead of [userKeys]'. */
+        @Volatile var answerPubkey: String? = null
         val methods = CopyOnWriteArrayList<String>()
         private val sockets = CopyOnWriteArrayList<WebSocket>()
         private val subs = ConcurrentHashMap<String, Pair<WebSocket, JsonObject>>()
@@ -177,12 +216,12 @@ class Nip46Test {
             val method = req["method"]!!.jsonPrimitive.content
             val params = req["params"]!!.jsonArray.map { it.jsonPrimitive.content }
             methods += method
-            if (authUrlFirst && method == "connect") reply(ev.pubkey, buildJsonObject { put("id", id); put("result", "auth_url"); put("error", "https://signer.example/approve") })
+            if (authUrlFirst && method == "connect") reply(ev.pubkey, buildJsonObject { put("id", id); put("result", "auth_url"); put("error", authUrl) })
             reply(ev.pubkey, buildJsonObject {
                 put("id", id)
                 when (method) {
                     "connect" -> if (rejectSecret) { put("result", ""); put("error", "invalid secret") } else put("result", params.getOrNull(1)?.ifEmpty { null } ?: "ack")
-                    "get_public_key" -> put("result", userKeys.pubkey)
+                    "get_public_key" -> put("result", answerPubkey ?: userKeys.pubkey)
                     "sign_event" -> {
                         val u = NostrEvent.json.parseToJsonElement(params[0]).jsonObject
                         val tags = u["tags"]!!.jsonArray.map { t -> t.jsonArray.map { it.jsonPrimitive.content } }
