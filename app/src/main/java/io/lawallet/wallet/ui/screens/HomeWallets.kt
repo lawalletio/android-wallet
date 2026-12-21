@@ -769,7 +769,7 @@ private fun WalletRevealCard(
         }
     }
     if (menu) WalletActionsSheet(
-        w, if (hidden || balance == null) null else Currencies.formatBalance(balance, code, rates),
+        w, if (hidden || balance == null) null else Currencies.formatBalance(balance, code, rates) + " " + Currencies.unitLabel(code),
         // A plugin wallet lives in its plugin: LaWallet can't sweep or rename it.
         canSweep = active && !w.isPlugin && (balance ?: 0L) > 0L,
         onDismiss = { menu = false }, onDetails = onOpen, onSweep = onSweep, onCustody = { custodySheet = true },
@@ -1078,7 +1078,7 @@ private fun WalletActionsSheet(w: RemoteWallet, balance: String?, canSweep: Bool
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
                 Txt(w.name, size = 17.sp, weight = FontWeight.SemiBold, maxLines = 1)
-                Txt(listOfNotNull(if (w.isPlugin) stringResource(R.string.plugins_wallet_kind) else if (lncurl) "LNCurl" else "NWC", balance?.let { "$it sats" }).joinToString(" · "), size = 13.sp, color = Lw.Text3, maxLines = 1)
+                Txt(listOfNotNull(if (w.isPlugin) stringResource(R.string.plugins_wallet_kind) else if (lncurl) "LNCurl" else "NWC", balance).joinToString(" · "), size = 13.sp, color = Lw.Text3, maxLines = 1)
             }
             Spacer(Modifier.width(12.dp))
             // Opens over the menu, so closing it comes back here.
