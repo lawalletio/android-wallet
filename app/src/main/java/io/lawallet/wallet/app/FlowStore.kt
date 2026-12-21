@@ -91,6 +91,8 @@ class FlowStore {
     var onchainImport: String? = null
     /** A PSBT on its way between signers (base64), for the PSBT screen. */
     var psbt: String? = null
+    /** Payments going out, or done and not yet seen by the screen that sent them (its key): see rememberAppSend. */
+    val sends = MutableStateFlow<Map<String, kotlinx.coroutines.Deferred<Result<Any>>>>(emptyMap())
 
     var send = Send()
     var receive = Receive()

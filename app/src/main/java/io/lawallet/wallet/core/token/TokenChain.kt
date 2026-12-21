@@ -13,14 +13,22 @@ interface TokenChain {
     suspend fun quote(from: String, to: String, amount: Long): Quote
     /** Withdrawing the fee coin itself: [amount] in native units, or null for all of it less the fee. Sent by [send]. */
     suspend fun quoteNative(from: String, to: String, amount: BigInteger?): Quote
-    /** Builds and signs [quote] here (never trusting the node with the recipient or amount); returns the txid. */
+    /**
+     * Builds and signs [quote] here (never trusting the node with the recipient or amount); returns the txid. Throws
+     * only when nothing was sent: a broadcast without a clear answer may have been accepted, and [status] tells.
+     */
     suspend fun send(priv: ByteArray, quote: Quote): String
     suspend fun status(txid: String): Status
+    /** Whether a transaction sent at [sentAt], over [LOST_MS] ago and still pending, was never taken and won't be. */
+    suspend fun lost(txid: String, sentAt: Long): Boolean = false
     /** USDT transfers in and out of [address]. [since]: the cursor a previous call returned (null: from now). */
     suspend fun history(address: String, since: Long?): History
     /** Whether [history] also lists fee-coin top-ups ([TokenTx.native]); if not, they're inferred from balance rises. */
     val indexesNative: Boolean get() = false
 }
+
+/** How long a transaction the network doesn't show may take before it can be [TokenChain.lost]. */
+const val LOST_MS = 5 * 60_000L
 
 data class Balances(val usdt: Long, val native: BigInteger)
 
@@ -55,7 +63,7 @@ enum class GasLevel(val bars: Int) {
 
 /** What [txs] paid in fees, in native units, and how many transfers that was (only those whose fee we know). */
 fun feesPaid(txs: List<TokenTx>): Pair<BigInteger, Int> = txs
-    .filter { !it.incoming && it.state != TxState.PENDING }
+    .filter { !it.incoming && it.native == null && it.state != TxState.PENDING }
     .mapNotNull { it.fee?.toBigIntegerOrNull() }
     .let { fees -> fees.fold(BigInteger.ZERO, BigInteger::add) to fees.size }
 
@@ -89,7 +97,8 @@ data class Status(val state: TxState, val fee: BigInteger? = null)
 
 /**
  * A USDT transfer. [amount] is signed micro-USDT: positive in, negative out. [fee] in native units (as a string).
- * [native]: set instead for a fee-coin top-up (TRX/POL in, native units); [amount] is then 0.
+ * [native]: set instead for the fee coin itself (TRX/POL, signed native units): a top-up in, a withdrawal out;
+ * [amount] is then 0. A failed transaction without a [fee] never reached the network.
  */
 @Serializable
 data class TokenTx(
@@ -101,7 +110,7 @@ data class TokenTx(
     val fee: String? = null,
     val native: String? = null,
 ) {
-    val topUp get() = native != null
+    val topUp get() = native != null && !native.startsWith("-")
     val incoming get() = amount > 0 || topUp
     /** A top-up seen only as a balance rise (no indexed history on the network): no txid to show or look up. */
     val inferred get() = txid.startsWith(INFERRED)
@@ -112,9 +121,12 @@ data class TokenTx(
 /** [next]: the cursor for the following call. */
 data class History(val txs: List<TokenTx>, val next: Long?)
 
-class TokenException(val reason: Reason, message: String? = null) : Exception(message ?: reason.name) {
+open class TokenException(val reason: Reason, message: String? = null) : Exception(message ?: reason.name) {
     enum class Reason { RPC, NO_USDT, NO_FEE, BAD_ADDRESS, SELF, REJECTED }
 }
+
+/** The node's answer never came, or made no sense: what was asked may have been done. */
+class NoAnswerException(message: String) : TokenException(Reason.RPC, message)
 
 /** The address [priv] has on this network. */
 fun TokenNetwork.addressOf(priv: ByteArray): String = TokenKeys.publicKey(priv).let { pub ->

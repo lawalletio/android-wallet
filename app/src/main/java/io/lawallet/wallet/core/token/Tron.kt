@@ -170,12 +170,24 @@ class TronChain(override val network: TokenNetwork, rpc: String, private val api
             data = transferData(TronAddress.decode(quote.to)!!.copyOfRange(1, 21), quote.amount),
             blockNum = blockNum, blockId = blockId, expiration = expiration, timestamp = now, feeLimit = quote.limit,
         )
-        val res = post("/wallet/broadcasthex", buildJsonObject { put("transaction", TronTx.signed(raw, priv).toHex()) })
-        if (res["result"]?.jsonPrimitive?.contentOrNull != "true") {
-            val msg = res["message"]?.jsonPrimitive?.contentOrNull?.let { m -> runCatching { String(m.hexToBytes()) }.getOrDefault(m) }
-            throw TokenException(if (res["code"]?.jsonPrimitive?.contentOrNull == "CONTRACT_VALIDATE_ERROR") TokenException.Reason.NO_FEE else TokenException.Reason.REJECTED, msg)
+        val txid = TronTx.txid(raw)
+        val res = try { post("/wallet/broadcasthex", buildJsonObject { put("transaction", TronTx.signed(raw, priv).toHex()) }) } catch (e: Exception) {
+            if (unanswered(e)) return txid
+            throw e
         }
-        return TronTx.txid(raw)
+        val code = res["code"]?.jsonPrimitive?.contentOrNull
+        // No code, or "other error", says nothing about whether it was taken; a duplicate says it was.
+        if (res["result"]?.jsonPrimitive?.contentOrNull != "true" && code !in setOf(null, "DUP_TRANSACTION_ERROR", "OTHER_ERROR")) {
+            val msg = res["message"]?.jsonPrimitive?.contentOrNull?.let { m -> runCatching { String(m.hexToBytes()) }.getOrDefault(m) }
+            throw TokenException(if (code == "CONTRACT_VALIDATE_ERROR") TokenException.Reason.NO_FEE else TokenException.Reason.REJECTED, msg)
+        }
+        return txid
+    }
+
+    /** It expired ([EXPIRY_MS]): the node is past that point, and it's still in no block. */
+    override suspend fun lost(txid: String, sentAt: Long): Boolean {
+        val head = http.json("$base/wallet/getnowblock", "{}", headers).jsonObject["block_header"]?.jsonObject?.get("raw_data")?.jsonObject?.get("timestamp")?.jsonPrimitive?.longOrNull
+        return head != null && head > sentAt + LOST_MS && status(txid).state == TxState.PENDING
     }
 
     override suspend fun status(txid: String): Status {

@@ -496,6 +496,8 @@
     <string name="usdt_tx_confirmed">Confirmada</string>
     <string name="usdt_tx_failed">Falló</string>
     <string name="usdt_tx_failedFee">La transferencia falló. Igual se cobró su comisión de red.</string>
+    <string name="usdt_tx_gone">Esta transferencia no está en la actividad reciente de esta billetera.</string>
+    <string name="usdt_tx_lost">Nunca llegó a la red: no se envió ni se cobró nada.</string>
     <string name="usdt_tx_explorer">Ver en el explorador</string>
     <string name="usdt_err_offline">No se pudo contactar el nodo de %1$s. Revisá tu conexión o su configuración.</string>
     <string name="usdt_err_noUsdt">No alcanzan los USDT</string>
@@ -885,6 +887,9 @@
     <string name="onchain_psbt_ready">Firmada por completo, lista para enviar</string>
     <string name="onchain_psbt_body">Escaneala con los otros firmantes (Sparrow, Nunchuk, una billetera de hardware) o compartí el archivo, y después sumá sus firmas acá.</string>
     <string name="onchain_psbt_load">Escaneá, pegá o abrí una PSBT para firmarla con este teléfono o enviarla.</string>
+    <string name="onchain_psbt_sign">Firmar con este teléfono</string>
+    <string name="onchain_psbt_check">Revisá las direcciones, los montos y la comisión antes de firmar.</string>
+    <string name="onchain_psbt_feeUnknown">Desconocida</string>
     <string name="onchain_psbt_add">Sumar firmas</string>
     <string name="onchain_psbt_file">Archivo</string>
     <string name="onchain_psbt_save">Guardar</string>

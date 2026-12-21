@@ -144,9 +144,18 @@ class EvmChain(override val network: TokenNetwork, private val rpc: String, priv
         val tx = if (quote.value != null) Eip1559(network.chainId, nonce, quote.tip, quote.maxFee, quote.gas, EvmAddress.decode(quote.to)!!, ByteArray(0), quote.value)
             else Eip1559(network.chainId, nonce, quote.tip, quote.maxFee, quote.gas, token, transferData(EvmAddress.decode(quote.to)!!, quote.amount))
         val raw = tx.sign(priv)
-        call("eth_sendRawTransaction", hex(raw))
-        return "0x" + keccak256(raw).toHex()
+        val txid = "0x" + keccak256(raw).toHex()
+        try { call("eth_sendRawTransaction", hex(raw)) } catch (e: Exception) {
+            // Refused, but maybe for being there already (a resend after a dropped connection).
+            if (!unanswered(e) && !runCatching { known(txid) }.getOrDefault(false)) throw e
+        }
+        return txid
     }
+
+    private suspend fun known(txid: String) = call("eth_getTransactionByHash", JsonPrimitive(txid)) !is JsonNull
+
+    /** Neither in a block nor waiting. Were it to land later after all, a new send has the same nonce: only one can. */
+    override suspend fun lost(txid: String, sentAt: Long) = !known(txid)
 
     override suspend fun status(txid: String): Status {
         val r = call("eth_getTransactionReceipt", JsonPrimitive(txid)).takeIf { it !is JsonNull }?.jsonObject ?: return Status(TxState.PENDING)

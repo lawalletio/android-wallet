@@ -4,6 +4,7 @@ import io.lawallet.wallet.BuildConfig
 import io.lawallet.wallet.core.btc.Chain
 import io.lawallet.wallet.core.btc.Descriptors
 import io.lawallet.wallet.core.btc.Electrum
+import io.lawallet.wallet.core.btc.ElectrumException
 import io.lawallet.wallet.core.btc.RawTx
 import io.lawallet.wallet.core.btc.SilentPayment
 import io.lawallet.wallet.core.btc.Taproot
@@ -14,6 +15,8 @@ import io.lawallet.wallet.core.nostr.toHex
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.filter
@@ -75,6 +78,8 @@ internal class SilentRepository(
         @Volatile var hashes: Map<String, String> = emptyMap()
         var synced = false
         var subscribed = false
+        /** Reported transactions that couldn't be fetched: until they are, the scan hasn't got past them. */
+        val missed = mutableSetOf<String>()
         val file get() = File(dir, "${w.id}.sp.json")
     }
 
@@ -82,7 +87,6 @@ internal class SilentRepository(
     private val handles = ConcurrentHashMap<String, Handle>()
     private val servers = ConcurrentHashMap<Chain, Electrum>()
     private val jobs = ConcurrentHashMap<Chain, List<Job>>()
-    private val times = ConcurrentHashMap<Int, Long>()
     @Volatile private var running = false
 
     fun has(id: String) = handles.containsKey(id)
@@ -194,21 +198,33 @@ internal class SilentRepository(
         val history = params.getOrNull(2) as? JsonArray ?: JsonArray(emptyList())
         val e = servers[chain] ?: return
         h.lock.withLock {
+            var failure: Exception? = null
             try {
                 for (item in history) {
                     val o = item.jsonObject
                     val txid = o["tx_hash"]?.jsonPrimitive?.contentOrNull ?: continue
                     val height = o["height"]?.jsonPrimitive?.int ?: 0
                     val tweak = o["tweak_key"]?.jsonPrimitive?.contentOrNull
-                    know(h, e, txid, height, tweak)
+                    // The connection failed: the rest would only wait for it one by one.
+                    if (failure != null && failure !is ElectrumException) { h.missed += txid; continue }
+                    try {
+                        know(h, e, txid, height, tweak)
+                        h.missed -= txid
+                    } catch (x: Exception) {
+                        currentCoroutineContext().ensureActive()
+                        h.missed += txid
+                        failure = x
+                    }
                 }
-                if (progress >= 1.0) {
+                // Not past a transaction we don't have: the next subscribe asks for it again.
+                if (progress >= 1.0 && h.missed.isEmpty()) {
                     e.tip.value?.let { tip -> h.saved = h.saved.copy(scanned = tip) }
                     h.synced = true
                 }
                 save(h)
                 rebuild(h, announce = true)
-                setState(h.w.id) { it.copy(syncing = progress < 1.0, progress = progress.toFloat().takeIf { p -> p < 1f }, error = null) }
+                failure?.let { Trail.add("silent", "fetch failed: ${it.javaClass.simpleName}", error = true) }
+                setState(h.w.id) { it.copy(syncing = progress < 1.0, progress = progress.toFloat().takeIf { p -> p < 1f }, error = failure?.javaClass?.simpleName ?: it.error.takeIf { h.missed.isNotEmpty() }) }
             } catch (x: Exception) {
                 Trail.add("silent", "scan failed: ${x.javaClass.simpleName}", error = true)
                 setState(h.w.id) { it.copy(syncing = false, error = x.javaClass.simpleName) }
@@ -220,14 +236,9 @@ internal class SilentRepository(
     private suspend fun know(h: Handle, e: Electrum, txid: String, height: Int, tweak: String?) {
         val old = h.saved.txs[txid]
         val hex = old?.hex ?: e.call("blockchain.transaction.get", JsonArray(listOf(JsonPrimitive(txid)))).jsonPrimitive.content
-        val time = if (height > 0) blockTime(e, height) ?: old?.time ?: now() else old?.time?.takeIf { it > 0 } ?: now()
+        val time = if (height > 0) e.blockTime(height) ?: old?.time ?: now() else old?.time?.takeIf { it > 0 } ?: now()
         h.saved = h.saved.copy(txs = h.saved.txs + (txid to Known(hex, height, tweak ?: old?.tweak, time)))
     }
-
-    private suspend fun blockTime(e: Electrum, height: Int): Long? = times[height] ?: runCatching {
-        val header = e.call("blockchain.block.header", JsonArray(listOf(JsonPrimitive(height)))).jsonPrimitive.content.hexToBytes()
-        (0..3).fold(0L) { acc, i -> acc or ((header[68 + i].toLong() and 0xff) shl (8 * i)) } * 1000
-    }.getOrNull()?.also { times[height] = it }
 
     /** A coin's scripthash changed (confirmed, spent, a spend replaced): its history, again. */
     private suspend fun onStatus(hash: String, status: String?) {
@@ -395,7 +406,7 @@ internal class SilentRepository(
             val privs = coins.map { SilentPayment.outputPrivate(keys, it.tweak) }
             val signed = Taproot.signAll(tx, coins.map { RawTx.Out(it.value, it.script) }, privs) { ByteArray(32).also(random::nextBytes) }
             val hex = signed.serialize().toHex()
-            val txid = e.call("blockchain.transaction.broadcast", JsonArray(listOf(JsonPrimitive(hex)))).jsonPrimitive.content
+            val txid = e.broadcast(hex, signed.txid)
             // Our change is found from our own inputs, at once: no need to wait for the server to report it.
             val tweak = SilentPayment.tweakKey(coins.zip(privs).map { (c, k) -> SilentPayment.Input(c.txid, c.vout, k, taproot = true) }).toHex()
             val replaced = draft.replaces?.let { setOf(it) }.orEmpty()

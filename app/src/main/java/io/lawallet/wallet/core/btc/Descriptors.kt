@@ -182,9 +182,12 @@ data class Bip21(val address: String, val sats: Long? = null, val label: String?
         fun parse(raw: String): Bip21? {
             val s = raw.trim()
             val body = if (s.startsWith("bitcoin:", ignoreCase = true)) s.substring(8) else if (':' in s || s.isEmpty()) return null else s
-            val params = body.substringAfter('?', "").split('&').filter { '=' in it }
-                // A `+` stays a `+` (not a space): BIP-77's `pj` fragment used it as a separator.
-                .associate { it.substringBefore('=').lowercase() to URLDecoder.decode(it.substringAfter('=').replace("+", "%2B"), "UTF-8") }
+            // Null on a malformed escape (`label=50%`), which URLDecoder throws on.
+            val params = runCatching {
+                body.substringAfter('?', "").split('&').filter { '=' in it }
+                    // A `+` stays a `+` (not a space): BIP-77's `pj` fragment used it as a separator.
+                    .associate { it.substringBefore('=').lowercase() to URLDecoder.decode(it.substringAfter('=').replace("+", "%2B"), "UTF-8") }
+            }.getOrNull() ?: return null
             // BIP-321: a silent payment address in `sp=` is preferred (more private); the address may then be empty.
             val address = params["sp"]?.takeIf { SilentPayment.isAddress(it) } ?: body.substringBefore('?').takeIf { it.isNotEmpty() } ?: return null
             // An unknown required parameter (BIP-21 `req-`) means we can't honour the request.

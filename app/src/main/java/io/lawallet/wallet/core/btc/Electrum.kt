@@ -2,6 +2,7 @@ package io.lawallet.wallet.core.btc
 
 import io.lawallet.wallet.core.diag.Perf
 import io.lawallet.wallet.core.diag.Trail
+import io.lawallet.wallet.core.nostr.hexToBytes
 import io.lawallet.wallet.core.nwc.Relay
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -11,6 +12,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -67,6 +69,7 @@ class Electrum(val url: String, private val scope: CoroutineScope, private val a
 
     private val watched: MutableSet<String> = ConcurrentHashMap.newKeySet()
     private val pending = ConcurrentHashMap<Int, CompletableDeferred<JsonElement>>()
+    private val times = ConcurrentHashMap<Int, Long>()
     private val ids = AtomicInteger()
     private val writeLock = Any()
     @Volatile private var socket: Socket? = null
@@ -91,6 +94,26 @@ class Electrum(val url: String, private val scope: CoroutineScope, private val a
         withTimeout(timeoutMs) { _connected.first { it } }
         return request(method, params, timeoutMs)
     }
+
+    /**
+     * Broadcasts a signed transaction. An error (or no answer at all) may come after the server took it, so it only
+     * throws when the server doesn't know [txid].
+     */
+    suspend fun broadcast(hex: String, txid: String): String = try {
+        call("blockchain.transaction.broadcast", JsonArray(listOf(JsonPrimitive(hex)))).jsonPrimitive.content
+    } catch (e: Exception) {
+        currentCoroutineContext().ensureActive()
+        if (knows(txid)) txid else throw e
+    }
+
+    /** Whether the server has [txid], in a block or its mempool; false too when it can't be asked. */
+    suspend fun knows(txid: String): Boolean = runCatching { call("blockchain.transaction.get", JsonArray(listOf(JsonPrimitive(txid)))) }.isSuccess
+
+    /** When the block at [height] was mined, in milliseconds (its header's own time); null when it can't be read. */
+    suspend fun blockTime(height: Int): Long? = times[height] ?: runCatching {
+        val header = call("blockchain.block.header", JsonArray(listOf(JsonPrimitive(height)))).jsonPrimitive.content.hexToBytes()
+        (0..3).fold(0L) { acc, i -> acc or ((header[68 + i].toLong() and 0xff) shl (8 * i)) } * 1000
+    }.getOrNull()?.also { times[height] = it }
 
     // ---- connection ---------------------------------------------------------------------------------------------
 
@@ -180,13 +203,16 @@ class Electrum(val url: String, private val scope: CoroutineScope, private val a
         val params = o["params"] as? JsonArray ?: return
         when ((o["method"] as? JsonPrimitive)?.contentOrNull) {
             "blockchain.headers.subscribe" -> params.firstOrNull()?.jsonObject?.get("height")?.jsonPrimitive?.int?.let { _tip.value = it }
-            "blockchain.silentpayments.subscribe" -> _silent.tryEmit(params)
+            "blockchain.silentpayments.subscribe" -> if (!_silent.tryEmit(params)) overrun()
             "blockchain.scripthash.subscribe" -> {
                 val hash = params.getOrNull(0)?.jsonPrimitive?.contentOrNull ?: return
-                _status.tryEmit(hash to params.getOrNull(1)?.jsonPrimitive?.contentOrNull)
+                if (!_status.tryEmit(hash to params.getOrNull(1)?.jsonPrimitive?.contentOrNull)) overrun()
             }
         }
     }
+
+    /** Nobody took the notifications in time and one was lost: reconnect, which asks for all of them again. */
+    private fun overrun(): Nothing = throw IOException("electrum: notifications overrun")
 
     // A socket write is network I/O: never on the caller's (possibly main) thread.
     private suspend fun send(text: String) = withContext(Dispatchers.IO) {
