@@ -163,6 +163,7 @@ class OnchainSendFlowTest : FlowTest() {
         tag("onchain-speedup").performClick()
         waitForTag("onchain-speedup-confirm")
         waitForText("New fee", substring = true)
+        settle() // BDK tells a replacement from what it replaces by when each was seen, in whole seconds
         return sent.txid
     }
 
