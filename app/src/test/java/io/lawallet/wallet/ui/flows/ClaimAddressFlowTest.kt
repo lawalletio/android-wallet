@@ -179,4 +179,47 @@ class ClaimAddressFlowTest : FlowTest() {
         assertTrue(claims().all { it.body == """{"preimage":"${"ab".repeat(32)}"}""" })
         assertTrue(rule.onAllNodes(hasTestTag("claim-pay")).fetchSemanticsNodes().isEmpty())
     }
+
+    /** Back to the name and in again, or out of the screen and in again: the instance would sell another invoice. */
+    private fun again(leave: Boolean) {
+        instance.registration = RegistrationInvoice("inv2", FakeInstance.invoice(1_001), amountSats = 1_001)
+        back()
+        waitForTag("username-input")
+        if (leave) {
+            back()
+            waitForTag("home-root")
+            Intents.routes.trySend("${R0.CLAIM}?from=addresses&bonus=0")
+            waitForTag("username-input")
+            tag("username-input").performTextInput("ana")
+        }
+        tag("claim-submit").performClick()
+        waitForTag("claim-pay")
+    }
+
+    // regression: dc10b86 fix(claim): claim an address with the payment already made after going back
+    @Test fun regression_dc10b86_goingBackAfterPayingClaimsWithTheSamePayment() {
+        for (leave in listOf(false, true)) {
+            if (!leave) {
+                instance.answer = { if (it.path == "/api/invoices/inv1/claim") instance.error(500, "Try later") else null }
+                buying()
+                tag("claim-pay").performClick()
+                waitForText("Try later")
+            }
+            again(leave)
+        }
+        instance.answer = { null }
+        tag("claim-pay").performScrollTo().performClick()
+        waitForText("Address claimed!")
+        assertEquals(listOf(price), wallet.payRequests)
+    }
+
+    @Test fun goingBackAfterARefusedPaymentAsksForANewInvoice() {
+        buying()
+        wallet.balanceMsat = 500_000
+        tag("claim-pay").performClick()
+        waitForText("Not enough sats")
+        again(leave = false)
+        waitForText("1,001", substring = true)
+        assertTrue(wallet.payRequests.isEmpty())
+    }
 }
