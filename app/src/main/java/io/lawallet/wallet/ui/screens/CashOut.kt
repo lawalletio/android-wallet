@@ -682,9 +682,9 @@ private fun OnchainCashOutReview(f: FlowStore.CashOut, order: Swap, account: Ban
     // The most Bull Bitcoin's input may take from our change: one input's worth at our rate.
     val joinFee = d?.takeIf { joins }?.let { dr -> w.script?.let { ceil(dr.feeRate * Payjoin.inputVbytes(it)).toLong() } }
     // Only the wallet's own refusals come before the broadcast. After any other error the transaction may be out: the
-    // order stays (it ends by itself if nobody pays it), and a retry sends the same transaction, never a second one.
-    var maybeSent by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(run.error) { if (run.error != null && run.error !is OnchainException) maybeSent = true }
+    // order stays (it ends by itself if nobody pays it) and can't be paid again from here, since a new draft could take
+    // other coins and pay it twice. The run keeps its error for as long as the order, also when the screen is recreated.
+    val maybeSent = run.error != null && run.error !is OnchainException
     fun leave() {
         if (!done && !maybeSent) c.scope.launch { c.swaps.cancel(order.id) }
         c.flow.cashOut = f.copy(order = null)
@@ -692,7 +692,7 @@ private fun OnchainCashOutReview(f: FlowStore.CashOut, order: Swap, account: Ban
     }
     BackHandler { if (!paying && !done) leave() }
     fun pay() {
-        val dr = d?.takeIf { !mismatch } ?: return
+        val dr = d?.takeIf { !mismatch && !maybeSent } ?: return
         run.start(scope, c.scope, { paymentGate(order.amountSats) }) {
             if (joins) {
                 // A payjoin takes up to a minute and several steps: its screen shows them, then the order.
@@ -740,7 +740,7 @@ private fun OnchainCashOutReview(f: FlowStore.CashOut, order: Swap, account: Ban
             }
             ErrorText(
                 when {
-                    maybeSent && !paying -> stringResource(R.string.pay_maybeSent)
+                    maybeSent -> stringResource(R.string.pay_maybeSent)
                     mismatch -> stringResource(R.string.swap_amountMismatch)
                     else -> onchainError(run.error ?: draft?.exceptionOrNull())
                 },
@@ -749,7 +749,7 @@ private fun OnchainCashOutReview(f: FlowStore.CashOut, order: Swap, account: Ban
             if (expired && !paying && !done) LwButton(stringResource(R.string.swap_newQuote), { leave() }, Modifier.fillMaxWidth(), BtnVariant.Glass)
             Spacer(Modifier.height(4.dp))
         }
-        val ready = d != null && !mismatch && !expired && !done
+        val ready = d != null && !mismatch && !expired && !done && !maybeSent
         PayBar(
             stringResource(R.string.swap_slideToSend), stringResource(R.string.cashOut_pay, Currencies.formatSats(order.amountSats)), ::pay, ::leave,
             enabled = ready, paying = paying, done = done, modifier = Modifier.navigationBarsPadding(),
