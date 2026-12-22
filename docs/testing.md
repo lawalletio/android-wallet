@@ -25,8 +25,10 @@ Run one class: `./gradlew testDebugUnitTest --tests 'io.lawallet.wallet.app.Sess
 - `testing/TestContainer`: a real `AppContainer` pointed at a `FakeInstance`, plus `loginThrowaway()`. On the JVM it
   installs `FakeAndroidKeyStore`, because Robolectric has no Keystore.
 
-Nothing in a test reaches a real instance, relay or wallet. Keys are throwaway (`FakeInstance.throwawaySecret()`).
-Never paste a real nsec, NWC string or address into a test: the privacy rule in `AGENTS.md` applies to tests too.
+Nothing in a test reaches a real instance, relay or wallet. `robolectric.properties` runs the tests on a plain
+`Application` for that reason: `LaWalletApp` would start the whole app against the real instance. Keys are throwaway
+(`FakeInstance.throwawaySecret()`). Never paste a real nsec, NWC string or address into a test: the privacy rule in
+`AGENTS.md` applies to tests too.
 
 Production code only bends for tests through defaults: `AppContainer(context, scope, http)`, `AppLock(…, auth)`, and
 the `internal` setter on `LaWalletApp.container`.
@@ -42,7 +44,7 @@ the `internal` setter on `LaWalletApp.container`.
 ./gradlew koverXmlReportDebug     # the same, for scripts
 ```
 
-The floor is 57% of lines, just under the 58% measured in December 2026 (it moves by a few tenths between runs). It is
+The floor is 73% of lines, just under the 73.5% measured in December 2026 (it moves by a few tenths between runs). It is
 there so coverage doesn't drop: raise it when new tests lift the total, never lower it to get a PR through.
 
 ## Screenshots
