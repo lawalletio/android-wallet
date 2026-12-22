@@ -2,28 +2,10 @@ package io.lawallet.wallet.core.auth
 
 import android.app.Activity
 import android.app.Application
-import android.content.Context
-import android.os.CancellationSignal
-import androidx.credentials.ClearCredentialStateRequest
-import androidx.credentials.CreateCredentialRequest
-import androidx.credentials.CreateCredentialResponse
-import androidx.credentials.CreatePublicKeyCredentialRequest
-import androidx.credentials.CreatePublicKeyCredentialResponse
-import androidx.credentials.CredentialManager
-import androidx.credentials.CredentialManagerCallback
-import androidx.credentials.GetCredentialRequest
-import androidx.credentials.GetCredentialResponse
-import androidx.credentials.GetPublicKeyCredentialOption
-import androidx.credentials.PrepareGetCredentialResponse
-import androidx.credentials.PublicKeyCredential
-import androidx.credentials.exceptions.ClearCredentialException
-import androidx.credentials.exceptions.CreateCredentialException
-import androidx.credentials.exceptions.GetCredentialException
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.lawallet.wallet.core.api.LaWalletApi
 import io.lawallet.wallet.core.nostr.Keys
 import io.lawallet.wallet.core.nostr.NostrEvent
-import io.lawallet.wallet.core.nostr.hexToBytes
 import io.lawallet.wallet.testing.FakeInstance
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonElement
@@ -40,7 +22,6 @@ import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.annotation.Config
 import java.util.Base64
-import java.util.concurrent.Executor
 import androidx.credentials.exceptions.CreateCredentialCancellationException
 import androidx.credentials.exceptions.CreateCredentialNoCreateOptionException
 import androidx.credentials.exceptions.GetCredentialCancellationException
@@ -76,51 +57,18 @@ class PasskeysTest {
     private val instance = FakeInstance()
     @After fun stop() = instance.close()
 
-    private val requests = mutableListOf<JsonObject>()
-    private var created: () -> String = { throw CreateCredentialCancellationException("x") }
-    private var found: () -> String = { throw GetCredentialCancellationException("x") }
-
-    private val provider = object : CredentialManager {
-        override fun createCredentialAsync(
-            context: Context, request: CreateCredentialRequest, cancellationSignal: CancellationSignal?, executor: Executor,
-            callback: CredentialManagerCallback<CreateCredentialResponse, CreateCredentialException>,
-        ) {
-            requests += json((request as CreatePublicKeyCredentialRequest).requestJson)
-            val r = try { created() } catch (e: CreateCredentialException) { return callback.onError(e) }
-            callback.onResult(CreatePublicKeyCredentialResponse(r))
-        }
-        override fun getCredentialAsync(
-            context: Context, request: GetCredentialRequest, cancellationSignal: CancellationSignal?, executor: Executor,
-            callback: CredentialManagerCallback<GetCredentialResponse, GetCredentialException>,
-        ) {
-            requests += json((request.credentialOptions.single() as GetPublicKeyCredentialOption).requestJson)
-            val r = try { found() } catch (e: GetCredentialException) { return callback.onError(e) }
-            callback.onResult(GetCredentialResponse(PublicKeyCredential(r)))
-        }
-        override fun getCredentialAsync(
-            context: Context, pendingGetCredentialHandle: PrepareGetCredentialResponse.PendingGetCredentialHandle, cancellationSignal: CancellationSignal?,
-            executor: Executor, callback: CredentialManagerCallback<GetCredentialResponse, GetCredentialException>,
-        ) = throw UnsupportedOperationException()
-        override fun prepareGetCredentialAsync(
-            request: GetCredentialRequest, cancellationSignal: CancellationSignal?, executor: Executor,
-            callback: CredentialManagerCallback<PrepareGetCredentialResponse, GetCredentialException>,
-        ) = throw UnsupportedOperationException()
-        override fun clearCredentialStateAsync(
-            request: ClearCredentialStateRequest, cancellationSignal: CancellationSignal?, executor: Executor,
-            callback: CredentialManagerCallback<Void?, ClearCredentialException>,
-        ) = throw UnsupportedOperationException()
-        override fun createSettingsPendingIntent() = throw UnsupportedOperationException()
-    }
+    private val provider = FakePasskeys()
+    private val requests get() = provider.requests
+    private var created by provider::created
+    private var found by provider::found
 
     private fun json(s: String) = NostrEvent.json.parseToJsonElement(s).jsonObject
     private operator fun JsonElement.get(vararg path: String): JsonElement? = path.fold(this as JsonElement?) { e, k -> (e as? JsonObject)?.get(k) }
 
     private val activity = Robolectric.buildActivity(Activity::class.java).get()
-    /** What a passkey's PRF answers for the app's salt; never a real one's. */
-    private val prf = "11".repeat(32).hexToBytes()
-    private val prf64 = Base64.getUrlEncoder().withoutPadding().encodeToString(prf)
-    private fun credential(ext: String) = """{"id":"cred-1","type":"public-key","response":{},"clientExtensionResults":$ext}"""
-    private val withPrf = """{"prf":{"enabled":true,"results":{"first":"$prf64"}}}"""
+    private val prf64 = Base64.getUrlEncoder().withoutPadding().encodeToString(FakePasskeys.PRF)
+    private fun credential(ext: String) = FakePasskeys.credential(ext)
+    private val withPrf = FakePasskeys.WITH_PRF
 
     private fun passkeys(verify: (FakeInstance.Req) -> MockResponse = { instance.ok("{}") }): Passkeys {
         instance.answer = {
@@ -144,7 +92,7 @@ class PasskeysTest {
     @Test fun loggingInDerivesTheWebsKeyWithoutTellingAnyone() = runBlocking {
         found = { credential(withPrf) }
         val id = passkeys().authenticate(activity)
-        assertEquals(PasskeyPrf.deriveSecretHex(prf) to "cred-1", id.secretHex to id.credentialId)
+        assertEquals(PasskeyPrf.deriveSecretHex(FakePasskeys.PRF) to "cred-1", id.secretHex to id.credentialId)
         val asked = requests.single()
         assertEquals("wallet.example", asked["rpId"]!!.jsonPrimitive.content)
         assertEquals("required", asked["userVerification"]!!.jsonPrimitive.content)
@@ -163,7 +111,7 @@ class PasskeysTest {
     @Test fun registeringProvesTheKeyAndNeverSendsWhatItsDerivedFrom() = runBlocking {
         created = { credential(withPrf) }
         val id = passkeys().register(activity, "Phone", authenticated = false)
-        val keys = Keys.fromHex(PasskeyPrf.deriveSecretHex(prf))
+        val keys = Keys.fromHex(PasskeyPrf.deriveSecretHex(FakePasskeys.PRF))
         assertEquals(keys.secretHex, id.secretHex)
         assertEquals("true", requests.single()["extensions", "credProps"]!!.jsonPrimitive.content) // the server's own are kept
 
@@ -181,7 +129,7 @@ class PasskeysTest {
     @Test fun aProviderThatDerivesNothingWhileCreatingIsAskedAgain() = runBlocking {
         created = { credential("""{"prf":{"enabled":true}}""") }
         found = { credential(withPrf) }
-        assertEquals(PasskeyPrf.deriveSecretHex(prf), passkeys().register(activity, null, authenticated = false).secretHex)
+        assertEquals(PasskeyPrf.deriveSecretHex(FakePasskeys.PRF), passkeys().register(activity, null, authenticated = false).secretHex)
         assertEquals("cred-1", requests.last()["allowCredentials"]!!.jsonArray.single()["id"]!!.jsonPrimitive.content)
         assertEquals(1, verified().size)
     }

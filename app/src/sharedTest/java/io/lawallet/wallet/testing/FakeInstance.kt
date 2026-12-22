@@ -80,6 +80,8 @@ class FakeInstance(nip44: Boolean = true) : Closeable {
     @Volatile var settings: Map<String, String> = mapOf("community_name" to "Test Community", "integration_bullbitcoin" to "true", "integration_alias" to "true")
     /** False: `me` carries no NWC string (a new account), so the app falls back to the default remote wallet. */
     @Volatile var nwcInMe = true
+    /** Anything else `me` should carry (card recovery, a transferred account…). */
+    @Volatile var adjustMe: (CurrentUser) -> CurrentUser = { it }
     @Volatile var addresses: List<WalletAddress> = listOf(WalletAddress(username, mode = "CUSTOM_NWC", remoteWalletId = "w1", remoteWalletName = "Main", isPrimary = true))
     @Volatile var remoteWallets: List<RemoteWallet> = listOf(RemoteWallet("w1", "Main", isDefault = true))
     /** NWC connection per remote wallet id (`w1` → [wallet]). */
@@ -141,7 +143,7 @@ class FakeInstance(nip44: Boolean = true) : Closeable {
             path == "/api/version" -> ok("""{"currentVersion":"test"}""")
             path == "/api/jwt" && method == "POST" && signedOrigin(req).also { loginOrigins += it } != (acceptedOrigin ?: loginOrigins.last()) -> error(401, "Invalid URL")
             path == "/api/jwt" && method == "POST" -> ok("""{"token":"${jwtFor(req)}"}""").setBodyDelay(jwtDelayMs, java.util.concurrent.TimeUnit.MILLISECONDS)
-            path == "/api/users/me" -> ok(apiJson.encodeToString(CurrentUser.serializer(), me())).setHeadersDelay(meDelayMs, java.util.concurrent.TimeUnit.MILLISECONDS)
+            path == "/api/users/me" -> ok(apiJson.encodeToString(CurrentUser.serializer(), adjustMe(me()))).setHeadersDelay(meDelayMs, java.util.concurrent.TimeUnit.MILLISECONDS)
             path == "/api/nostr/profiles" -> {
                 val wanted = apiJson.parseToJsonElement(req.body).jsonObject["pubkeys"]?.let { apiJson.decodeFromJsonElement(ListSerializer(kotlinx.serialization.serializer<String>()), it) }.orEmpty()
                 ok(buildJsonObject { put("profiles", apiJson.encodeToJsonElement(ListSerializer(NostrProfile.serializer()), wanted.mapNotNull { profiles[it] })) }.toString())
