@@ -20,10 +20,13 @@ object PaymentSound {
             if (!played.add(cueId)) return
             if (played.size > 200) played.remove(played.first())
         }
-        when (choice) {
-            "chime" -> chime()
-            "bananero" -> MediaPlayer.create(context, R.raw.bananero)?.apply { setOnCompletionListener { it.release() }; start() }
-        }
+        // The payment is in either way: a phone that can't play it (no audio track to spare) mustn't make it look failed.
+        runCatching {
+            when (choice) {
+                "chime" -> chime()
+                "bananero" -> MediaPlayer.create(context, R.raw.bananero)?.apply { setOnCompletionListener { it.release() }; start() }
+            }
+        }.onFailure { io.lawallet.wallet.app.Diagnostics.nonFatal(it) }
     }
 
     private fun chime() {
