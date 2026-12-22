@@ -208,6 +208,7 @@ class UsdtFlowTest : FlowTest() {
 
         tag("usdt-send-topup").performClick()
         waitForTag("usdt-topup-sheet")
+        waitForTag("qr-image") // drawn off the main thread: too early a shot catches the spinner
         shot("usdt_topup")
 
         // The top-up lands: the fee is quoted again and the warning goes.
