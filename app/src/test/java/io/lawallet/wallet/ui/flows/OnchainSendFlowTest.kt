@@ -2,6 +2,7 @@ package io.lawallet.wallet.ui.flows
 
 import android.content.ClipData
 import android.content.ClipboardManager
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -14,8 +15,10 @@ import io.lawallet.wallet.app.SendOutcome
 import io.lawallet.wallet.core.api.BankAccount
 import io.lawallet.wallet.core.api.BankOwner
 import io.lawallet.wallet.core.btc.Chain
+import io.lawallet.wallet.core.btc.Descriptors
 import io.lawallet.wallet.core.btc.RawTx
 import io.lawallet.wallet.core.btc.ScriptType
+import io.lawallet.wallet.core.btc.WatchKind
 import io.lawallet.wallet.core.store.LockPrefs
 import io.lawallet.wallet.testing.FakeElectrumServer
 import io.lawallet.wallet.ui.Intents
@@ -224,6 +227,72 @@ class OnchainSendFlowTest : FlowTest() {
         recreate()
         waitForTag("onchain-recipient")
         assertPaidOnce()
+    }
+
+    /** A wallet with the same coins and no key here, on the send review: it pays by PSBT, signed elsewhere. */
+    private fun coldReview(): OnchainWallet {
+        fundedWallet()
+        val keys = Descriptors.fromPhrase(("abandon ".repeat(11) + "about").split(" "), null, ScriptType.P2WPKH, Chain.MAINNET)
+        val cold = c.onchain.add(OnchainWallet(name = "Cold", script = ScriptType.P2WPKH, watch = WatchKind.DESCRIPTOR, source = keys.external, descriptors = keys))
+        waitUntil(20_000) { c.onchainWallets.state(cold.id)?.balance?.total == 100_000L }
+        c.flow.onchainSend = FlowStore.OnchainSend(cold.id, to, 30_000)
+        Intents.routes.trySend(R0.ONCHAIN_SEND_REVIEW)
+        waitForTag("onchain-create-psbt")
+        quoted()
+        return cold
+    }
+
+    /** From the review: creates the PSBT, has the phrase wallet sign it, and pastes the signed copy back. */
+    private fun signElsewhere() {
+        tag("onchain-create-psbt").performClick()
+        waitForTag("psbt-add")
+        val signed = runBlocking { c.onchainWallets.sign(w.id, c.flow.psbt!!) }
+        context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("", signed))
+        tag("psbt-add").performClick()
+        waitForTag("psbt-paste")
+        tag("psbt-paste").performScrollTo().performClick()
+        waitForTag("swipe")
+    }
+
+    // regression: 621475f fix(onchain): don't build another transaction after a PSBT's unclear broadcast
+    // Going back to the review prepared a different one with no warning: signing it paid twice.
+    @Test fun regression_621475f_anUnclearPsbtBroadcastCantPayTwice() {
+        val cold = coldReview()
+        signElsewhere()
+        server.before = { method, _ -> if (method == "blockchain.transaction.get") throw java.io.IOException("dropped") }
+        server.dropBroadcastAnswer = true
+        swipe()
+        waitUntil(60_000) { server.broadcast.size == 1 && c.flow.sends.value.isEmpty() }
+        server.before = { _, _ -> }
+        runBlocking { c.onchainWallets.refresh(cold.id) }
+        waitUntil(20_000) { c.onchainWallets.state(cold.id)!!.balance!!.total < 100_000L }
+        waitForText(context.getString(io.lawallet.wallet.R.string.pay_maybeSent))
+        back()
+        waitForTag("onchain-create-psbt")
+        quoted()
+        recreate()
+        waitForTag("onchain-create-psbt")
+        waitForText(context.getString(io.lawallet.wallet.R.string.pay_maybeSent))
+        tag("onchain-create-psbt").assertIsNotEnabled().performClick()
+        settle()
+        assertTrue(rule.onAllNodesWithTag("psbt-add", useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
+        assertEquals(1, server.broadcast.size)
+    }
+
+    // Trying again there is safe: it's the transaction that was signed, not a new one.
+    @Test fun anUnclearPsbtBroadcastIsRetriedWithTheSameTransaction() {
+        coldReview()
+        signElsewhere()
+        server.failing += "blockchain.transaction.broadcast"
+        swipe()
+        waitForText(context.getString(io.lawallet.wallet.R.string.pay_maybeSent), 60_000)
+        assertTrue(server.broadcast.isEmpty())
+        val signed = Psbt(c.flow.psbt!!).extractTx().computeTxid().toString()
+        server.failing.clear()
+        swipe()
+        waitForTag("onchain-tx-address")
+        assertEquals(listOf(signed), server.broadcast.map { it.txid })
+        assertEquals(null, c.flow.psbt)
     }
 
     @Test fun backReleasesAnUnpaidOnchainOrder() {
