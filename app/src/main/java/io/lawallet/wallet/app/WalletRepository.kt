@@ -91,7 +91,7 @@ class WalletRepository(
     private val http: OkHttpClient,
     private val scope: CoroutineScope,
 ) {
-    private companion object { const val SWITCH_DEBOUNCE_MS = 400L }
+    private companion object { const val SWITCH_DEBOUNCE_MS = 400L; const val FRESH_MS = 10_000L }
     private val json = io.lawallet.wallet.core.relaxedJson
     private val _client = MutableStateFlow<Wallet?>(null)
     val client: StateFlow<Wallet?> = _client
@@ -251,7 +251,7 @@ class WalletRepository(
                 c.connected.drop(1).filter { it }.collect { catchUp(c, key) }
             },
             scope.launch { c.lastError.collect { if (it != null && _balance.value == null) _error.value = it } },
-            scope.launch { delay(settle); refreshActivity() },
+            scope.launch { delay(settle); refreshActivityIfOld() },
         )
     }
 
@@ -308,10 +308,20 @@ class WalletRepository(
         _balanceLoading.value = false
     }
 
+    private var activityAsked: Pair<Wallet, Long>? = null
+
+    /** For opening a screen, not for after a payment: skipped when this wallet's list was asked for just now. */
+    suspend fun refreshActivityIfOld() {
+        val fresh = activityAsked?.let { (c, at) -> c === _client.value && System.currentTimeMillis() - at < FRESH_MS } == true
+        if (!fresh) refreshActivity()
+    }
+
     suspend fun refreshActivity(): List<Tx> {
         val c = _client.value ?: return emptyList()
+        activityAsked = c to System.currentTimeMillis()
         return runCatching { c.listTransactions(limit = 25).map(Tx::from) }
             .onSuccess { merge(it, c) }
+            .onFailure { activityAsked = null }
             .getOrNull()?.takeIf { c === _client.value } ?: _recent.value
     }
 

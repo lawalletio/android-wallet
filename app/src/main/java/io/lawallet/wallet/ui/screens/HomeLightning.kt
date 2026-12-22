@@ -237,7 +237,7 @@ internal fun LightningPage(current: Boolean, intro: Boolean, anchors: HomePages)
         pluginsInstalled.filter { it.enabled && it.manifest.isWallet }.forEach { launch { c.plugins.refreshAccount(it.id) } }
         fetchRemoteWallets(c, { wallets = it }, walletBalances)
         // Live while showing: every wallet is polled (failures keep the last figure). Only while the app is visible: a
-        // LaunchedEffect outlives onStop, and the field log had 93% of plugin balance reads in background, every 10 s.
+        // LaunchedEffect outlives onStop, and the field log had 93% of plugin balance reads in background.
         while (true) {
             delay(10_000)
             c.wallet.active.first { it }
@@ -378,8 +378,8 @@ internal fun LightningPage(current: Boolean, intro: Boolean, anchors: HomePages)
 
     LaunchedEffect(Unit) {
         nav.awaitSettled() // their answers repaint Home: not while it slides in (enter max was 536 ms)
-        runCatching { c.session.refreshMe() }
-        c.wallet.refreshActivity()
+        runCatching { c.session.refreshMeIfOld() }
+        c.wallet.refreshActivityIfOld()
         c.session.refreshProfile()
     }
 
