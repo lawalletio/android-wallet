@@ -7,6 +7,7 @@ import io.lawallet.wallet.app.TokenStore
 import io.lawallet.wallet.app.TokenWallet
 import io.lawallet.wallet.core.api.BankAccount
 import io.lawallet.wallet.core.api.RegistrationInvoice
+import io.lawallet.wallet.core.api.RemoteWallet
 import io.lawallet.wallet.core.api.Swap
 import io.lawallet.wallet.core.ln.Destination
 import io.lawallet.wallet.core.ln.WithdrawParams
@@ -15,8 +16,11 @@ import io.lawallet.wallet.testing.FakeInstance
 import io.lawallet.wallet.testing.FakeTokenChain
 import io.lawallet.wallet.ui.Intents
 import io.lawallet.wallet.ui.R0
+import io.lawallet.wallet.ui.screens.SweepRun
+import io.lawallet.wallet.ui.screens.Sweeps
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -174,6 +178,26 @@ class PaymentRunFlowTest : FlowTest() {
         assertEquals("one invoice, paid once", 1, wallet.payRequests.size)
         assertEquals(1, wallet.requests.count { it == "make_invoice" })
     }
+
+    // regression: b9ea97a fix(sweep): check the invoice is for the amount being moved
+    @Test fun regression_b9ea97a_aSweepIsNotPaidForAnotherAmount() {
+        wallet.invoiceExtraMsat = 1_000
+        instance.remoteWallets += RemoteWallet("w2", "Savings")
+        instance.connections += "w2" to wallet.connectionString
+        open(R0.sweep("w1", "w2"))
+        waitForTag("sweep-start")
+        waitUntil { Sweeps.current?.available != null }
+        tag("sweep-start").performClick()
+        waitForText(WRONG, substring = true)
+        assertEquals(emptyList<String>(), wallet.payRequests)
+
+        // Asked for the right amount, it goes out.
+        wallet.invoiceExtraMsat = 0
+        SweepRun(RemoteWallet("w1", "Main"), RemoteWallet("w2", "Savings")).start(c)
+        waitUntil { wallet.payRequests.isNotEmpty() }
+    }
+
+    @After fun forgetTheSweep() { Sweeps.current = null }
 
     private companion object { const val WRONG = "The invoice doesn't match the amount you confirmed" }
 }
