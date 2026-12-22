@@ -239,7 +239,7 @@ internal fun LightningPage(current: Boolean, intro: Boolean, anchors: HomePages)
         // Live while showing: every wallet is polled (failures keep the last figure). Only while the app is visible: a
         // LaunchedEffect outlives onStop, and the field log had 93% of plugin balance reads in background.
         while (true) {
-            delay(10_000)
+            delay(30_000)
             c.wallet.active.first { it }
             // One round at a time: a slow wallet (reads time out at 20–45 s) mustn't pile up reads, each holding a thread.
             kotlinx.coroutines.coroutineScope {
