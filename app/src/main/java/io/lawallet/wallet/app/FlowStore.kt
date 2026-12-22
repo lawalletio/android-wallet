@@ -91,6 +91,8 @@ class FlowStore {
         val joined: Boolean? = null,
         /** The ARS cash-out order this pays: the payjoin screen ends on the order, not a receipt. */
         val swapId: String? = null,
+        /** Its signed PSBT was broadcast with no clear answer: it may be out, so the review must not build another. */
+        val maybeSent: Boolean = false,
     )
     var onchainSend: OnchainSend? = null
     /** Wallet material the main scanner found, for onchain import to start from (consumed there). */
