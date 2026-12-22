@@ -516,6 +516,7 @@
     <string name="usdt_settings_body">Cada red se consulta a través de un nodo. Ve tus direcciones, nunca tus claves.</string>
     <string name="usdt_settings_node">Nodo</string>
     <string name="usdt_settings_apiKey">API key</string>
+    <string name="usdt_settings_apiKey_clear">Quitar API key</string>
     <string name="usdt_settings_apiKey_body">Opcional. Una key de TronGrid sube su límite de pedidos.</string>
     <string name="usdt_settings_none">Ninguna</string>
     <string name="usdt_settings_invalid">Usá una URL https://</string>
@@ -912,6 +913,9 @@
     <string name="onchain_ms_cosigners">Cofirmantes</string>
     <string name="onchain_ms_cosignerN">Cofirmante %1$d</string>
     <string name="onchain_ms_addKey">Agregar clave de cofirmante</string>
+    <string name="onchain_ms_removeKey">Quitar clave de cofirmante</string>
+    <string name="onchain_ms_fewer">Menos firmas</string>
+    <string name="onchain_ms_more">Más firmas</string>
     <string name="onchain_ms_keyBody">Pegá o escaneá la clave que un firmante exporta para multisig (P2WSH, BIP-48), con su huella y ruta.</string>
     <string name="onchain_ms_keyField">[huella/48\'/0\'/0\'/2\']xpub…</string>
     <string name="onchain_ms_keyInvalid">Eso no es una clave de cofirmante</string>

@@ -512,6 +512,7 @@
     <string name="usdt_settings_body">Each network is reached through a node. It sees your addresses, never your keys.</string>
     <string name="usdt_settings_node">Node</string>
     <string name="usdt_settings_apiKey">API key</string>
+    <string name="usdt_settings_apiKey_clear">Remove API key</string>
     <string name="usdt_settings_apiKey_body">Optional. A TronGrid key raises its rate limit.</string>
     <string name="usdt_settings_none">None</string>
     <string name="usdt_settings_invalid">Use an https:// URL</string>
@@ -909,6 +910,9 @@
     <string name="onchain_ms_cosigners">Cosigners</string>
     <string name="onchain_ms_cosignerN">Cosigner %1$d</string>
     <string name="onchain_ms_addKey">Add cosigner key</string>
+    <string name="onchain_ms_removeKey">Remove cosigner key</string>
+    <string name="onchain_ms_fewer">Fewer signatures</string>
+    <string name="onchain_ms_more">More signatures</string>
     <string name="onchain_ms_keyBody">Paste or scan the key a signer exports for multisig (P2WSH, BIP-48), with its fingerprint and path.</string>
     <string name="onchain_ms_keyField">[fingerprint/48\'/0\'/0\'/2\']xpub…</string>
     <string name="onchain_ms_keyInvalid">That isn\'t a cosigner key</string>

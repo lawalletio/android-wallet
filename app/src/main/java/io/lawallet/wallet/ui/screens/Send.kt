@@ -258,8 +258,8 @@ internal fun AddressEntry(
                             Box(Modifier.size(48.dp).testTag("recipient-paste").clickable(enabled = !loading) {
                                 val clip = context.clipboardText()
                                 if (!clip.isNullOrBlank()) { input = clip; if (accepts(clip)) submit(clip) }
-                            }, contentAlignment = Alignment.Center) { LwIcon(L.drawable.lucide_ic_clipboard, size = 20.dp, tint = Lw.Text2) }
-                            if (scan != null) Box(Modifier.size(40.dp).clickable(enabled = !loading, onClick = scan), contentAlignment = Alignment.Center) { LwIcon(L.drawable.lucide_ic_scan_qr_code, size = 20.dp, tint = Lw.Text2) }
+                            }, contentAlignment = Alignment.Center) { LwIcon(L.drawable.lucide_ic_clipboard, size = 20.dp, tint = Lw.Text2, contentDescription = stringResource(R.string.plugins_paste)) }
+                            if (scan != null) Box(Modifier.size(48.dp).clickable(enabled = !loading, onClick = scan), contentAlignment = Alignment.Center) { LwIcon(L.drawable.lucide_ic_scan_qr_code, size = 20.dp, tint = Lw.Text2, contentDescription = stringResource(R.string.shared_nav_scan)) }
                         }
                     },
                     label = prompt,

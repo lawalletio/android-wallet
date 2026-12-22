@@ -702,7 +702,7 @@ fun UsdtSettingsScreen() {
                         GroupDivider()
                         SettingsRow(stringResource(R.string.usdt_settings_apiKey), { editingKey = n }, Modifier.testTag("usdt-apikey-${n.name}"), icon = L.drawable.lucide_ic_key_round,
                             subtitle = stringResource(R.string.usdt_settings_apiKey_body), value = key?.let { "••••" + it.takeLast(4) } ?: stringResource(R.string.usdt_settings_none),
-                            trailing = key?.let { { Box(Modifier.clip(CircleShape).clickable { c.tokens.setApiKey(n, null) }.padding(6.dp).testTag("usdt-apikey-clear")) { LwIcon(L.drawable.lucide_ic_x, size = 16.dp, tint = Lw.Text2) } } })
+                            trailing = key?.let { { Box(Modifier.clip(CircleShape).clickable { c.tokens.setApiKey(n, null) }.padding(6.dp).testTag("usdt-apikey-clear")) { LwIcon(L.drawable.lucide_ic_x, size = 16.dp, tint = Lw.Text2, contentDescription = stringResource(R.string.usdt_settings_apiKey_clear)) } } })
                     }
                 }
             }

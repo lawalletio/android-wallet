@@ -1,6 +1,9 @@
 package io.lawallet.wallet.ui.components
 
 import androidx.annotation.StringRes
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.derivedStateOf
@@ -492,7 +495,12 @@ fun SwipeButton(label: String, onConfirm: () -> Unit, loading: Boolean, done: Bo
     LaunchedEffect(loading, done) { if (!loading && !done && offset.value > 0f) offset.animateTo(0f, spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMediumLow)) }
     BoxWithConstraints(
         modifier.fillMaxWidth().height(72.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.35f))
-            .glass(CircleShape, GlassLevel.Thin, tint = if (done) Lw.Success.copy(alpha = 0.25f) else null).testTag("swipe"),
+            .glass(CircleShape, GlassLevel.Thin, tint = if (done) Lw.Success.copy(alpha = 0.25f) else null).testTag("swipe")
+            // TalkBack can't drag the knob: to it this is a button, and its double tap is the swipe (the payment lock still asks).
+            .semantics(mergeDescendants = true) {
+                role = Role.Button
+                if (enabled && !loading && !done) onClick { onConfirm(); true } else disabled()
+            },
     ) {
         trackPx = constraints.maxWidth.toFloat()
         // The tone trails the knob: fades in with progress, darker at the bottom with a lit top edge so it reads as recessed.

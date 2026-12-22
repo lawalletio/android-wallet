@@ -227,7 +227,7 @@ fun BunkerLoginScreen() {
                                 placeholder = { Txt("bunker://…", size = 16.sp, color = Lw.Text3) },
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), maxLines = 3,
                                 trailingIcon = {
-                                    Box(Modifier.size(40.dp).clickable { scanning = !scanning; error = null }.testTag("bunker-scan"), contentAlignment = Alignment.Center) {
+                                    Box(Modifier.size(48.dp).clickable { scanning = !scanning; error = null }.testTag("bunker-scan"), contentAlignment = Alignment.Center) {
                                         LwIcon(if (scanning) L.drawable.lucide_ic_x else L.drawable.lucide_ic_scan_qr_code, size = 20.dp, tint = Lw.Text2, contentDescription = stringResource(R.string.shared_nav_scan))
                                     }
                                 }, label = stringResource(R.string.bunker_uri_label),
@@ -248,7 +248,7 @@ fun BunkerLoginScreen() {
                                 if (i > 0) GroupDivider(16.dp)
                                 Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                                     Txt(r.removePrefix("wss://"), Modifier.weight(1f).padding(vertical = 14.dp), size = 14.sp, maxLines = 1, mono = true)
-                                    if (relays.size > 1) Box(Modifier.size(44.dp).clickable { setRelays(relays - r) }.testTag("bunker-relay-remove"), contentAlignment = Alignment.Center) {
+                                    if (relays.size > 1) Box(Modifier.size(48.dp).clickable { setRelays(relays - r) }.testTag("bunker-relay-remove"), contentAlignment = Alignment.Center) {
                                         LwIcon(L.drawable.lucide_ic_x, size = 18.dp, tint = Lw.Text2, contentDescription = stringResource(R.string.bunker_relay_remove))
                                     }
                                 }
@@ -261,7 +261,7 @@ fun BunkerLoginScreen() {
                             placeholder = { Txt(stringResource(R.string.bunker_relay_add), size = 16.sp, color = Lw.Text3) }, singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                             trailingIcon = {
-                                Box(Modifier.size(40.dp).clickable(enabled = relayValid) { setRelays(relays + relayUrl); newRelay = "" }.testTag("bunker-relay-add"), contentAlignment = Alignment.Center) {
+                                Box(Modifier.size(48.dp).clickable(enabled = relayValid) { setRelays(relays + relayUrl); newRelay = "" }.testTag("bunker-relay-add"), contentAlignment = Alignment.Center) {
                                     LwIcon(L.drawable.lucide_ic_plus, size = 20.dp, tint = if (relayValid) Lw.Text else Lw.Text3, contentDescription = stringResource(R.string.bunker_relay_add))
                                 }
                             },

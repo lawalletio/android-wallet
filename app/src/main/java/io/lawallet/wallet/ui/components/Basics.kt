@@ -277,6 +277,7 @@ fun ScreenHeader(title: String?, onBack: (() -> Unit)?, close: Boolean = false) 
         if (onBack != null) GlassIconButton(
             if (close) L.drawable.lucide_ic_x else L.drawable.lucide_ic_chevron_left, onBack,
             Modifier.align(Alignment.CenterStart).testTag("header-back"), size = 40.dp,
+            contentDescription = stringResource(if (close) R.string.common_close else R.string.common_back),
         )
         if (title != null) Txt(title, Modifier.align(Alignment.Center), size = 17.sp, weight = FontWeight.SemiBold)
     }

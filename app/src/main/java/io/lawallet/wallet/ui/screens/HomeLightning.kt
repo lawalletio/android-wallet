@@ -524,7 +524,7 @@ internal fun LightningPage(current: Boolean, intro: Boolean, anchors: HomePages)
                 Row(Modifier.fillMaxWidth().revealAside(reveal).padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.Top) {
                     Txt(stringResource(R.string.home_bonusNote, Currencies.formatSats(b)), size = 12.sp, color = Lw.Text3)
                     Spacer(Modifier.width(6.dp))
-                    Box(Modifier.size(16.dp).clickable { c.prefs.bonusSats = 0; bonus = null }) { LwIcon(L.drawable.lucide_ic_x, size = 14.dp, tint = Lw.Text3) }
+                    Box(Modifier.size(16.dp).clickable { c.prefs.bonusSats = 0; bonus = null }) { LwIcon(L.drawable.lucide_ic_x, size = 14.dp, tint = Lw.Text3, contentDescription = stringResource(R.string.common_close)) }
                 }
             }
             if (me != null && me?.lightningAddress == null) Callout(
