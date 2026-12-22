@@ -104,6 +104,8 @@ class FakeInstance(nip44: Boolean = true) : Closeable {
     @Volatile var registration: io.lawallet.wallet.core.api.RegistrationInvoice? = null
     /** An order's invoice for this much more than the sats it shows. */
     @Volatile var swapInvoiceExtraSats = 0L
+    /** Asked first: a test's own answer to a request (a refusal, a route this doesn't have), or null for the usual one. */
+    @Volatile var answer: (Req) -> MockResponse? = { null }
     private val swapIds = AtomicInteger()
 
     val url: String get() = server.url("/").toString().trimEnd('/')
@@ -118,7 +120,7 @@ class FakeInstance(nip44: Boolean = true) : Closeable {
                 val req = Req(request.method.orEmpty(), path, request.requestUrl?.encodedQuery, request.body.readUtf8(), request.getHeader("Authorization"))
                 requests += req
                 if (offline) return MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST)
-                return runCatching { respond(req.method, path, req) }.getOrElse { error(500, it.toString()) }
+                return runCatching { answer(req) ?: respond(req.method, path, req) }.getOrElse { error(500, it.toString()) }
             }
         }
         server.start()
@@ -242,8 +244,8 @@ class FakeInstance(nip44: Boolean = true) : Closeable {
         return "${b64("""{"alg":"none"}""")}.${b64("""{"exp":4102444800,"pubkey":"$primary","authPubkey":"$signer"}""")}.x"
     }
 
-    private fun ok(body: String) = MockResponse().setHeader("Content-Type", "application/json").setBody(body)
-    private fun error(code: Int, message: String) = MockResponse().setResponseCode(code).setHeader("Content-Type", "application/json")
+    fun ok(body: String) = MockResponse().setHeader("Content-Type", "application/json").setBody(body)
+    fun error(code: Int, message: String) = MockResponse().setResponseCode(code).setHeader("Content-Type", "application/json")
         .setBody(buildJsonObject { put("success", false); put("error", buildJsonObject { put("message", message) }) }.toString())
 
     companion object {
