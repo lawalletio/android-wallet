@@ -43,6 +43,30 @@ class RatesTest {
         assertEquals(429, assertThrows(HttpStatusException::class.java) { runBlocking { yadio.fetch() } }.status)
     }
 
+    @Test fun comingBackToTheFrontAsksAtOnceUnlessTheRatesAreFresh() {
+        val scope = TestScope()
+        val repo = RatesRepository(yadio, Prefs(ApplicationProvider.getApplicationContext()), scope)
+        fun requests(n: Int) { val end = System.currentTimeMillis() + 5_000; while (server.requestCount < n && System.currentTimeMillis() < end) { scope.testScheduler.runCurrent(); Thread.sleep(10) }; assertEquals(n, server.requestCount) }
+        try {
+            scope.testScheduler.runCurrent()
+            server.enqueue(MockResponse().setResponseCode(500))
+            repo.active.value = true
+            requests(1)
+            Thread.sleep(200); scope.testScheduler.runCurrent()
+            repo.active.value = false; scope.testScheduler.runCurrent()
+            // That one failed, so coming back asks again without waiting for the minute.
+            server.enqueue(rates("""{"USD":2.0}"""))
+            repo.active.value = true
+            requests(2)
+            val end = System.currentTimeMillis() + 5_000
+            while (repo.rates.value == null && System.currentTimeMillis() < end) { scope.testScheduler.runCurrent(); Thread.sleep(10) }
+            repo.active.value = false; scope.testScheduler.runCurrent()
+            repo.active.value = true; scope.testScheduler.runCurrent()
+            Thread.sleep(200); scope.testScheduler.runCurrent()
+            assertEquals(2, server.requestCount) // just answered: not again
+        } finally { scope.cancel() }
+    }
+
     @Test fun refreshesEveryMinuteOnlyWhileActiveAndKeepsTheLastGoodRates() {
         val prefs = Prefs(ApplicationProvider.getApplicationContext()).apply { ratesJson = """{"USD":1.0}""" }
         val scope = TestScope()
