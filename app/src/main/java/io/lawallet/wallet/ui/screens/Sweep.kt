@@ -214,7 +214,7 @@ internal object Sweeps {
     var current: SweepRun? = null
     /** "Delete" on a wallet with funds sweeps it first; this is that wallet, until the sweep ends. */
     var deleteAfter: String? = null
-    /** Set when that sweep has finished: Home asks to delete the wallet on return. */
+    /** Set when that sweep has moved everything it could: Home asks to delete the wallet on return. */
     var deletePrompt: String? = null
 }
 
@@ -235,7 +235,11 @@ fun SweepScreen(fromId: String, toId: String) {
     // Sweeps start from Home's wallet list: going back reopens it there.
     val back = {
         if (run?.phase != SweepRun.Phase.Running) Sweeps.current = null
-        run?.takeIf { it.finished && it.from.id == Sweeps.deleteAfter }?.let { Sweeps.deletePrompt = it.from.id; Sweeps.deleteAfter = null }
+        run?.takeIf { it.finished && it.from.id == Sweeps.deleteAfter }?.let {
+            // Stopped or failed, the funds are still there.
+            if (it.phase == SweepRun.Phase.Done) Sweeps.deletePrompt = it.from.id
+            Sweeps.deleteAfter = null
+        }
         c.flow.revealWallets = true
         // Back to Home, not "back one": the auto-return and a Done tap can both fire, and a second plain pop
         // would pop Home itself and leave a blank screen.
