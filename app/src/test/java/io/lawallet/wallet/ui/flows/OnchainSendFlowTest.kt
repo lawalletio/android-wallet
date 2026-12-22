@@ -182,6 +182,50 @@ class OnchainSendFlowTest : FlowTest() {
         assertTrue(instance.paths().none { it == "POST /api/wallet/swaps/$id/cancel" })
     }
 
+    /** Pays, but the server takes the transaction without saying so; then the wallet finds it and has other coins to spend. */
+    private fun unclearThenSynced() {
+        server.before = { method, _ -> if (method == "blockchain.transaction.get") throw java.io.IOException("dropped") }
+        server.dropBroadcastAnswer = true
+        swipe()
+        val ended = listOf(io.lawallet.wallet.R.string.pay_maybeSent, io.lawallet.wallet.R.string.onchain_err_offline).map(context::getString)
+        waitUntil(60_000) { ended.any { rule.onAllNodes(androidx.compose.ui.test.hasText(it), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() } }
+        assertEquals(1, server.broadcast.size)
+        server.before = { _, _ -> }
+        runBlocking { c.onchainWallets.refresh(w.id) }
+        waitUntil(20_000) { c.onchainWallets.state(w.id)!!.balance!!.total < 100_000L }
+    }
+
+    private fun assertPaidOnce() {
+        quoted()
+        swipe()
+        settle()
+        assertEquals(1, server.broadcast.map { it.txid }.distinct().size)
+        waitForText(context.getString(io.lawallet.wallet.R.string.pay_maybeSent))
+    }
+
+    // regression: 01991f2 fix(cashout): don't pay an onchain order again after an unclear send
+    // The screen came back with a new draft, on the coins the first payment left: a retry paid the order twice.
+    @Test fun regression_01991f2_aRecreatedCashOutCantPayTwice() {
+        cashOutReview()
+        quoted()
+        unclearThenSynced()
+        recreate()
+        waitForTag("cashout-onchain-wallet")
+        assertPaidOnce()
+    }
+
+    // regression: 37ab6e6 fix(onchain): don't send again from the review after an unclear send
+    // It drafted again after any error, on the coins the first payment left: a second swipe paid twice.
+    @Test fun regression_37ab6e6_anUnclearSendCantPayTwice() {
+        review()
+        quoted()
+        unclearThenSynced()
+        assertPaidOnce()
+        recreate()
+        waitForTag("onchain-recipient")
+        assertPaidOnce()
+    }
+
     @Test fun backReleasesAnUnpaidOnchainOrder() {
         val id = cashOutReview()
         back()

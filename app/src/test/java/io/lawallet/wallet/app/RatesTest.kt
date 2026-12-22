@@ -67,6 +67,27 @@ class RatesTest {
         } finally { scope.cancel() }
     }
 
+    // regression: 73beea4 fix(rates): keep refreshing when the phone's clock is set back
+    // With the phone's clock set back an hour, the next refresh waited that hour too.
+    @Test fun regression_73beea4_aClockSetBackDoesNotStopTheRefresh() {
+        val scope = TestScope()
+        var now = 10_000_000L
+        val repo = RatesRepository(yadio, Prefs(ApplicationProvider.getApplicationContext()), scope) { now }
+        fun settle(until: () -> Boolean) { val end = System.nanoTime() + 5_000_000_000; while (!until() && System.nanoTime() < end) { scope.testScheduler.runCurrent(); Thread.sleep(10) } }
+        try {
+            server.enqueue(rates("""{"USD":2.0}"""))
+            repo.active.value = true
+            settle { repo.rates.value == mapOf("USD" to 2.0) }
+            repo.active.value = false; scope.testScheduler.runCurrent()
+            now -= 3_600_000
+            server.enqueue(rates("""{"USD":3.0}"""))
+            repo.active.value = true; scope.testScheduler.runCurrent()
+            scope.testScheduler.advanceTimeBy(60_000L)
+            settle { repo.rates.value == mapOf("USD" to 3.0) }
+            assertEquals(mapOf("USD" to 3.0), repo.rates.value)
+        } finally { scope.cancel() }
+    }
+
     @Test fun refreshesEveryMinuteOnlyWhileActiveAndKeepsTheLastGoodRates() {
         val prefs = Prefs(ApplicationProvider.getApplicationContext()).apply { ratesJson = """{"USD":1.0}""" }
         val scope = TestScope()
