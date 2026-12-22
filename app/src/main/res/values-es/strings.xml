@@ -826,6 +826,7 @@
     <string name="onchain_pj_head_done">Payjoin enviado</string>
     <string name="onchain_pj_head_fallback">Enviado como una transacción común</string>
     <string name="onchain_pj_head_error">No se pudo enviar</string>
+    <string name="onchain_pj_head_unclear">Puede que se haya enviado</string>
     <string name="onchain_pj_running_body">Vos y el receptor arman una sola transacción juntos, así la blockchain no puede mostrar quién le pagó a quién.</string>
     <string name="onchain_pj_done_body">Tus monedas y las del receptor salieron en una sola transacción: quien mire no puede saber quién le pagó a quién ni cuánto.</string>
     <string name="onchain_pj_fallback_body">Tu pago salió como una transacción común. %1$s</string>

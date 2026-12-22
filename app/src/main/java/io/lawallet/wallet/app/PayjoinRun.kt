@@ -19,7 +19,7 @@ data class PayjoinRun(
     val extraFee: Long = 0,
     val failedAt: Step? = null,
     val why: Why? = null,
-    /** The send itself failed: nothing went out. */
+    /** The send itself failed: nothing went out if it is an [OnchainException], else the transaction may be out. */
     val error: Throwable? = null,
 ) {
     enum class Step { SIGN, SEND, WAIT, CHECK, BROADCAST, DONE }

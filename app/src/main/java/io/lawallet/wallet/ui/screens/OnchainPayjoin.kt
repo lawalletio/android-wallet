@@ -69,6 +69,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.composables.icons.lucide.R as L
 import io.lawallet.wallet.R
+import io.lawallet.wallet.app.OnchainException
 import io.lawallet.wallet.app.PayjoinRun
 import io.lawallet.wallet.app.PayjoinRun.Step
 import io.lawallet.wallet.core.fx.Currencies
@@ -153,7 +154,8 @@ private fun sats(n: Long) = Currencies.formatSats(n)
 @Composable
 private fun Headline(run: PayjoinRun) {
     val key = when {
-        run.error != null -> "error"
+        // As on the review: after any other error the transaction may be out.
+        run.error != null -> if (run.error is OnchainException) "error" else "unclear"
         run.step == Step.DONE -> if (run.joined == true) "joined" else "fallback"
         else -> run.step.name
     }
@@ -163,6 +165,7 @@ private fun Headline(run: PayjoinRun) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             val title = when (k) {
                 "error" -> stringResource(R.string.onchain_pj_head_error)
+                "unclear" -> stringResource(R.string.onchain_pj_head_unclear)
                 "joined" -> stringResource(R.string.onchain_pj_head_done)
                 "fallback" -> stringResource(R.string.onchain_pj_head_fallback)
                 else -> stringResource(when (Step.valueOf(k)) {
@@ -176,6 +179,7 @@ private fun Headline(run: PayjoinRun) {
             Txt(title, Modifier.testTag("payjoin-headline"), style = LwType.Title)
             val body = when (k) {
                 "error" -> onchainError(run.error)
+                "unclear" -> stringResource(R.string.pay_maybeSent)
                 "joined" -> stringResource(R.string.onchain_pj_done_body)
                 "fallback" -> stringResource(R.string.onchain_pj_fallback_body, whyText(run.why))
                 else -> stringResource(R.string.onchain_pj_running_body)
