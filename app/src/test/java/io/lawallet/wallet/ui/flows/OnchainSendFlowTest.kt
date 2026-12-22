@@ -1,13 +1,9 @@
 package io.lawallet.wallet.ui.flows
 
-import android.content.ClipData
-import android.content.ClipboardManager
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipeRight
 import io.lawallet.wallet.app.FlowStore
 import io.lawallet.wallet.app.OnchainPayin
 import io.lawallet.wallet.app.OnchainWallet
@@ -16,15 +12,12 @@ import io.lawallet.wallet.core.api.BankAccount
 import io.lawallet.wallet.core.api.BankOwner
 import io.lawallet.wallet.core.btc.Chain
 import io.lawallet.wallet.core.btc.Descriptors
-import io.lawallet.wallet.core.btc.RawTx
 import io.lawallet.wallet.core.btc.ScriptType
 import io.lawallet.wallet.core.btc.WatchKind
 import io.lawallet.wallet.core.store.LockPrefs
-import io.lawallet.wallet.testing.FakeElectrumServer
 import io.lawallet.wallet.ui.Intents
 import io.lawallet.wallet.ui.R0
 import kotlinx.coroutines.runBlocking
-import org.bitcoindevkit.Address
 import org.bitcoindevkit.Psbt
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -34,35 +27,18 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 /** Sending bitcoin from a phrase wallet (a well-known test phrase, funded only on the fake server), and PSBTs. */
-class OnchainSendFlowTest : FlowTest() {
-    private val server = FakeElectrumServer()
+class OnchainSendFlowTest : OnchainFlowTest() {
     private val held = CountDownLatch(1)
-    private val to = "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4"
-    private lateinit var w: OnchainWallet
-    @After fun stopServer() { held.countDown(); server.close() }
+    @After fun letGo() { held.countDown() }
 
-    private fun fundedWallet() {
-        val script = Address("bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu", Chain.MAINNET.bdk).scriptPubkey().toBytes()
-        val parent = RawTx(2, listOf(RawTx.In("aa".repeat(32), 0, 0xffffffffL)), listOf(RawTx.Out(100_200, byteArrayOf(0x51))), 0)
-        server.genesis(parent, RawTx(2, listOf(RawTx.In(parent.txid, 0, 0xffffffffL)), listOf(RawTx.Out(100_000, script)), 0))
-        c.onchain.setElectrum(Chain.MAINNET, server.url)
-        w = c.onchain.add(OnchainWallet(name = "Savings", script = ScriptType.P2WPKH, words = 12), "abandon ".repeat(11) + "about")
-        c.onchainWallets.start()
-        launch()
-        waitUntil(20_000) { c.onchainWallets.state(w.id)?.balance?.total == 100_000L }
-        waitForTag("home-settings")
-    }
     private fun review() {
         fundedWallet()
         c.flow.onchainSend = FlowStore.OnchainSend(w.id, to, 30_000)
         Intents.routes.trySend(R0.ONCHAIN_SEND_REVIEW)
         waitForTag("onchain-recipient")
     }
-    private fun quoted() = waitForText("sats", substring = true).also { waitUntil { rule.onAllNodes(androidx.compose.ui.test.hasText("…"), useUnmergedTree = true).fetchSemanticsNodes().isEmpty() } }
-    private fun swipe() = tag("swipe").performTouchInput { swipeRight(startX = left + 30f, endX = right - 5f) }
-    private fun settle() { val end = System.currentTimeMillis() + 1_500; waitUntil { System.currentTimeMillis() > end } }
     private fun paste(psbt: String) {
-        context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("", psbt))
+        clip(psbt)
         c.flow.psbt = null
         Intents.routes.trySend(R0.onchainPsbt(w.id))
         waitForTag("psbt-paste")
@@ -247,7 +223,7 @@ class OnchainSendFlowTest : FlowTest() {
         tag("onchain-create-psbt").performClick()
         waitForTag("psbt-add")
         val signed = runBlocking { c.onchainWallets.sign(w.id, c.flow.psbt!!) }
-        context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("", signed))
+        clip(signed)
         tag("psbt-add").performClick()
         waitForTag("psbt-paste")
         tag("psbt-paste").performScrollTo().performClick()
@@ -320,7 +296,6 @@ class OnchainSendFlowTest : FlowTest() {
         tag("onchain-speedup").performClick()
         waitForTag("onchain-speedup-confirm")
         waitForText("New fee", substring = true)
-        settle() // BDK tells a replacement from what it replaces by when each was seen, in whole seconds
         return sent.txid
     }
 

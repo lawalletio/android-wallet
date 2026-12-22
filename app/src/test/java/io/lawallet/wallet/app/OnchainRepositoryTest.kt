@@ -204,8 +204,8 @@ class OnchainRepositoryTest {
         assertEquals(second.txid, b.txid)
         assertEquals(30_000L, b.paid(to))
         assertEquals(a.inputs.map { it.txid to it.vout }, b.inputs.map { it.txid to it.vout })
-        // One payment left, not two (BDK tells which replaced which by the second each was last seen in, so on a later sync).
-        until("replaced", { repo.refresh(w.id) }) { repo.state(w.id)!!.txs.filter { !it.incoming }.map { it.txid } == listOf(second.txid) }
+        // One payment left, not two.
+        assertEquals(listOf(second.txid), repo.state(w.id)!!.txs.filter { !it.incoming }.map { it.txid })
         assertEquals(70_000L - bump.fee, repo.state(w.id)!!.balance!!.total)
     }
 
@@ -301,6 +301,17 @@ class OnchainRepositoryTest {
         assertArrayEquals(key, b.outputs.single { it.value == 30_000L }.script)
         assertEquals(a.inputs.map { it.txid }, b.inputs.map { it.txid })
         assertEquals(sp, repo.silentPayment(second.txid))
+    }
+
+    // regression: 0ba4906 fix(onchain): show a sped-up payment in place of the old one at once
+    // BDK tells a replacement from what it replaces by the second each was seen in: in the same one, it was a coin toss.
+    @Test fun regression_0ba4906_aSpeedUpIsTheOneLeftAtOnce() = runBlocking {
+        val (w, repo) = funded()
+        var txid = (repo.send(repo.draft(w.id, to, 30_000, 2.0)) as SendOutcome.Sent).txid
+        for (rate in 1..6) {
+            txid = (repo.send(repo.bump(w.id, txid, 5.0 * rate)) as SendOutcome.Sent).txid
+            assertEquals("bump $rate", listOf(txid), repo.state(w.id)!!.txs.filter { !it.incoming }.map { it.txid })
+        }
     }
 
     @Test fun newAddressesStopAtTheGapLimit() = runBlocking {
