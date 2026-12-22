@@ -103,6 +103,7 @@ import io.lawallet.wallet.core.ln.BankDestination
 import io.lawallet.wallet.core.ln.BankDestination.Phase
 import io.lawallet.wallet.core.token.TokenNetwork
 import io.lawallet.wallet.core.token.Usdt
+import io.lawallet.wallet.ui.LeaveWhenGone
 import io.lawallet.wallet.ui.LocalContainer
 import io.lawallet.wallet.ui.LocalNav
 import io.lawallet.wallet.ui.R0
@@ -595,7 +596,7 @@ fun CashOutReviewScreen() {
     val f = c.flow.cashOut
     val order = f.order
     val account = f.account
-    if (order == null || account == null) { LaunchedEffect(Unit) { nav.goHome() }; return }
+    if (order == null || account == null) { LeaveWhenGone(); return }
     if (order.onchain) { OnchainCashOutReview(f, order, account); return }
     if (order.usdt) { UsdtCashOutReview(f, order, account); return }
     val balance by c.wallet.balance.collectAsState()
