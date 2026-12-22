@@ -1,6 +1,8 @@
 package io.lawallet.wallet
 
 import android.app.Application
+import android.net.ConnectivityManager
+import android.net.Network
 import android.os.StrictMode
 import coil3.ImageLoader
 import coil3.PlatformContext
@@ -59,6 +61,15 @@ class LaWalletApp : Application(), SingletonImageLoader.Factory {
         val c = container
         Diagnostics.start(this, c)
         c.lock.install()
+        // Otherwise a dropped relay or Electrum server waits out its backoff (up to ~37 s) after the network is back.
+        runCatching {
+            getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) {
+                    io.lawallet.wallet.core.nwc.RelayPool.foreground()
+                    c.onchainWallets.reconnectNow()
+                }
+            })
+        }
 
         ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onStart(owner: LifecycleOwner) {

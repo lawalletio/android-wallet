@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.core.content.edit
 import io.lawallet.wallet.BuildConfig
 import io.lawallet.wallet.core.fx.Currencies
+import io.lawallet.wallet.core.nostr.sha256
+import io.lawallet.wallet.core.nostr.toHex
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.KSerializer
@@ -36,6 +38,17 @@ import kotlinx.serialization.builtins.serializer
 class Prefs(context: Context) {
     private val sp = context.getSharedPreferences("lawallet", Context.MODE_PRIVATE)
     private val json = io.lawallet.wallet.core.relaxedJson
+
+    /** What is big or rewritten every minute has its own file: a write rewrites all of a file, and [sp] holds the login. */
+    private val cache = context.getSharedPreferences("lawallet-cache", Context.MODE_PRIVATE).also { cache ->
+        // These used to be in [sp]. Copied and on disk before they leave it, so a crash in between loses nothing.
+        val old = sp.all.filterKeys { k -> k in CACHE_KEYS || CACHE_PREFIXES.any(k::startsWith) }
+        if (old.isEmpty()) return@also
+        val copied = cache.edit().apply {
+            old.filterKeys { !cache.contains(it) }.forEach { (k, v) -> if (v is Long) putLong(k, v) else putString(k, v as String) }
+        }.commit()
+        if (copied) sp.edit { old.keys.forEach(::remove) }
+    }
 
     var instanceUrl: String
         get() = sp.getString("instance", null) ?: BuildConfig.DEFAULT_INSTANCE
@@ -88,8 +101,8 @@ class Prefs(context: Context) {
     }
 
     var ratesJson: String?
-        get() = sp.getString("rates", null)
-        set(v) = sp.edit { putString("rates", v) }
+        get() = cache.getString("rates", null)
+        set(v) = cache.edit { putString("rates", v) }
 
     private val _sound = MutableStateFlow(sp.getString("payment-sound", "off") ?: "off")
     val paymentSound: StateFlow<String> = _sound
@@ -165,30 +178,35 @@ class Prefs(context: Context) {
         set(v) = sp.edit { putString("contacts", json.encodeToString(ListSerializer(Contact.serializer()), v.take(12))) }
 
     /** Last good server response per screen ("cache:" keys go with the session), so it opens filled offline. */
-    fun <T> cached(name: String, ser: KSerializer<T>): T? = sp.getString("cache:$name", null)?.let { runCatching { json.decodeFromString(ser, it) }.getOrNull() }
-    fun <T> setCached(name: String, ser: KSerializer<T>, v: T) = sp.edit { putString("cache:$name", json.encodeToString(ser, v)) }
+    fun <T> cached(name: String, ser: KSerializer<T>): T? = cache.getString("cache:$name", null)?.let { runCatching { json.decodeFromString(ser, it) }.getOrNull() }
+    fun <T> setCached(name: String, ser: KSerializer<T>, v: T) = cache.edit { putString("cache:$name", json.encodeToString(ser, v)) }
 
     /** Same, Keystore-wrapped — for responses carrying an NWC secret. Blocking (Keystore IPC): call off the main thread. */
-    fun secretCached(name: String): String? = sp.getString("cache:$name", null)?.let { runCatching { SecretStore.decrypt(it) }.getOrNull() }
-    fun setSecretCached(name: String, v: String) = sp.edit { putString("cache:$name", SecretStore.encrypt(v)) }
-    fun clearSecretCached(name: String) = sp.edit { remove("cache:$name") }
+    fun secretCached(name: String): String? = cache.getString("cache:$name", null)?.let { runCatching { SecretStore.decrypt(it) }.getOrNull() }
+    fun setSecretCached(name: String, v: String) = cache.edit { putString("cache:$name", SecretStore.encrypt(v)) }
+    fun clearSecretCached(name: String) = cache.edit { remove("cache:$name") }
 
     private val _destinations = MutableStateFlow(
-        sp.getString("payment-destinations", null)?.let { runCatching { json.decodeFromString(DESTINATIONS, it) }.getOrNull() } ?: emptyMap(),
+        cache.getString("payment-destinations", null)?.let { runCatching { json.decodeFromString(DESTINATIONS, it) }.getOrNull() } ?: emptyMap(),
     )
     /** By payment hash, newest 500. */
     val paymentDestinations: StateFlow<Map<String, PaymentDestination>> = _destinations
     fun rememberDestination(paymentHash: String, d: PaymentDestination) {
         val next = (_destinations.value + (paymentHash to d)).entries.sortedByDescending { it.value.savedAt }.take(500).associate { it.toPair() }
         _destinations.value = next
-        sp.edit { putString("payment-destinations", json.encodeToString(DESTINATIONS, next)) }
+        cache.edit { putString("payment-destinations", json.encodeToString(DESTINATIONS, next)) }
     }
 
-    fun cachedBalance(nwcKey: String): Long? = sp.getLong("balance:$nwcKey", -1).takeIf { it >= 0 }
-    fun setCachedBalance(nwcKey: String, sats: Long) = sp.edit { putLong("balance:$nwcKey", sats) }
+    fun cachedBalance(nwcKey: String): Long? = cache.getLong("balance:$nwcKey", -1).takeIf { it >= 0 }
+    fun setCachedBalance(nwcKey: String, sats: Long) = cache.edit { putLong("balance:$nwcKey", sats) }
 
-    fun activityCache(nwcKey: String): String? = sp.getString("activity:$nwcKey", null)
-    fun setActivityCache(nwcKey: String, v: String) = sp.edit { putString("activity:$nwcKey", v) }
+    fun activityCache(nwcKey: String): String? = cache.getString("activity:$nwcKey", null)
+    fun setActivityCache(nwcKey: String, v: String) = cache.edit { putString("activity:$nwcKey", v) }
+
+    /** The encryption a wallet service (its pubkey, stored hashed) said it speaks; null forgets it. */
+    fun nwcEncryption(walletPubkey: String): String? = cache.getString(encKey(walletPubkey), null)
+    fun setNwcEncryption(walletPubkey: String, v: String?) = cache.edit { putString(encKey(walletPubkey), v) }
+    private fun encKey(walletPubkey: String) = "enc:" + sha256(walletPubkey.toByteArray()).toHex().take(16)
 
     /** Last settled payment we've notified about (seconds), so a reconnect can catch up via list_transactions. */
     fun lastSeen(nwcKey: String): Long = sp.getLong("last-seen:$nwcKey", 0)
@@ -214,8 +232,8 @@ class Prefs(context: Context) {
 
     private val profilesSer = MapSerializer(String.serializer(), ProfileCache.Entry.serializer())
     var profileCache: Map<String, ProfileCache.Entry>
-        get() = sp.getString("profile-cache", null)?.let { runCatching { json.decodeFromString(profilesSer, it) }.getOrNull() } ?: emptyMap()
-        set(v) = sp.edit { putString("profile-cache", json.encodeToString(profilesSer, v)).remove("profiles") }
+        get() = cache.getString("profile-cache", null)?.let { runCatching { json.decodeFromString(profilesSer, it) }.getOrNull() } ?: emptyMap()
+        set(v) = cache.edit { putString("profile-cache", json.encodeToString(profilesSer, v)) }
 
     /** Last LNCurl provider picked on Add wallet (an https origin); kept across logout. */
     var lncurlProvider: String?
@@ -230,6 +248,8 @@ class Prefs(context: Context) {
     /** Logout: wipes everything except the instance and display preferences (session-cache.ts). */
     fun clearSession() {
         val keep = setOf("instance", "trusted-origin", "payment-sound", "currencies", "bg-listener", "slide-to-pay", "bunker-relays", "lncurl-provider") + DIAGNOSTICS_KEYS
+        // First: writes reach the disk in order, so a kill in between can't leave them for the account that comes next.
+        cache.edit { clear() }
         sp.edit { sp.all.keys.filter { it !in keep }.forEach { remove(it) } }
         _destinations.value = emptyMap()
         _lock.value = LockPrefs()
@@ -239,11 +259,14 @@ class Prefs(context: Context) {
     /** Instance switch: the session and every per-instance cache go; the key stays. */
     fun clearInstanceCaches() {
         val keep = setOf("instance", "payment-sound", "currencies", "bg-listener", "slide-to-pay", "login-method", "signer-secret", "ext-signer-pubkey", "ext-signer-pkg", "bunker", "bunker-relays", "lock", "nfc-autopay", "nfc-autopay-spent", "lncurl-provider") + DIAGNOSTICS_KEYS
+        cache.edit { clear() }
         sp.edit { sp.all.keys.filter { it !in keep && !it.startsWith("settings:") }.forEach { remove(it) } }
         _destinations.value = emptyMap()
     }
 
     private companion object {
+        val CACHE_KEYS = setOf("rates", "payment-destinations", "profile-cache")
+        val CACHE_PREFIXES = listOf("cache:", "activity:", "balance:")
         val DESTINATIONS = MapSerializer(String.serializer(), PaymentDestination.serializer())
         val DIAGNOSTICS_KEYS = setOf("crash-reports", "crash-prompt-declined", "last-exit-ts", "exit-log", "last-anr-trace")
     }

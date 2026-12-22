@@ -2,6 +2,7 @@
 
 package io.lawallet.wallet.ui.screens
 
+import io.lawallet.wallet.ui.components.clipboardText
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import io.lawallet.wallet.ui.components.BtnSize
@@ -11,7 +12,6 @@ import io.lawallet.wallet.ui.theme.LocalTone
 import io.lawallet.wallet.ui.theme.LwType
 import io.lawallet.wallet.ui.theme.card
 import io.lawallet.wallet.ui.LeaveWhenGone
-import android.content.ClipboardManager
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -296,10 +296,19 @@ private fun ColumnScope.OnchainReceiveBody(id: String, onPick: ((String) -> Unit
         Spacer(Modifier.height(16.dp))
     }
     if (amountOpen) AmountSheet(sats, { amountOpen = false }) { sats = it; amountOpen = false }
-    if (picking) LwBottomSheet({ picking = false }, "receive-wallet-sheet") {
+    if (picking) OnchainWalletSheet(wallets, id, "receive-wallet-sheet", { picking = false }, balances = false) { onPick?.invoke(it) }
+}
+
+/** Which of [wallets] to use; [balances]: with what each one holds. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+internal fun OnchainWalletSheet(wallets: List<OnchainWallet>, selected: String?, tag: String, onDismiss: () -> Unit, balances: Boolean = true, onPick: (String) -> Unit) {
+    val states by LocalContainer.current.onchainWallets.states.collectAsState()
+    LwBottomSheet(onDismiss, tag) {
         wallets.forEach { o ->
-            SettingsRow(o.name, { picking = false; onPick?.invoke(o.id) }, leading = { OnchainMark(o, 36) }, subtitle = onchainSubtitle(o),
-                trailing = { if (o.id == id) LwIcon(L.drawable.lucide_ic_check, size = 18.dp, tint = LocalTone.current.light) })
+            SettingsRow(o.name, { onDismiss(); onPick(o.id) }, leading = { OnchainMark(o, 36) }, subtitle = onchainSubtitle(o),
+                value = states[o.id]?.balance?.takeIf { balances }?.let { Currencies.formatSats(it.total) },
+                trailing = { if (o.id == selected) LwIcon(L.drawable.lucide_ic_check, size = 18.dp, tint = LocalTone.current.light) })
         }
         Spacer(Modifier.height(16.dp).navigationBarsPadding())
     }
@@ -426,7 +435,7 @@ fun OnchainSendScreen(from: String? = null) {
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 LwButton(stringResource(R.string.onchain_import_paste), {
-                    context.getSystemService(ClipboardManager::class.java).primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()?.trim()?.let { text = it }
+                    context.clipboardText()?.let { text = it }
                 }, Modifier.weight(1f).testTag("onchain-send-paste"), BtnVariant.Glass, size = BtnSize.Md, icon = L.drawable.lucide_ic_clipboard_paste)
                 LwButton(stringResource(if (scanning) R.string.common_cancel else R.string.shared_nav_scan), { scanning = !scanning }, Modifier.weight(1f),
                     BtnVariant.Glass, size = BtnSize.Md, icon = if (scanning) L.drawable.lucide_ic_x else L.drawable.lucide_ic_scan_qr_code)
@@ -579,14 +588,14 @@ internal fun FeeTiers(fees: Fees?, selected: Int, onSelect: (Int) -> Unit, custo
 
 /** The server's fee rates for [chain]: null while they load, a failure when it can't be reached. A new [attempt] asks again. */
 @Composable
-private fun fees(chain: Chain, attempt: Int): Result<Fees>? {
+internal fun fees(chain: Chain, attempt: Int): Result<Fees>? {
     val c = LocalContainer.current
     return produceState<Result<Fees>?>(null, chain, attempt) { value = null; value = runCatching { c.onchainWallets.fees(chain) } }.value
 }
 
 /** Under [FeeTiers] when the rates couldn't be had. */
 @Composable
-private fun FeesRetry(onRetry: () -> Unit) = Column(Modifier.fillMaxWidth().testTag("fees-error"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+internal fun FeesRetry(onRetry: () -> Unit) = Column(Modifier.fillMaxWidth().testTag("fees-error"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
     ErrorText(stringResource(R.string.onchain_err_offline))
     LwButton(stringResource(R.string.common_retry), onRetry, Modifier.testTag("fees-retry"), BtnVariant.Glass, icon = L.drawable.lucide_ic_rotate_ccw, size = BtnSize.Sm)
 }
@@ -624,7 +633,7 @@ fun OnchainSendReviewScreen() {
     var tier by rememberSaveable { mutableStateOf(1) }
     var custom by rememberSaveable { mutableStateOf<Double?>(null) }
     val rate = when (tier) { 0 -> fees?.fast; 1 -> fees?.medium; 2 -> fees?.slow; else -> custom }
-    // A failed send drafts again: what it signed (a quantum wallet's counters, our coins) may have moved on.
+    // A send the wallet refused drafts again: what it signed (a quantum wallet's counters, our coins) may have moved on.
     var attempt by remember { mutableStateOf(0) }
     val draft by produceState<Result<OnchainDraft>?>(null, walletId, rate, attempt) {
         value = null
@@ -634,6 +643,8 @@ fun OnchainSendReviewScreen() {
     var picking by remember { mutableStateOf(false) }
     var sent by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<Throwable?>(null) }
+    // After any other error the transaction may be out: a new draft could take other coins and pay twice, so no more from here.
+    var maybeSent by rememberSaveable { mutableStateOf(false) }
     val d = draft?.getOrNull()
     val failed = draft?.exceptionOrNull()
     if (w == null) { LeaveWhenGone(); return }
@@ -643,7 +654,7 @@ fun OnchainSendReviewScreen() {
     // The most the receiver may take from our change for its input: one input's worth at our rate.
     val joinFee = d?.takeIf { joins }?.let { dr -> w.script?.let { kotlin.math.ceil(dr.feeRate * Payjoin.inputVbytes(it)).toLong() } }
     val send = rememberAppSend<Pair<OnchainDraft, SendOutcome?>> { result ->
-        val (dr, outcome) = result.getOrElse { error = it; attempt++; return@rememberAppSend }
+        val (dr, outcome) = result.getOrElse { error = it; if (it is OnchainException) attempt++ else maybeSent = true; return@rememberAppSend }
         when (outcome) {
             // A payjoin takes up to a minute and several steps: its own screen shows them as they happen.
             null -> { sent = true; nav.navigate(R0.ONCHAIN_PAYJOIN) { popUpTo(R0.HOME) } }
@@ -667,7 +678,7 @@ fun OnchainSendReviewScreen() {
             SettingsGroup {
                 val others = payingWallets(c, chain).size > 1
                 SettingsRow(
-                    stringResource(R.string.onchain_send_from), if (others && !send.busy) ({ picking = true }) else null, Modifier.testTag("onchain-send-from"),
+                    stringResource(R.string.onchain_send_from), if (others && !send.busy && !maybeSent) ({ picking = true }) else null, Modifier.testTag("onchain-send-from"),
                     leading = { OnchainMark(w, 32) }, value = w.name,
                     trailing = if (others) null else ({}),
                 )
@@ -688,11 +699,11 @@ fun OnchainSendReviewScreen() {
                 Spacer(Modifier.width(8.dp))
                 MutedText(stringResource(if (canSign && !w.multisig) R.string.onchain_send_rbf else R.string.onchain_send_psbtNote), size = 12.sp)
             }
-            ErrorText(onchainError(error ?: failed))
+            ErrorText(if (maybeSent) stringResource(R.string.pay_maybeSent) else onchainError(error ?: failed))
         }
         Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp)) {
             if (canSign) SwipeButton(stringResource(R.string.onchain_send_swipe), {
-                val dr = d ?: return@SwipeButton
+                val dr = d?.takeIf { !maybeSent } ?: return@SwipeButton
                 error = null
                 send.start(dr.amount + dr.fee) {
                     if (joins) {
@@ -701,7 +712,7 @@ fun OnchainSendReviewScreen() {
                     }
                     dr to if (joins) null else c.onchainWallets.send(dr, s0.payjoin)
                 }
-            }, loading = send.busy, done = sent, enabled = d != null)
+            }, loading = send.busy, done = sent, enabled = d != null && !maybeSent)
             else LwButton(stringResource(R.string.onchain_send_psbt), {
                 val dr = d ?: return@LwButton
                 c.flow.psbt = dr.psbt
@@ -709,14 +720,7 @@ fun OnchainSendReviewScreen() {
             }, Modifier.fillMaxWidth().testTag("onchain-create-psbt"), BtnVariant.Primary, enabled = d != null, icon = L.drawable.lucide_ic_file_pen_line, size = BtnSize.Lg)
         }
     }
-    if (picking) LwBottomSheet({ picking = false }, "onchain-from-sheet") {
-        val states by c.onchainWallets.states.collectAsState()
-        payingWallets(c, chain).forEach { o ->
-            SettingsRow(o.name, { walletId = o.id; picking = false }, leading = { OnchainMark(o, 36) }, subtitle = onchainSubtitle(o),
-                value = states[o.id]?.balance?.let { Currencies.formatSats(it.total) }, trailing = { if (o.id == walletId) LwIcon(L.drawable.lucide_ic_check, size = 18.dp, tint = LocalTone.current.light) })
-        }
-        Spacer(Modifier.height(16.dp).navigationBarsPadding())
-    }
+    if (picking) OnchainWalletSheet(payingWallets(c, chain), walletId, "onchain-from-sheet", { picking = false }) { walletId = it }
 }
 
 @Composable
@@ -1041,7 +1045,7 @@ private fun PsbtInput(busy: Boolean, onPsbt: (String) -> Unit, onError: (String)
             LwButton(stringResource(if (scanning) R.string.common_cancel else R.string.scan_short), { scanning = !scanning }, Modifier.weight(1f).testTag("psbt-scan"),
                 BtnVariant.Glass, size = BtnSize.Md, icon = if (scanning) L.drawable.lucide_ic_x else L.drawable.lucide_ic_scan_qr_code, enabled = !busy)
             LwButton(stringResource(R.string.onchain_import_paste), {
-                val t = context.getSystemService(ClipboardManager::class.java).primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
+                val t = context.clipboardText().orEmpty()
                 PsbtCodec.parse(t)?.let(onPsbt) ?: onError(invalid)
             }, Modifier.weight(1f).testTag("psbt-paste"), BtnVariant.Glass, size = BtnSize.Md, icon = L.drawable.lucide_ic_clipboard_paste, enabled = !busy)
             LwButton(stringResource(R.string.onchain_psbt_file), { open.launch(arrayOf("*/*")) }, Modifier.weight(1f), BtnVariant.Glass, size = BtnSize.Md, icon = L.drawable.lucide_ic_folder_open, enabled = !busy)

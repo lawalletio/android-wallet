@@ -11,6 +11,8 @@ import io.lawallet.wallet.app.FlowStore
 import io.lawallet.wallet.app.OnchainPayin
 import io.lawallet.wallet.app.OnchainWallet
 import io.lawallet.wallet.app.SendOutcome
+import io.lawallet.wallet.core.api.BankAccount
+import io.lawallet.wallet.core.api.BankOwner
 import io.lawallet.wallet.core.btc.Chain
 import io.lawallet.wallet.core.btc.RawTx
 import io.lawallet.wallet.core.btc.ScriptType
@@ -152,6 +154,92 @@ class OnchainSendFlowTest : FlowTest() {
         paste(android.util.Base64.encodeToString(bare, android.util.Base64.NO_WRAP))
         waitForTag("psbt-to")
         waitForText("Unknown")
+    }
+
+    /** The review of a cash-out order paid from the wallet. */
+    private fun cashOutReview(): String {
+        fundedWallet()
+        val account = BankAccount("0000000000000000000042", alias = "test.alias.ok", bank = "Test Bank", owners = listOf(BankOwner("F", "00-00000000-0", "Ana Test")))
+        val order = runBlocking { c.swaps.createOnchain(30_000.0, account, "Ana Test", payjoin = false) }
+        c.flow.cashOut = FlowStore.CashOut(account, order.amountArs, order.provider, "Ana Test", order, w.id)
+        Intents.routes.trySend(R0.CASHOUT_REVIEW)
+        waitForTag("cashout-onchain-wallet")
+        return order.id
+    }
+
+    // regression: 08a22da fix(cashout): keep an onchain order whose transaction may be out when going back
+    // The transaction was out but its answer lost: going back told Bull Bitcoin nobody would pay the order.
+    @Test fun regression_08a22da_backKeepsAnOrderThatMayBePaid() {
+        val id = cashOutReview()
+        quoted()
+        // It takes the broadcast, then never says so nor knows about it.
+        server.before = { method, _ -> if (method == "blockchain.transaction.get") throw java.io.IOException("dropped") }
+        server.dropBroadcastAnswer = true
+        swipe()
+        waitForText(context.getString(io.lawallet.wallet.R.string.pay_maybeSent), 60_000)
+        back()
+        settle()
+        assertTrue(instance.paths().none { it == "POST /api/wallet/swaps/$id/cancel" })
+    }
+
+    /** Pays, but the server takes the transaction without saying so; then the wallet finds it and has other coins to spend. */
+    private fun unclearThenSynced() {
+        server.before = { method, _ -> if (method == "blockchain.transaction.get") throw java.io.IOException("dropped") }
+        server.dropBroadcastAnswer = true
+        swipe()
+        val ended = listOf(io.lawallet.wallet.R.string.pay_maybeSent, io.lawallet.wallet.R.string.onchain_err_offline).map(context::getString)
+        waitUntil(60_000) { ended.any { rule.onAllNodes(androidx.compose.ui.test.hasText(it), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() } }
+        assertEquals(1, server.broadcast.size)
+        server.before = { _, _ -> }
+        runBlocking { c.onchainWallets.refresh(w.id) }
+        waitUntil(20_000) { c.onchainWallets.state(w.id)!!.balance!!.total < 100_000L }
+    }
+
+    private fun assertPaidOnce() {
+        quoted()
+        swipe()
+        settle()
+        assertEquals(1, server.broadcast.map { it.txid }.distinct().size)
+        waitForText(context.getString(io.lawallet.wallet.R.string.pay_maybeSent))
+    }
+
+    // regression: 01991f2 fix(cashout): don't pay an onchain order again after an unclear send
+    // The screen came back with a new draft, on the coins the first payment left: a retry paid the order twice.
+    @Test fun regression_01991f2_aRecreatedCashOutCantPayTwice() {
+        cashOutReview()
+        quoted()
+        unclearThenSynced()
+        recreate()
+        waitForTag("cashout-onchain-wallet")
+        assertPaidOnce()
+    }
+
+    // regression: 37ab6e6 fix(onchain): don't send again from the review after an unclear send
+    // It drafted again after any error, on the coins the first payment left: a second swipe paid twice.
+    @Test fun regression_37ab6e6_anUnclearSendCantPayTwice() {
+        review()
+        quoted()
+        unclearThenSynced()
+        assertPaidOnce()
+        recreate()
+        waitForTag("onchain-recipient")
+        assertPaidOnce()
+    }
+
+    @Test fun backReleasesAnUnpaidOnchainOrder() {
+        val id = cashOutReview()
+        back()
+        waitUntil { instance.paths().contains("POST /api/wallet/swaps/$id/cancel") }
+    }
+
+    // regression: fb035e5 fix(cashout): offer a retry when the onchain fee rates can't be loaded
+    @Test fun regression_fb035e5_theCashOutOffersARetryWithoutFeeRates() {
+        server.before = { method, _ -> if (method == "blockchain.estimatefee") throw java.io.IOException("dropped") }
+        cashOutReview()
+        waitForTag("fees-retry", 30_000)
+        server.before = { _, _ -> }
+        tag("fees-retry").performScrollTo().performClick()
+        quoted()
     }
 
     /** A pending send of the wallet's, open on its page with the speed-up sheet. */

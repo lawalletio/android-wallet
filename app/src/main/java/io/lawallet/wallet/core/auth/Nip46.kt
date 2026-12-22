@@ -9,6 +9,7 @@ import io.lawallet.wallet.core.nostr.Signer
 import io.lawallet.wallet.core.nostr.randomBytes
 import io.lawallet.wallet.core.nostr.toHex
 import io.lawallet.wallet.core.nwc.Relay
+import io.lawallet.wallet.core.nwc.RelayNoOkException
 import io.lawallet.wallet.core.nwc.RelayPool
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -89,6 +90,7 @@ class Nip46Client(
     private val scope: CoroutineScope,
     /** The signer wants the user to approve in a browser (`auth_url`). */
     var onAuthUrl: (String) -> Unit = {},
+    private val okTimeoutMs: Long = 15_000,
 ) {
     /** Each request as it goes out (`done` = false) and once answered (true) — drives the login progress UI. */
     var onProgress: (method: String, done: Boolean) -> Unit = { _, _ -> }
@@ -172,10 +174,11 @@ class Nip46Client(
         onProgress(method, false)
         try {
             val ev = NostrEvent.sign(clientKeys, KIND, encrypt(encodeRequest(id, method, params), remote), listOf(listOf("p", remote)))
-            // Any one relay taking it is enough (the signer listens on all); fail fast only when none does.
+            // Any one relay taking it is enough (the signer listens on all); fail fast only when none does. One that never
+            // says OK may still have passed it on: then only the signer's answer tells.
             val failed = AtomicInteger()
             relays.forEach { r ->
-                scope.launch { runCatching { r.publish(ev) }.onFailure { if (failed.incrementAndGet() == relays.size) reply.completeExceptionally(Nip46Exception("Couldn't reach the signer's relays")) } }
+                scope.launch { runCatching { r.publish(ev, okTimeoutMs) }.onFailure { if (it !is RelayNoOkException && failed.incrementAndGet() == relays.size) reply.completeExceptionally(Nip46Exception("Couldn't reach the signer's relays")) } }
             }
             val res = withTimeoutOrNull(timeoutMs) { reply.await() } ?: throw Nip46Exception("The signer did not answer in time")
             // A bare "no permission" from the signer read like the app's own fault: say whose it is and what to allow.

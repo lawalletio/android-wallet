@@ -2,11 +2,11 @@
 
 package io.lawallet.wallet.ui.screens
 
+import io.lawallet.wallet.ui.components.clipboardText
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import io.lawallet.wallet.ui.components.BtnSize
 import io.lawallet.wallet.ui.theme.LwType
-import android.content.ClipboardManager
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -124,7 +124,7 @@ fun CreateMultisigScreen() {
                         k.label ?: stringResource(R.string.onchain_ms_cosignerN, i + 1), null, Modifier.testTag("ms-key-$i"),
                         icon = if (k.seedId != null) L.drawable.lucide_ic_smartphone else L.drawable.lucide_ic_key_round,
                         subtitle = (fp?.let { "$it · " } ?: "") + k.key.substringAfter(']').let { it.take(8) + "…" + it.takeLast(6) },
-                    ) { GlassIconButton(L.drawable.lucide_ic_x, { keys.removeAt(i) }, size = 32.dp) }
+                    ) { GlassIconButton(L.drawable.lucide_ic_x, { keys.removeAt(i) }, size = 32.dp, contentDescription = stringResource(R.string.onchain_ms_removeKey)) }
                 }
                 if (keys.isNotEmpty()) GroupDivider()
                 SettingsRow(stringResource(R.string.onchain_ms_addKey), { addingKey = true }, Modifier.testTag("ms-add-key"), icon = L.drawable.lucide_ic_plus)
@@ -137,9 +137,9 @@ fun CreateMultisigScreen() {
             if (n >= 2) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 FieldCaption(stringResource(R.string.onchain_ms_quorum))
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    GlassIconButton(L.drawable.lucide_ic_minus, { threshold = (m - 1).coerceAtLeast(1) }, Modifier.testTag("ms-minus"))
+                    GlassIconButton(L.drawable.lucide_ic_minus, { threshold = (m - 1).coerceAtLeast(1) }, Modifier.testTag("ms-minus"), contentDescription = stringResource(R.string.onchain_ms_fewer))
                     Txt(stringResource(R.string.onchain_ms_of, m, n), Modifier.weight(1f), size = 22.sp, weight = FontWeight.SemiBold, align = androidx.compose.ui.text.style.TextAlign.Center, letterSpacing = (-0.03).em)
-                    GlassIconButton(L.drawable.lucide_ic_plus, { threshold = (m + 1).coerceAtMost(n) }, Modifier.testTag("ms-plus"))
+                    GlassIconButton(L.drawable.lucide_ic_plus, { threshold = (m + 1).coerceAtMost(n) }, Modifier.testTag("ms-plus"), contentDescription = stringResource(R.string.onchain_ms_more))
                 }
                 MutedText(stringResource(R.string.onchain_ms_quorum_body, m, n, n - m), Modifier.padding(horizontal = 4.dp), size = 12.sp)
             }
@@ -211,7 +211,7 @@ private fun CosignerKeySheet(chain: Chain, onDismiss: () -> Unit, onKey: (String
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 LwButton(stringResource(R.string.onchain_import_paste), {
-                    context.getSystemService(ClipboardManager::class.java).primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()?.trim()?.let { text = it }
+                    context.clipboardText()?.let { text = it }
                 }, Modifier.weight(1f), BtnVariant.Glass, size = BtnSize.Md, icon = L.drawable.lucide_ic_clipboard_paste)
                 LwButton(stringResource(R.string.onchain_psbt_file), { openFile.launch(arrayOf("*/*")) }, Modifier.weight(1f), BtnVariant.Glass, size = BtnSize.Md, icon = L.drawable.lucide_ic_folder_open)
                 LwButton(stringResource(if (scanning) R.string.common_cancel else R.string.scan_short), { scanning = !scanning }, Modifier.weight(1f),

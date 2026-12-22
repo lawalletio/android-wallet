@@ -30,7 +30,7 @@ class AppContainer(
         .pingInterval(30, TimeUnit.SECONDS)
         .build(),
 ) {
-    val prefs = Prefs(context)
+    val prefs = Prefs(context).also { io.lawallet.wallet.core.nwc.NwcClient.prefs = it }
     val activityBridge = ActivityBridge()
     val avatars = Avatars(context.applicationContext)
     val session = Session(prefs, http, scope, AmberSigner.Factory(context.applicationContext, activityBridge), avatars) { url ->

@@ -65,6 +65,21 @@ class SessionTest {
         assertEquals(keys.pubkey, restarted.session.signer.value?.pubkey)
     }
 
+    @Test fun openingHomeDoesNotAskForTheAccountTheStartJustRead() = runBlocking<Unit> {
+        fun asked() = instance.requests.count { it.path == "/api/users/me" }
+        val c = container()
+        c.loginThrowaway()
+        val before = asked()
+        c.session.refreshMeIfOld()
+        assertEquals(before, asked())
+        c.session.refreshMe()
+        assertEquals(before + 1, asked())
+        // A failed read doesn't count.
+        instance.close()
+        assertTrue(runCatching { c.session.refreshMe() }.isFailure)
+        assertTrue(runCatching { c.session.refreshMeIfOld() }.isFailure)
+    }
+
     @Test fun logoutClearsTheKeyAndTheSession() = runBlocking<Unit> {
         val c = container()
         c.loginThrowaway()

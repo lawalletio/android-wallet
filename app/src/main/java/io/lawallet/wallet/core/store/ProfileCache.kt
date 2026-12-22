@@ -22,10 +22,12 @@ class ProfileCache(
     val entries: StateFlow<Map<String, Entry>> = _entries
     private val lock = Mutex()
 
+    fun isFresh(pubkey: String) = _entries.value[pubkey].let { it != null && now() - it.fetchedAt < ttlMs }
+
     /** Throws whatever [fetch] throws; the cached entry is kept. */
     suspend fun refresh(pubkey: String, force: Boolean = false, fetch: suspend (String) -> String?) = lock.withLock {
         val old = _entries.value[pubkey]
-        if (!force && old != null && now() - old.fetchedAt < ttlMs) return@withLock
+        if (!force && isFresh(pubkey)) return@withLock
         val picture = fetch(pubkey) ?: old?.picture
         _entries.value = _entries.value + (pubkey to Entry(picture, now()))
         save(_entries.value)

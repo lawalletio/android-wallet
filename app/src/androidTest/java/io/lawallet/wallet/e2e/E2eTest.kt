@@ -65,6 +65,7 @@ abstract class E2eTest {
         original = app.container
         // Logged out, default settings: this test's account only (prefs are the .e2e copy's).
         app.getSharedPreferences("lawallet", 0).edit().clear().commit()
+        app.getSharedPreferences("lawallet-cache", 0).edit().clear().commit()
         instance = FakeInstance().start()
         InstrumentationRegistry.getInstrumentation().runOnMainSync { c = TestContainer.create(app, instance, http = http()) }
         app.container = c
@@ -81,6 +82,7 @@ abstract class E2eTest {
         c.scope.cancel()
         app.container = original
         app.getSharedPreferences("lawallet", 0).edit().clear().commit()
+        app.getSharedPreferences("lawallet-cache", 0).edit().clear().commit()
         instance.close()
     }
 

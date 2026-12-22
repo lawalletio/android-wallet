@@ -7,6 +7,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
@@ -85,6 +86,17 @@ private class FakeElectrum {
 }
 
 class ElectrumTest {
+    /** The network came back: no waiting out the backoff (at least 750 ms). */
+    @Test fun reconnectNowSkipsTheBackoff() = runBlocking<Unit> {
+        val e = Electrum(fake.url, scope, allowTcp = true)
+        e.start()
+        withTimeout(5_000) { e.connected.first { it } }
+        fake.drop()
+        withTimeout(5_000) { e.connected.first { !it } }
+        withTimeout(600) { while (!e.connected.value) { e.reconnectNow(); delay(10) } }
+        e.stop()
+    }
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val fake = FakeElectrum()
 

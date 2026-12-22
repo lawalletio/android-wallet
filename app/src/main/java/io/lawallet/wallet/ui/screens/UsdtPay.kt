@@ -2,6 +2,7 @@
 
 package io.lawallet.wallet.ui.screens
 
+import io.lawallet.wallet.ui.components.clipboardText
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import io.lawallet.wallet.ui.components.Callout
@@ -10,7 +11,6 @@ import io.lawallet.wallet.ui.theme.LocalTone
 import io.lawallet.wallet.ui.theme.LwShape
 import io.lawallet.wallet.ui.theme.LwType
 import io.lawallet.wallet.ui.theme.card
-import android.content.ClipboardManager
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.animation.animateContentSize
@@ -137,13 +137,11 @@ private fun WalletChip(w: TokenWallet, choosable: Boolean, onClick: () -> Unit) 
 }
 
 @Composable
-private fun WalletPicker(selected: String, onPick: (String) -> Unit, onDismiss: () -> Unit) {
-    val c = LocalContainer.current
-    val wallets by c.tokens.wallets.collectAsState()
-    val states by c.tokenWallets.states.collectAsState()
-    LwBottomSheet(onDismiss, "usdt-wallet-sheet") {
+internal fun UsdtWalletSheet(wallets: List<TokenWallet>, selected: String?, tag: String, onDismiss: () -> Unit, onPick: (String) -> Unit) {
+    val states by LocalContainer.current.tokenWallets.states.collectAsState()
+    LwBottomSheet(onDismiss, tag) {
         wallets.forEach { o ->
-            SettingsRow(o.name, { onPick(o.id) }, leading = { UsdtMark(o.network, 36) }, subtitle = "${o.network.label} · ${o.network.standard}",
+            SettingsRow(o.name, { onDismiss(); onPick(o.id) }, leading = { UsdtMark(o.network, 36) }, subtitle = "${o.network.label} · ${o.network.standard}",
                 value = states[o.id]?.let { Usdt.format(it.usdt) },
                 trailing = { if (o.id == selected) LwIcon(L.drawable.lucide_ic_check, size = 18.dp, tint = LocalTone.current.light) })
         }
@@ -195,7 +193,7 @@ private fun ColumnScope.UsdtReceiveBody(id: String, onPick: (String) -> Unit) {
         }
         Spacer(Modifier.height(16.dp))
     }
-    if (picking) WalletPicker(id, { picking = false; onPick(it) }) { picking = false }
+    if (picking) UsdtWalletSheet(wallets, id, "usdt-wallet-sheet", { picking = false }, onPick)
     if (topUp) TopUpSheet(w, s) { topUp = false }
 }
 
@@ -305,7 +303,7 @@ fun UsdtSendScreen(from: String?) {
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 LwButton(stringResource(R.string.onchain_import_paste), {
-                    context.getSystemService(ClipboardManager::class.java).primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()?.trim()?.let { text = it }
+                    context.clipboardText()?.let { text = it }
                 }, Modifier.weight(1f).testTag("usdt-send-paste"), BtnVariant.Glass, size = BtnSize.Md, icon = L.drawable.lucide_ic_clipboard_paste)
                 LwButton(stringResource(if (scanning) R.string.common_cancel else R.string.shared_nav_scan), { scanning = !scanning }, Modifier.weight(1f),
                     BtnVariant.Glass, size = BtnSize.Md, icon = if (scanning) L.drawable.lucide_ic_x else L.drawable.lucide_ic_scan_qr_code)
@@ -348,14 +346,14 @@ fun UsdtSendScreen(from: String?) {
 
 /** Who's paid, on which network. */
 @Composable
-private fun UsdtRecipientRow(w: TokenWallet, address: String, handle: String?) =
+private fun UsdtRecipientRow(w: TokenWallet, address: String, handle: String?, full: Boolean = false) =
     Row(Modifier.fillMaxWidth().card(LwShape.Panel).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
         Image(painterResource(w.network.mark), null, Modifier.size(40.dp))
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Txt(stringResource(R.string.send_to), size = 13.sp, color = Lw.Text3, maxLines = 1)
             handle?.let { Txt(it, size = 15.sp, weight = FontWeight.SemiBold, maxLines = 1) }
-            Txt(short(address), size = if (handle != null) 13.sp else 15.sp, mono = true, maxLines = 1, color = if (handle != null) Lw.Text2 else Lw.Text)
+            Txt(if (full) grouped(address) else short(address), Modifier.testTag("usdt-recipient"), size = if (handle != null) 13.sp else 15.sp, mono = true, maxLines = if (full) Int.MAX_VALUE else 1, color = if (handle != null) Lw.Text2 else Lw.Text)
         }
     }
 
@@ -430,7 +428,7 @@ fun UsdtSendReviewScreen() {
             Column(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 AmountDisplay(Usdt.format(s.amount), "USDT")
             }
-            UsdtRecipientRow(w, s.address, s.handle)
+            UsdtRecipientRow(w, s.address, s.handle, full = true)
             SettingsGroup {
                 SettingsRow(stringResource(R.string.onchain_send_from), null, Modifier.testTag("usdt-send-from"), leading = { UsdtMark(n, 32) }, value = w.name, trailing = {})
             }
@@ -515,7 +513,7 @@ fun UsdtWithdrawScreen(id: String, prefill: String = "") {
                 textStyle = LwType.Mono.copy(fontSize = 15.sp),
             )
             LwButton(stringResource(R.string.onchain_import_paste), {
-                context.getSystemService(ClipboardManager::class.java).primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()?.trim()?.let { to = it }
+                context.clipboardText()?.let { to = it }
             }, Modifier.fillMaxWidth(), BtnVariant.Glass, size = BtnSize.Md, icon = L.drawable.lucide_ic_clipboard_paste)
             if (to.length > 20 && target == null) ErrorText(stringResource(R.string.usdt_send_invalid, n.label))
             LwField(

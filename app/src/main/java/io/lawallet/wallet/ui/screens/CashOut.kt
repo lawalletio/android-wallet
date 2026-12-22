@@ -1,5 +1,8 @@
 package io.lawallet.wallet.ui.screens
 
+import io.lawallet.wallet.ui.components.rememberTimeLeft
+import io.lawallet.wallet.ui.components.Countdown
+import io.lawallet.wallet.ui.components.PayBar
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import io.lawallet.wallet.ui.components.BtnSize
@@ -80,7 +83,7 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import io.lawallet.wallet.R
-import io.lawallet.wallet.app.Fees
+import io.lawallet.wallet.app.OnchainException
 import io.lawallet.wallet.app.FlowStore
 import io.lawallet.wallet.app.OnchainDraft
 import io.lawallet.wallet.app.OnchainPayin
@@ -123,7 +126,6 @@ import io.lawallet.wallet.ui.components.Pill
 import io.lawallet.wallet.ui.components.ProviderLogo
 import io.lawallet.wallet.ui.components.ScreenHeader
 import io.lawallet.wallet.ui.components.Spinner
-import io.lawallet.wallet.ui.components.SwipeButton
 import io.lawallet.wallet.ui.components.Txt
 import io.lawallet.wallet.ui.components.copyToClipboard
 import io.lawallet.wallet.ui.components.keypadDisplay
@@ -570,6 +572,21 @@ internal suspend fun paidCashOut(c: io.lawallet.wallet.app.AppContainer, nav: an
     nav.navigate(R0.cashOutOrder(order.id)) { popUpTo(R0.HOME) }
 }
 
+/** The top of an order's review: the sats or USDT turning into pesos, what [pay] it takes, and how long its rate holds. */
+@Composable
+internal fun OrderCard(order: Swap, account: BankAccount, leftMs: Long?, active: Boolean, onchain: Boolean = false, usdt: TokenNetwork? = null, pay: @Composable () -> Unit) =
+    Column(Modifier.fillMaxWidth().card().padding(vertical = 24.dp, horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        ExchangeFlow(order.provider, account.icon, active, onchain, usdt)
+        Spacer(Modifier.height(18.dp))
+        Txt(stringResource(R.string.cashOut_theyReceive), size = 14.sp, color = Lw.Text3)
+        AmountDisplay(ars(order.amountArs), "ARS", figureTag = "cashout-review-amount")
+        pay()
+        if (leftMs != null) {
+            Spacer(Modifier.height(10.dp))
+            Countdown(leftMs, R.string.swap_lockedFor, R.string.swap_rateExpired, "cashout-countdown")
+        }
+    }
+
 @Composable
 fun CashOutReviewScreen() {
     val c = LocalContainer.current
@@ -581,16 +598,13 @@ fun CashOutReviewScreen() {
     if (order == null || account == null) { LaunchedEffect(Unit) { nav.goHome() }; return }
     if (order.onchain) { OnchainCashOutReview(f, order, account); return }
     if (order.usdt) { UsdtCashOutReview(f, order, account); return }
-    val slideToPay by c.prefs.slideToPay.collectAsState()
     val balance by c.wallet.balance.collectAsState()
     val run = c.flow.cashOutRun
     val paying = run.paying
     val done = run.done
     val failed = stringResource(R.string.cashOut_paymentFailed)
     val paymentGate = rememberPaymentGate()
-    val deadline = BankDestination.epochMs(order.expiresAt)
-    val now by produceState(System.currentTimeMillis(), deadline) { while (deadline != null) { delay(1000); value = System.currentTimeMillis() } }
-    val leftMs = deadline?.minus(now)
+    val leftMs = rememberTimeLeft(BankDestination.epochMs(order.expiresAt))
     val expired = leftMs != null && leftMs <= 0
     val short = balance?.let { order.amountSats > it } == true && !paying && !done
     // Backing out of an unpaid order releases it; a paid one (or one that may be) is the status screen's.
@@ -605,17 +619,8 @@ fun CashOutReviewScreen() {
     Column(Modifier.fillMaxSize()) {
         ScreenHeader(stringResource(R.string.swap_reviewTitle), { if (!paying) leave() })
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Column(Modifier.fillMaxWidth().card().padding(vertical = 24.dp, horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                ExchangeFlow(order.provider, account.icon, active = !done)
-                Spacer(Modifier.height(18.dp))
-                Txt(stringResource(R.string.cashOut_theyReceive), size = 14.sp, color = Lw.Text3)
-                AmountDisplay(ars(order.amountArs), "ARS", figureTag = "cashout-review-amount")
+            OrderCard(order, account, leftMs, active = !done) {
                 MutedText("${stringResource(R.string.cashOut_youPay)} ${stringResource(R.string.common_sats, Currencies.formatSats(order.amountSats))}")
-                if (leftMs != null) {
-                    Spacer(Modifier.height(10.dp))
-                    if (expired) Txt(stringResource(R.string.swap_rateExpired), size = 13.sp, color = Lw.Danger)
-                    else Txt(stringResource(R.string.swap_lockedFor, "%d:%02d".format(leftMs / 60_000, leftMs / 1000 % 60)), size = 13.sp, color = if (leftMs < 60_000) Lw.Warning else Lw.Text3, modifier = Modifier.testTag("cashout-countdown"))
-                }
             }
             RecipientCard(account, order.holderName ?: f.holderName)
             Column(Modifier.fillMaxWidth().card().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -627,12 +632,10 @@ fun CashOutReviewScreen() {
             if (expired && !paying && !done) LwButton(stringResource(R.string.swap_newQuote), { leave() }, Modifier.fillMaxWidth(), BtnVariant.Glass)
         }
         val label = stringResource(if (short) R.string.send_preview_notEnoughBalance else R.string.swap_slideToSend)
-        if (slideToPay) SwipeButton(label, ::pay, loading = paying, done = done, modifier = Modifier.padding(16.dp), enabled = !expired && !short)
-        // Two buttons share the row and Pay carries the amount: both at the middle size, so it is never cut.
-        else Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            LwButton(stringResource(R.string.common_cancel), { leave() }, variant = BtnVariant.Glass, enabled = !paying && !done)
-            LwButton(if (short) label else stringResource(R.string.cashOut_pay, Currencies.formatSats(order.amountSats)), ::pay, Modifier.weight(1f).testTag("cashout-pay"), BtnVariant.Primary, enabled = !expired && !done && !short, loading = paying)
-        }
+        PayBar(
+            label, if (short) label else stringResource(R.string.cashOut_pay, Currencies.formatSats(order.amountSats)), ::pay, ::leave,
+            enabled = !expired && !short, paying = paying, done = done,
+        )
     }
 }
 
@@ -648,15 +651,15 @@ private fun OnchainCashOutReview(f: FlowStore.CashOut, order: Swap, account: Ban
     val nav = LocalNav.current
     val scope = rememberCoroutineScope()
     val wallets by c.onchain.wallets.collectAsState()
-    val states by c.onchainWallets.states.collectAsState()
-    val slideToPay by c.prefs.slideToPay.collectAsState()
     var walletId by rememberSaveable { mutableStateOf(f.onchainWallet ?: cashOutPayer(c)?.id) }
     val w = wallets.firstOrNull { it.id == walletId }
     val address = order.payinAddress
     if (w == null || address == null) { LaunchedEffect(Unit) { nav.goHome() }; return }
     val pj = order.bip21?.let(Bip21::parse)?.pj?.takeIf { Payjoin.endpoint(it) != null }
     val joins = pj != null && c.onchainWallets.canPayjoin(w, address)
-    val fees by produceState<Fees?>(null) { value = runCatching { c.onchainWallets.fees(Chain.MAINNET) }.getOrNull() }
+    var feesAttempt by remember { mutableStateOf(0) }
+    val feesResult = fees(Chain.MAINNET, feesAttempt)
+    val fees = feesResult?.getOrNull()
     var tier by rememberSaveable { mutableStateOf(1) }
     var custom by rememberSaveable { mutableStateOf<Double?>(null) }
     val rate = when (tier) { 0 -> fees?.fast; 1 -> fees?.medium; 2 -> fees?.slow; else -> custom }
@@ -669,24 +672,27 @@ private fun OnchainCashOutReview(f: FlowStore.CashOut, order: Swap, account: Ban
     // Never sends a sat more or less than the order asks: Bull Bitcoin matches the payment to the order by its amount.
     val mismatch = d != null && !BankDestination.exactPayin(order, d.address, d.amount)
     var picking by remember { mutableStateOf(false) }
+    val payers = payingWallets(c, Chain.MAINNET).filter { !it.watchOnly && !it.multisig }
     val run = c.flow.cashOutRun
     val paying = run.paying
     val done = run.done
     val paymentGate = rememberPaymentGate()
-    val deadline = BankDestination.epochMs(order.expiresAt)
-    val now by produceState(System.currentTimeMillis(), deadline) { while (deadline != null) { delay(1000); value = System.currentTimeMillis() } }
-    val leftMs = deadline?.minus(now)
+    val leftMs = rememberTimeLeft(BankDestination.epochMs(order.expiresAt))
     val expired = leftMs != null && leftMs <= 0
     // The most Bull Bitcoin's input may take from our change: one input's worth at our rate.
     val joinFee = d?.takeIf { joins }?.let { dr -> w.script?.let { ceil(dr.feeRate * Payjoin.inputVbytes(it)).toLong() } }
+    // Only the wallet's own refusals come before the broadcast. After any other error the transaction may be out: the
+    // order stays (it ends by itself if nobody pays it) and can't be paid again from here, since a new draft could take
+    // other coins and pay it twice. The run keeps its error for as long as the order, also when the screen is recreated.
+    val maybeSent = run.error != null && run.error !is OnchainException
     fun leave() {
-        if (!done) c.scope.launch { c.swaps.cancel(order.id) }
+        if (!done && !maybeSent) c.scope.launch { c.swaps.cancel(order.id) }
         c.flow.cashOut = f.copy(order = null)
         nav.popBackStack()
     }
     BackHandler { if (!paying && !done) leave() }
     fun pay() {
-        val dr = d?.takeIf { !mismatch } ?: return
+        val dr = d?.takeIf { !mismatch && !maybeSent } ?: return
         run.start(scope, c.scope, { paymentGate(order.amountSats) }) {
             if (joins) {
                 // A payjoin takes up to a minute and several steps: its screen shows them, then the order.
@@ -708,30 +714,22 @@ private fun OnchainCashOutReview(f: FlowStore.CashOut, order: Swap, account: Ban
     Column(Modifier.fillMaxSize()) {
         ScreenHeader(stringResource(R.string.swap_reviewTitle), { if (!paying) leave() })
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Column(Modifier.fillMaxWidth().card().padding(vertical = 24.dp, horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                ExchangeFlow(order.provider, account.icon, active = !done, onchain = true)
-                Spacer(Modifier.height(18.dp))
-                Txt(stringResource(R.string.cashOut_theyReceive), size = 14.sp, color = Lw.Text3)
-                AmountDisplay(ars(order.amountArs), "ARS", figureTag = "cashout-review-amount")
+            OrderCard(order, account, leftMs, active = !done, onchain = true) {
                 MutedText("${stringResource(R.string.cashOut_youPay)} ${stringResource(R.string.common_sats, Currencies.formatSats(order.amountSats))}")
-                if (leftMs != null) {
-                    Spacer(Modifier.height(10.dp))
-                    if (expired) Txt(stringResource(R.string.swap_rateExpired), size = 13.sp, color = Lw.Danger)
-                    else Txt(stringResource(R.string.swap_lockedFor, "%d:%02d".format(leftMs / 60_000, leftMs / 1000 % 60)), size = 13.sp, color = if (leftMs < 60_000) Lw.Warning else Lw.Text3, modifier = Modifier.testTag("cashout-countdown"))
-                }
             }
             RecipientCard(account, order.holderName ?: f.holderName)
             if (pj != null) PayjoinNote(joins, stringResource(R.string.swap_payjoinBody))
             SettingsGroup {
-                val others = payingWallets(c, Chain.MAINNET).count { !it.watchOnly && !it.multisig } > 1
+                val others = payers.size > 1
                 SettingsRow(
-                    stringResource(R.string.onchain_send_from), if (others && !paying) ({ picking = true }) else null, Modifier.testTag("cashout-onchain-wallet"),
+                    stringResource(R.string.onchain_send_from), if (others && !paying && !maybeSent) ({ picking = true }) else null, Modifier.testTag("cashout-onchain-wallet"),
                     leading = { OnchainMark(w, 32) }, value = w.name, trailing = if (others) null else ({}),
                 )
             }
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 FieldCaption(stringResource(R.string.send_networkFee))
-                FeeTiers(fees, tier, { tier = it }, custom, { custom = it })
+                FeeTiers(fees, tier, { if (!maybeSent) tier = it }, custom, { if (!maybeSent) custom = it })
+                if (feesResult?.isFailure == true) FeesRetry { feesAttempt++ }
             }
             Column(Modifier.fillMaxWidth().card().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 KeyValueRow(stringResource(R.string.cashOut_via), providerName(order.provider)) { ProviderInline(order.provider, onchain = true) }
@@ -740,24 +738,24 @@ private fun OnchainCashOutReview(f: FlowStore.CashOut, order: Swap, account: Ban
                 if (joinFee != null && joinFee > 0) KeyValueRow(stringResource(R.string.onchain_payjoin_fee), stringResource(R.string.onchain_payjoin_feeUpTo, Currencies.formatSats(joinFee)))
                 KeyValueRow(stringResource(R.string.onchain_send_total), d?.let { stringResource(R.string.common_sats, Currencies.formatSats(it.amount + it.fee)) } ?: "…")
             }
-            ErrorText(if (mismatch) stringResource(R.string.swap_amountMismatch) else onchainError(run.error ?: draft?.exceptionOrNull()), Modifier.fillMaxWidth())
+            ErrorText(
+                when {
+                    maybeSent -> stringResource(R.string.pay_maybeSent)
+                    mismatch -> stringResource(R.string.swap_amountMismatch)
+                    else -> onchainError(run.error ?: draft?.exceptionOrNull())
+                },
+                Modifier.fillMaxWidth(),
+            )
             if (expired && !paying && !done) LwButton(stringResource(R.string.swap_newQuote), { leave() }, Modifier.fillMaxWidth(), BtnVariant.Glass)
             Spacer(Modifier.height(4.dp))
         }
-        val ready = d != null && !mismatch && !expired && !done
-        if (slideToPay) SwipeButton(stringResource(R.string.swap_slideToSend), ::pay, loading = paying, done = done, modifier = Modifier.navigationBarsPadding().padding(16.dp), enabled = ready)
-        else Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            LwButton(stringResource(R.string.common_cancel), { leave() }, variant = BtnVariant.Glass, enabled = !paying && !done)
-            LwButton(stringResource(R.string.cashOut_pay, Currencies.formatSats(order.amountSats)), ::pay, Modifier.weight(1f).testTag("cashout-pay"), BtnVariant.Primary, enabled = ready, loading = paying)
-        }
+        val ready = d != null && !mismatch && !expired && !done && !maybeSent
+        PayBar(
+            stringResource(R.string.swap_slideToSend), stringResource(R.string.cashOut_pay, Currencies.formatSats(order.amountSats)), ::pay, ::leave,
+            enabled = ready, paying = paying, done = done, modifier = Modifier.navigationBarsPadding(),
+        )
     }
-    if (picking) LwBottomSheet({ picking = false }, "cashout-wallet-sheet") {
-        payingWallets(c, Chain.MAINNET).filter { !it.watchOnly && !it.multisig }.forEach { o ->
-            SettingsRow(o.name, { walletId = o.id; picking = false }, leading = { OnchainMark(o, 36) }, subtitle = onchainSubtitle(o),
-                value = states[o.id]?.balance?.let { Currencies.formatSats(it.total) }, trailing = { if (o.id == walletId) LwIcon(L.drawable.lucide_ic_check, size = 18.dp, tint = LocalTone.current.light) })
-        }
-        Spacer(Modifier.height(16.dp).navigationBarsPadding())
-    }
+    if (picking) OnchainWalletSheet(payers, walletId, "cashout-wallet-sheet", { picking = false }) { walletId = it }
 }
 
 /** Sats (Lightning, or onchain bitcoin) or USDT → exchange → bank, with chevrons drifting toward the bank while [active]. */

@@ -34,6 +34,8 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
@@ -96,8 +98,8 @@ class Session(
 
     init {
         scope.launch { refreshSettings() }
-        // Every app start (session restore) and every login: fresh avatar + kind 0, not the 12h-old cache.
-        scope.launch { accountPubkey.filterNotNull().distinctUntilChanged().collectLatest { refreshProfile(force = true) } }
+        // Every login, and an app start once the cached avatar is old.
+        scope.launch { accountPubkey.filterNotNull().distinctUntilChanged().collectLatest { refreshProfile() } }
         // Offline: poll until the server answers, then refetch `me` (which refreshes the wallet).
         scope.launch {
             _offline.drop(1).collectLatest { off ->
@@ -224,10 +226,16 @@ class Session(
         return s
     }
 
+    @Volatile private var meAskedAt = 0L
+
+    /** For opening a screen, not for after a change: skipped when `/me` was asked for just now (the app's start does). */
+    suspend fun refreshMeIfOld() { if (System.currentTimeMillis() - meAskedAt > 10_000) refreshMe() }
+
     /** Re-reads /api/users/me — also creates the account + courtesy wallet on first call. */
     suspend fun refreshMe(): CurrentUser {
         val api = _api.value
-        val me = api.me()
+        meAskedAt = System.currentTimeMillis()
+        val me = try { api.me() } catch (e: Exception) { meAskedAt = 0; throw e }
         // Holds the NWC string: Keystore-wrapped.
         val stored = withContext(Dispatchers.IO) {
             ifCurrent(api) { _me.value = me; prefs.setSecretCached("me", LaWalletApi.json.encodeToString(CurrentUser.serializer(), me)) }
@@ -237,13 +245,16 @@ class Session(
         return me
     }
 
-    /** Own avatar: background refresh past the TTL, or now when [force]d (pull-to-refresh). */
-    suspend fun refreshProfile(force: Boolean = false) {
-        val pk = accountPubkey() ?: return
-        // Forced: relays first. The server's cache can lag behind an edit (it refreshes after answering,
+    private val profileLock = Mutex()
+
+    /** Own avatar: background refresh past the TTL. */
+    suspend fun refreshProfile() = profileLock.withLock {
+        val pk = accountPubkey() ?: return@withLock
+        if (profiles.isFresh(pk)) return@withLock
+        // Relays first. The server's cache can lag behind an edit (it refreshes after answering,
         // and ignores `force` for wallet users), so asking it first would flash the old avatar back.
-        if (force && loadNostrProfile()) return
-        runCatching { profiles.refresh(pk, force) { _api.value.profiles(listOf(it)).firstOrNull()?.picture } }
+        if (loadNostrProfile()) return@withLock
+        runCatching<Unit> { profiles.refresh(pk) { _api.value.profiles(listOf(it)).firstOrNull()?.picture } }
     }
 
     /** Fetches our kind-0 from relays. False when none answered: editing must wait, or a save would wipe the profile. */
@@ -320,6 +331,7 @@ class Session(
         // Signer first, under the lock of [ifCurrent]: a request starting now can't mint, one finishing can't save.
         synchronized(prefs) {
             _signer.value = null
+            meAskedAt = 0
             _api.value = buildApi(prefs.instanceUrl)
             prefs.clearSession()
             _me.value = null

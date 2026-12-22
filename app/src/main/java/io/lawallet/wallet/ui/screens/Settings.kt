@@ -1,5 +1,7 @@
 package io.lawallet.wallet.ui.screens
 
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import io.lawallet.wallet.ui.components.BtnSize
@@ -193,8 +195,9 @@ fun CurrenciesScreen() {
                         }, contentAlignment = Alignment.Center) { LwIcon(L.drawable.lucide_ic_grip_vertical, size = 18.dp, tint = Lw.Text2) }
                     },
                 ) {
+                    val remove = stringResource(R.string.settings_currenciesScreen_remove, code)
                     if (code == "USD" && usdLocked) LwIcon(L.drawable.lucide_ic_lock, size = 18.dp, tint = Lw.Text2, modifier = Modifier.testTag("locked-USD"))
-                    else if (code != "SAT") IconDisc(L.drawable.lucide_ic_minus, Modifier.clip(LwShape.Pill).clickable { update(state.active - code) }.testTag("remove-$code"), size = 28.dp, tint = Lw.Danger)
+                    else if (code != "SAT") IconDisc(L.drawable.lucide_ic_minus, Modifier.clip(LwShape.Pill).clickable { update(state.active - code) }.semantics { contentDescription = remove }.testTag("remove-$code"), size = 28.dp, tint = Lw.Danger)
                 }
             }
         }

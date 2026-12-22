@@ -107,6 +107,8 @@ internal class SilentRepository(
         handles.values.map { it.w.chain }.distinct().forEach { server(it)?.start() }
     }
 
+    fun reconnectNow() = servers.values.forEach { it.reconnectNow() }
+
     fun stop() {
         running = false
         servers.values.forEach { it.stop() }

@@ -22,6 +22,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -74,8 +75,12 @@ class Electrum(val url: String, private val scope: CoroutineScope, private val a
     private val writeLock = Any()
     @Volatile private var socket: Socket? = null
     private var job: Job? = null
+    private val wake = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
     fun start() = synchronized(this) { if (job?.isActive != true) job = scope.launch(Dispatchers.IO) { run() } }
+
+    /** The network came back: reconnect now instead of waiting out the backoff. */
+    fun reconnectNow() { wake.tryEmit(Unit) }
 
     fun stop() = synchronized(this) {
         job?.cancel()
@@ -153,7 +158,7 @@ class Electrum(val url: String, private val scope: CoroutineScope, private val a
             }
             val wait = Relay.backoffMs(attempt++)
             Trail.add("electrum", "reconnect in ${wait}ms (attempt $attempt)")
-            delay(wait)
+            if (withTimeoutOrNull(wait) { wake.first() } != null) attempt = 0
         }
     }
 
