@@ -79,7 +79,8 @@ internal object TronTx {
 class TronChain(override val network: TokenNetwork, rpc: String, private val apiKey: String?, private val http: OkHttpClient) : TokenChain {
     private val base = rpc.trimEnd('/')
     private val headers get() = apiKey?.takeIf { it.isNotBlank() }?.let { mapOf("TRON-PRO-API-KEY" to it) }.orEmpty()
-    @Volatile private var params: Map<String, Long>? = null
+    /** The network's fees and when they were read: votes change them, so they're kept an hour. */
+    @Volatile private var params: Pair<Long, Map<String, Long>>? = null
 
     private suspend fun post(path: String, body: JsonObject): JsonObject =
         http.json("$base$path", body.toString(), headers).jsonObject.also { o ->
@@ -98,8 +99,8 @@ class TronChain(override val network: TokenNetwork, rpc: String, private val api
         return Balances(usdt?.takeIf { it.isNotEmpty() }?.let { BigInteger(it, 16).toLong() } ?: 0L, BigInteger.valueOf(account["balance"]?.jsonPrimitive?.longOrNull ?: 0L))
     }
 
-    private suspend fun chainParams(): Map<String, Long> = params ?: http.json("$base/wallet/getchainparameters", null, headers).jsonObject["chainParameter"]!!.jsonArray
-        .associate { it.jsonObject["key"]!!.jsonPrimitive.content to (it.jsonObject["value"]?.jsonPrimitive?.longOrNull ?: 0L) }.also { params = it }
+    private suspend fun chainParams(): Map<String, Long> = params?.takeIf { System.currentTimeMillis() - it.first < PARAMS_MS }?.second ?: http.json("$base/wallet/getchainparameters", null, headers).jsonObject["chainParameter"]!!.jsonArray
+        .associate { it.jsonObject["key"]!!.jsonPrimitive.content to (it.jsonObject["value"]?.jsonPrimitive?.longOrNull ?: 0L) }.also { params = System.currentTimeMillis() to it }
 
     /** Energy this account has from staking, and bandwidth left today (free plus staked). */
     private suspend fun resources(address: String): Pair<Long, Long> {
@@ -252,6 +253,7 @@ class TronChain(override val network: TokenNetwork, rpc: String, private val api
         const val MAX_FEE_LIMIT = 150_000_000L
         const val EXPIRY_MS = 60_000L
         const val PAGE = 50
+        const val PARAMS_MS = 60 * 60_000L
     }
 }
 
