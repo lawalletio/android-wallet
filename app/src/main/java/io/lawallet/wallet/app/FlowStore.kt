@@ -114,6 +114,11 @@ class FlowStore {
         private set
     var activityDetail: Tx? = null
 
+    /** An invoice for a Lightning address, and its payment. */
+    class AddressPurchase(val invoice: io.lawallet.wallet.core.api.RegistrationInvoice) { val run = PayRun() }
+    /** By username: one that may be paid is what claims the address, however the user comes back to it. */
+    val addressPurchases = mutableMapOf<String, AddressPurchase>()
+
     fun resetSend() { send = Send() }
     fun resetReceive() { receive = Receive() }
 }

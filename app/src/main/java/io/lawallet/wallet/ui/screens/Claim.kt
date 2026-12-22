@@ -85,6 +85,7 @@ import io.lawallet.wallet.R
 import io.lawallet.wallet.core.api.ApiException
 import io.lawallet.wallet.core.api.RegistrationInvoice
 import io.lawallet.wallet.core.fx.Currencies
+import io.lawallet.wallet.app.FlowStore
 import io.lawallet.wallet.app.PayRun
 import io.lawallet.wallet.core.ln.Bolt11
 import io.lawallet.wallet.core.wallet.InvoicePayment
@@ -122,8 +123,9 @@ fun ClaimUsernameScreen(from: String?, bonus: Boolean) {
     var step by remember { mutableStateOf("username") } // username | payment | success
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    var invoice by remember { mutableStateOf<RegistrationInvoice?>(null) }
-    val run = remember(invoice) { PayRun() }
+    var purchase by remember { mutableStateOf<FlowStore.AddressPurchase?>(null) }
+    val invoice = purchase?.invoice
+    val run = purchase?.run ?: remember { PayRun() }
     var claimed by remember { mutableStateOf<String?>(null) }
     val domain = settings?.domain ?: stringResource(R.string.claim_yourDomain)
     val fromActivate = from == "activate"
@@ -157,6 +159,7 @@ fun ClaimUsernameScreen(from: String?, bonus: Boolean) {
         // Later addresses start free. Created here they ask for IDLE; a paid claim is created by the server, which
         // routes a new address like the primary: set it free.
         if (before != null && before > 0) runCatching { c.session.api.value.freeAddress(username) }
+        c.flow.addressPurchases.remove(username)
         claimed = address ?: "$username@$domain"
         step = "success"
         runCatching { c.session.refreshMe() }
@@ -181,9 +184,9 @@ fun ClaimUsernameScreen(from: String?, bonus: Boolean) {
     val celebrate = rememberCelebration(step == "success")
     // First address: flash the success, then the dashboard (as /admin/addresses/register does).
     LaunchedEffect(step) { if (fromAddresses && step == "success" && priorAddresses == 0) { delay(2000); nav.goHome() } }
-    androidx.activity.compose.BackHandler(step == "payment") { if (!run.paying) { step = "username"; invoice = null } }
+    androidx.activity.compose.BackHandler(step == "payment") { if (!run.paying) { step = "username"; purchase = null } }
     Column(Modifier.fillMaxSize().imePadding()) {
-        ScreenHeader(if (step == "success") null else stringResource(if (step == "payment") R.string.claim_paymentTitle else R.string.claim_headerTitle), if ((fromActivate && step == "username") || step == "success") null else ({ if (step != "payment") nav.popBackStack() else if (!run.paying) { step = "username"; invoice = null } }), close = step != "payment")
+        ScreenHeader(if (step == "success") null else stringResource(if (step == "payment") R.string.claim_paymentTitle else R.string.claim_headerTitle), if ((fromActivate && step == "username") || step == "success") null else ({ if (step != "payment") nav.popBackStack() else if (!run.paying) { step = "username"; purchase = null } }), close = step != "payment")
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             when (step) {
                 "username" -> {
@@ -245,8 +248,11 @@ fun ClaimUsernameScreen(from: String?, bonus: Boolean) {
         when (step) {
             "username" -> LwButton(
                 stringResource(if (loading) R.string.claim_claiming else R.string.claim_claimAddress),
-                {
-                    loading = true; error = null
+                submit@{
+                    error = null
+                    // Paid already, or maybe: claimed with that payment. A new invoice would be paid on top of it.
+                    c.flow.addressPurchases[username]?.takeIf { it.run.paying || it.run.invoice?.maybePaid == true }?.let { purchase = it; step = "payment"; return@submit }
+                    loading = true
                     scope.launch {
                         try {
                             val addr = c.session.api.value.createAddress(username, mode = "IDLE")
@@ -255,7 +261,7 @@ fun ClaimUsernameScreen(from: String?, bonus: Boolean) {
                             if (e.status == 402) {
                                 step = "payment"
                                 runCatching { c.session.api.value.createAddressInvoice(username) }
-                                    .onSuccess { inv -> if (inv.free) runCatching { finish("${c.session.api.value.createAddress(username, mode = "IDLE").username}@$domain") }.onFailure { error = it.message; step = "username" } else invoice = inv }
+                                    .onSuccess { inv -> if (inv.free) runCatching { finish("${c.session.api.value.createAddress(username, mode = "IDLE").username}@$domain") }.onFailure { error = it.message; step = "username" } else purchase = FlowStore.AddressPurchase(inv).also { c.flow.addressPurchases[username] = it } }
                                     .onFailure { error = it.message; step = "username" }
                             } else error = e.message ?: createFailed
                         } catch (e: Exception) {
