@@ -29,6 +29,8 @@ class FakeNwcWallet(private val nip44: Boolean) : WebSocketListener() {
     var balanceMsat = 21_000_000L
     /** False: the relay never answers the kind-13194 info lookup (no event, no EOSE), like one that's flapping. */
     @Volatile var answerInfo = true
+    /** How many times the info event was asked for. */
+    val infoLookups = java.util.concurrent.atomic.AtomicInteger()
     /** Null: make_invoice answers with a fixed string (the same QR in every screenshot); set: a real invoice, for this much more than it was asked. */
     @Volatile var invoiceExtraMsat: Long? = null
     /** What the relay says to a published event: OK true or false; null: nothing at all (the event still gets through). */
@@ -72,6 +74,7 @@ class FakeNwcWallet(private val nip44: Boolean) : WebSocketListener() {
                 subs[subId] = filter
                 // Like a relay: a reply published before this REQ arrived is served from storage.
                 filter["#e"]?.jsonArray?.forEach { e -> replies[e.jsonPrimitive.content]?.let { send(webSocket, subId, it) } }
+                if (filter["kinds"]!!.jsonArray.any { it.jsonPrimitive.int == 13194 }) infoLookups.incrementAndGet()
                 if (answerInfo && filter["kinds"]!!.jsonArray.any { it.jsonPrimitive.int == 13194 }) {
                     val tags = if (nip44) listOf(listOf("encryption", "nip44_v2 nip04")) else emptyList()
                     send(webSocket, subId, NostrEvent.sign(walletKeys, 13194, "pay_invoice get_balance make_invoice lookup_invoice list_transactions notifications", tags))
