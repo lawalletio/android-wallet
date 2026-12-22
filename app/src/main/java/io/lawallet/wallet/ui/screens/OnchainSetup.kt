@@ -2,11 +2,11 @@
 
 package io.lawallet.wallet.ui.screens
 
+import io.lawallet.wallet.ui.components.clipboardText
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import io.lawallet.wallet.ui.components.BtnSize
 import io.lawallet.wallet.ui.theme.LwType
-import android.content.ClipboardManager
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -211,7 +211,7 @@ private fun CosignerKeySheet(chain: Chain, onDismiss: () -> Unit, onKey: (String
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 LwButton(stringResource(R.string.onchain_import_paste), {
-                    context.getSystemService(ClipboardManager::class.java).primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()?.trim()?.let { text = it }
+                    context.clipboardText()?.let { text = it }
                 }, Modifier.weight(1f), BtnVariant.Glass, size = BtnSize.Md, icon = L.drawable.lucide_ic_clipboard_paste)
                 LwButton(stringResource(R.string.onchain_psbt_file), { openFile.launch(arrayOf("*/*")) }, Modifier.weight(1f), BtnVariant.Glass, size = BtnSize.Md, icon = L.drawable.lucide_ic_folder_open)
                 LwButton(stringResource(if (scanning) R.string.common_cancel else R.string.scan_short), { scanning = !scanning }, Modifier.weight(1f),

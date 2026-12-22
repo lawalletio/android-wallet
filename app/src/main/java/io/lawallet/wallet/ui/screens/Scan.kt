@@ -1,5 +1,6 @@
 package io.lawallet.wallet.ui.screens
 
+import io.lawallet.wallet.ui.components.clipboardText
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import io.lawallet.wallet.ui.components.BtnSize
@@ -8,7 +9,6 @@ import io.lawallet.wallet.ui.theme.LocalTone
 import io.lawallet.wallet.ui.theme.Tone
 import io.lawallet.wallet.ui.components.DialogTitle
 import android.Manifest
-import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -334,7 +334,7 @@ fun ScanScreen() {
             ScreenHeader(stringResource(R.string.scan_title), { nav.popBackStack() }, close = true)
             Spacer(Modifier.weight(1f))
             LwButton(stringResource(R.string.scan_paste), {
-                val clip = context.getSystemService(ClipboardManager::class.java).primaryClip?.getItemAt(0)?.coerceToText(context)?.toString()
+                val clip = context.clipboardText()
                 if (!clip.isNullOrBlank()) handle(clip)
             }, Modifier.fillMaxWidth().padding(16.dp), BtnVariant.Glass, size = BtnSize.Lg, icon = L.drawable.lucide_ic_clipboard)
         }

@@ -484,6 +484,10 @@ fun ErrorText(text: String?, modifier: Modifier = Modifier) {
     if (!text.isNullOrBlank()) Txt(text, modifier, size = 13.sp, color = Lw.Danger, align = TextAlign.Center)
 }
 
+/** What the clipboard holds, as text; null when it's empty (or Android won't say: only the focused app may read it). */
+fun Context.clipboardText(): String? =
+    getSystemService(ClipboardManager::class.java).primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this)?.toString()?.trim()?.ifEmpty { null }
+
 /** [sensitive]: a key, phrase or wallet connection; Android 13+ then hides it in the clipboard preview. */
 fun Context.copyToClipboard(text: String, toast: String? = null, sensitive: Boolean = false) {
     val clip = ClipData.newPlainText("LaWallet", text)

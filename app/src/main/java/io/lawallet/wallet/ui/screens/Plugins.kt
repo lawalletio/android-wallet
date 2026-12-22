@@ -1,5 +1,6 @@
 package io.lawallet.wallet.ui.screens
 
+import io.lawallet.wallet.ui.components.clipboardText
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import io.lawallet.wallet.ui.components.BtnSize
@@ -9,7 +10,6 @@ import io.lawallet.wallet.ui.components.ConfirmDialog
 import io.lawallet.wallet.ui.components.DialogTitle
 import io.lawallet.wallet.ui.components.lwSwitchColors
 import android.annotation.SuppressLint
-import android.content.ClipboardManager
 import android.webkit.ConsoleMessage
 import android.webkit.CookieManager
 import android.webkit.RenderProcessGoneDetail
@@ -214,7 +214,7 @@ private fun AddPluginDialog(onDismiss: () -> Unit, onContinue: (String) -> Unit)
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                         trailingIcon = {
                             if (url.isEmpty()) LwButton(stringResource(R.string.plugins_paste), {
-                                context.getSystemService(ClipboardManager::class.java).primaryClip?.getItemAt(0)?.text?.let { url = it.toString().trim() }
+                                context.clipboardText()?.let { url = it }
                             }, Modifier.padding(end = 6.dp), BtnVariant.Text, size = BtnSize.Sm)
                         }, label = stringResource(R.string.plugins_url),
                     )

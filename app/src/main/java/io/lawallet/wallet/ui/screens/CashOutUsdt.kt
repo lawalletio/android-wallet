@@ -1,9 +1,10 @@
 package io.lawallet.wallet.ui.screens
 
+import io.lawallet.wallet.ui.components.rememberTimeLeft
+import io.lawallet.wallet.ui.components.PayBar
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import io.lawallet.wallet.ui.components.BtnSize
-import io.lawallet.wallet.ui.theme.LocalTone
 import io.lawallet.wallet.ui.theme.card
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
@@ -26,7 +27,6 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -47,24 +47,19 @@ import io.lawallet.wallet.core.token.formatNative
 import io.lawallet.wallet.core.token.toSats
 import io.lawallet.wallet.ui.LocalContainer
 import io.lawallet.wallet.ui.LocalNav
-import io.lawallet.wallet.ui.R0
-import io.lawallet.wallet.ui.components.AmountDisplay
 import io.lawallet.wallet.ui.components.BtnVariant
 import io.lawallet.wallet.ui.components.ErrorText
 import io.lawallet.wallet.ui.components.KeyValueRow
-import io.lawallet.wallet.ui.components.LwBottomSheet
 import io.lawallet.wallet.ui.components.LwButton
 import io.lawallet.wallet.ui.components.LwIcon
 import io.lawallet.wallet.ui.components.MutedText
 import io.lawallet.wallet.ui.components.ScreenHeader
 import io.lawallet.wallet.ui.components.SettingsGroup
 import io.lawallet.wallet.ui.components.SettingsRow
-import io.lawallet.wallet.ui.components.SwipeButton
 import io.lawallet.wallet.ui.components.Txt
 import io.lawallet.wallet.ui.components.providerName
 import io.lawallet.wallet.ui.goHome
 import io.lawallet.wallet.ui.theme.Lw
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import com.composables.icons.lucide.R as L
 
@@ -86,7 +81,6 @@ internal fun UsdtCashOutReview(f: FlowStore.CashOut, order: Swap, account: BankA
     val wallets by c.tokens.wallets.collectAsState()
     val states by c.tokenWallets.states.collectAsState()
     val rates by c.rates.rates.collectAsState()
-    val slideToPay by c.prefs.slideToPay.collectAsState()
     val n = order.usdtNetwork
     var walletId by rememberSaveable { mutableStateOf(n?.let { usdtCashOutPayer(c, it, f.usdtWallet)?.id }) }
     val w = wallets.firstOrNull { it.id == walletId && it.network == n }
@@ -108,9 +102,7 @@ internal fun UsdtCashOutReview(f: FlowStore.CashOut, order: Swap, account: BankA
     val paying = run.paying
     val done = run.done
     val paymentGate = rememberPaymentGate()
-    val deadline = BankDestination.epochMs(order.expiresAt)
-    val now by produceState(System.currentTimeMillis(), deadline) { while (deadline != null) { delay(1000); value = System.currentTimeMillis() } }
-    val leftMs = deadline?.minus(now)
+    val leftMs = rememberTimeLeft(BankDestination.epochMs(order.expiresAt))
     val expired = leftMs != null && leftMs <= 0
     // Backing out of an unpaid order releases it; a paid one is the status screen's.
     fun leave() {
@@ -130,17 +122,8 @@ internal fun UsdtCashOutReview(f: FlowStore.CashOut, order: Swap, account: BankA
     Column(Modifier.fillMaxSize()) {
         ScreenHeader(stringResource(R.string.swap_reviewTitle), { if (!paying) leave() })
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Column(Modifier.fillMaxWidth().card().padding(vertical = 24.dp, horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                ExchangeFlow(order.provider, account.icon, active = !done, usdt = n)
-                Spacer(Modifier.height(18.dp))
-                Txt(stringResource(R.string.cashOut_theyReceive), size = 14.sp, color = Lw.Text3)
-                AmountDisplay(ars(order.amountArs), "ARS", figureTag = "cashout-review-amount")
+            OrderCard(order, account, leftMs, active = !done, usdt = n) {
                 MutedText("${stringResource(R.string.cashOut_youPay)} ${Usdt.format(micro)} USDT", modifier = Modifier.testTag("cashout-review-usdt"))
-                if (leftMs != null) {
-                    Spacer(Modifier.height(10.dp))
-                    if (expired) Txt(stringResource(R.string.swap_rateExpired), size = 13.sp, color = Lw.Danger)
-                    else Txt(stringResource(R.string.swap_lockedFor, "%d:%02d".format(leftMs / 60_000, leftMs / 1000 % 60)), size = 13.sp, color = if (leftMs < 60_000) Lw.Warning else Lw.Text3, modifier = Modifier.testTag("cashout-countdown"))
-                }
             }
             RecipientCard(account, order.holderName ?: f.holderName)
             SettingsGroup {
@@ -183,18 +166,11 @@ internal fun UsdtCashOutReview(f: FlowStore.CashOut, order: Swap, account: BankA
             Spacer(Modifier.height(4.dp))
         }
         val ready = q != null && q.enough && !mismatch && !short && !expired && !done
-        if (slideToPay) SwipeButton(stringResource(R.string.swap_slideToSend), ::pay, loading = paying, done = done, modifier = Modifier.navigationBarsPadding().padding(16.dp).testTag("cashout-usdt-swipe"), enabled = ready)
-        else Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            LwButton(stringResource(R.string.common_cancel), { leave() }, variant = BtnVariant.Glass, enabled = !paying && !done)
-            LwButton(stringResource(R.string.swap_payUsdt, Usdt.format(micro)), ::pay, Modifier.weight(1f).testTag("cashout-pay"), BtnVariant.Primary, enabled = ready, loading = paying)
-        }
+        PayBar(
+            stringResource(R.string.swap_slideToSend), stringResource(R.string.swap_payUsdt, Usdt.format(micro)), ::pay, ::leave,
+            enabled = ready, paying = paying, done = done, modifier = Modifier.navigationBarsPadding(),
+        )
     }
-    if (picking) LwBottomSheet({ picking = false }, "cashout-usdt-wallet-sheet") {
-        wallets.filter { it.network == n }.forEach { o ->
-            SettingsRow(o.name, { walletId = o.id; picking = false }, leading = { UsdtMark(o.network, 36) }, subtitle = "${o.network.label} · ${o.network.standard}",
-                value = states[o.id]?.let { Usdt.format(it.usdt) }, trailing = { if (o.id == walletId) LwIcon(L.drawable.lucide_ic_check, size = 18.dp, tint = LocalTone.current.light) })
-        }
-        Spacer(Modifier.height(16.dp).navigationBarsPadding())
-    }
+    if (picking) UsdtWalletSheet(wallets.filter { it.network == n }, w.id, "cashout-usdt-wallet-sheet", { picking = false }) { walletId = it }
     if (topUp) TopUpSheet(w, st) { topUp = false }
 }

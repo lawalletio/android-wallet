@@ -2,6 +2,7 @@
 
 package io.lawallet.wallet.ui.screens
 
+import io.lawallet.wallet.ui.components.clipboardText
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import io.lawallet.wallet.ui.components.BtnSize
@@ -11,7 +12,6 @@ import io.lawallet.wallet.ui.theme.LocalTone
 import io.lawallet.wallet.ui.theme.LwType
 import io.lawallet.wallet.ui.theme.card
 import io.lawallet.wallet.ui.LeaveWhenGone
-import android.content.ClipboardManager
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -296,10 +296,19 @@ private fun ColumnScope.OnchainReceiveBody(id: String, onPick: ((String) -> Unit
         Spacer(Modifier.height(16.dp))
     }
     if (amountOpen) AmountSheet(sats, { amountOpen = false }) { sats = it; amountOpen = false }
-    if (picking) LwBottomSheet({ picking = false }, "receive-wallet-sheet") {
+    if (picking) OnchainWalletSheet(wallets, id, "receive-wallet-sheet", { picking = false }, balances = false) { onPick?.invoke(it) }
+}
+
+/** Which of [wallets] to use; [balances]: with what each one holds. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+internal fun OnchainWalletSheet(wallets: List<OnchainWallet>, selected: String?, tag: String, onDismiss: () -> Unit, balances: Boolean = true, onPick: (String) -> Unit) {
+    val states by LocalContainer.current.onchainWallets.states.collectAsState()
+    LwBottomSheet(onDismiss, tag) {
         wallets.forEach { o ->
-            SettingsRow(o.name, { picking = false; onPick?.invoke(o.id) }, leading = { OnchainMark(o, 36) }, subtitle = onchainSubtitle(o),
-                trailing = { if (o.id == id) LwIcon(L.drawable.lucide_ic_check, size = 18.dp, tint = LocalTone.current.light) })
+            SettingsRow(o.name, { onDismiss(); onPick(o.id) }, leading = { OnchainMark(o, 36) }, subtitle = onchainSubtitle(o),
+                value = states[o.id]?.balance?.takeIf { balances }?.let { Currencies.formatSats(it.total) },
+                trailing = { if (o.id == selected) LwIcon(L.drawable.lucide_ic_check, size = 18.dp, tint = LocalTone.current.light) })
         }
         Spacer(Modifier.height(16.dp).navigationBarsPadding())
     }
@@ -426,7 +435,7 @@ fun OnchainSendScreen(from: String? = null) {
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 LwButton(stringResource(R.string.onchain_import_paste), {
-                    context.getSystemService(ClipboardManager::class.java).primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()?.trim()?.let { text = it }
+                    context.clipboardText()?.let { text = it }
                 }, Modifier.weight(1f).testTag("onchain-send-paste"), BtnVariant.Glass, size = BtnSize.Md, icon = L.drawable.lucide_ic_clipboard_paste)
                 LwButton(stringResource(if (scanning) R.string.common_cancel else R.string.shared_nav_scan), { scanning = !scanning }, Modifier.weight(1f),
                     BtnVariant.Glass, size = BtnSize.Md, icon = if (scanning) L.drawable.lucide_ic_x else L.drawable.lucide_ic_scan_qr_code)
@@ -709,14 +718,7 @@ fun OnchainSendReviewScreen() {
             }, Modifier.fillMaxWidth().testTag("onchain-create-psbt"), BtnVariant.Primary, enabled = d != null, icon = L.drawable.lucide_ic_file_pen_line, size = BtnSize.Lg)
         }
     }
-    if (picking) LwBottomSheet({ picking = false }, "onchain-from-sheet") {
-        val states by c.onchainWallets.states.collectAsState()
-        payingWallets(c, chain).forEach { o ->
-            SettingsRow(o.name, { walletId = o.id; picking = false }, leading = { OnchainMark(o, 36) }, subtitle = onchainSubtitle(o),
-                value = states[o.id]?.balance?.let { Currencies.formatSats(it.total) }, trailing = { if (o.id == walletId) LwIcon(L.drawable.lucide_ic_check, size = 18.dp, tint = LocalTone.current.light) })
-        }
-        Spacer(Modifier.height(16.dp).navigationBarsPadding())
-    }
+    if (picking) OnchainWalletSheet(payingWallets(c, chain), walletId, "onchain-from-sheet", { picking = false }) { walletId = it }
 }
 
 @Composable
@@ -1041,7 +1043,7 @@ private fun PsbtInput(busy: Boolean, onPsbt: (String) -> Unit, onError: (String)
             LwButton(stringResource(if (scanning) R.string.common_cancel else R.string.scan_short), { scanning = !scanning }, Modifier.weight(1f).testTag("psbt-scan"),
                 BtnVariant.Glass, size = BtnSize.Md, icon = if (scanning) L.drawable.lucide_ic_x else L.drawable.lucide_ic_scan_qr_code, enabled = !busy)
             LwButton(stringResource(R.string.onchain_import_paste), {
-                val t = context.getSystemService(ClipboardManager::class.java).primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
+                val t = context.clipboardText().orEmpty()
                 PsbtCodec.parse(t)?.let(onPsbt) ?: onError(invalid)
             }, Modifier.weight(1f).testTag("psbt-paste"), BtnVariant.Glass, size = BtnSize.Md, icon = L.drawable.lucide_ic_clipboard_paste, enabled = !busy)
             LwButton(stringResource(R.string.onchain_psbt_file), { open.launch(arrayOf("*/*")) }, Modifier.weight(1f), BtnVariant.Glass, size = BtnSize.Md, icon = L.drawable.lucide_ic_folder_open, enabled = !busy)

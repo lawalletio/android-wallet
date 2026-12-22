@@ -1,5 +1,9 @@
 package io.lawallet.wallet.ui.screens
 
+import io.lawallet.wallet.ui.components.rememberTimeLeft
+import io.lawallet.wallet.ui.components.Countdown
+import io.lawallet.wallet.ui.components.PayBar
+import io.lawallet.wallet.ui.components.clipboardText
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import io.lawallet.wallet.ui.components.BtnSize
@@ -13,7 +17,6 @@ import io.lawallet.wallet.ui.theme.Tone
 import io.lawallet.wallet.ui.theme.card
 import io.lawallet.wallet.ui.components.DialogTitle
 import io.lawallet.wallet.core.api.RemoteWallet
-import android.content.ClipboardManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -88,7 +91,6 @@ import io.lawallet.wallet.ui.components.MutedText
 import io.lawallet.wallet.ui.components.PaymentReceipt
 import androidx.compose.foundation.layout.PaddingValues
 import io.lawallet.wallet.ui.components.ScreenHeader
-import io.lawallet.wallet.ui.components.SwipeButton
 import io.lawallet.wallet.ui.components.Txt
 import io.lawallet.wallet.ui.components.autoFocus
 import io.lawallet.wallet.ui.components.keypadDisplay
@@ -97,7 +99,6 @@ import io.lawallet.wallet.ui.theme.Lw
 import io.lawallet.wallet.ui.theme.GlassLevel
 import io.lawallet.wallet.ui.theme.glass
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.delay
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -221,7 +222,7 @@ internal fun AddressEntry(
     val focused = LocalWindowInfo.current.isWindowFocused
     LaunchedEffect(focused) {
         if (focused) clip = runCatching {
-            context.getSystemService(ClipboardManager::class.java).primaryClip?.getItemAt(0)?.coerceToText(context)?.toString()?.trim()
+            context.clipboardText()
         }.getOrNull()?.takeIf(accepts)
     }
     val invalid = stringResource(R.string.send_invalidRecipient)
@@ -254,8 +255,8 @@ internal fun AddressEntry(
                     keyboardActions = KeyboardActions(onGo = { if (input.isNotBlank()) submit() }),
                     trailingIcon = {
                         Row {
-                            Box(Modifier.size(40.dp).testTag("recipient-paste").clickable(enabled = !loading) {
-                                val clip = context.getSystemService(ClipboardManager::class.java).primaryClip?.getItemAt(0)?.coerceToText(context)?.toString()?.trim()
+                            Box(Modifier.size(48.dp).testTag("recipient-paste").clickable(enabled = !loading) {
+                                val clip = context.clipboardText()
                                 if (!clip.isNullOrBlank()) { input = clip; if (accepts(clip)) submit(clip) }
                             }, contentAlignment = Alignment.Center) { LwIcon(L.drawable.lucide_ic_clipboard, size = 20.dp, tint = Lw.Text2) }
                             if (scan != null) Box(Modifier.size(40.dp).clickable(enabled = !loading, onClick = scan), contentAlignment = Alignment.Center) { LwIcon(L.drawable.lucide_ic_scan_qr_code, size = 20.dp, tint = Lw.Text2) }
@@ -444,7 +445,6 @@ fun SendPreviewScreen() {
     val currencies by c.prefs.currencies.collectAsState()
     val rates by c.rates.rates.collectAsState()
     var code by rememberSaveable { mutableStateOf(currencies.selected.takeIf { it in currencies.active } ?: "SAT") }
-    val slideToPay by c.prefs.slideToPay.collectAsState()
     val run = s.run
     val paying = run.paying
     val done = run.done
@@ -457,9 +457,7 @@ fun SendPreviewScreen() {
     val invoice = s.destination as? Destination.Invoice
     val haptics = LocalHapticFeedback.current
     LaunchedEffect(Unit) { if (s.viaNfc) haptics.performHapticFeedback(HapticFeedbackType.LongPress) }
-    // Ticks once a second so the countdown (and the expired lock) stay live.
-    val now by produceState(System.currentTimeMillis(), invoice?.expiresAtMs) { while (invoice?.expiresAtMs != null) { delay(1000); value = System.currentTimeMillis() } }
-    val leftMs = invoice?.expiresAtMs?.minus(now)
+    val leftMs = rememberTimeLeft(invoice?.expiresAtMs)
     val expired = leftMs != null && leftMs <= 0
     // Where the sats come from: the account's wallet, or a signed-in wallet plugin picked here. A plugin
     // wallet is local, never the app's wallet, so paying from it is chosen per payment.
@@ -553,8 +551,7 @@ fun SendPreviewScreen() {
                 // Only worth a line once it's close: POS invoices often live a few minutes.
                 if (leftMs != null && leftMs < 10 * 60_000) {
                     Spacer(Modifier.height(8.dp))
-                    if (expired) Txt(stringResource(R.string.send_preview_expired), size = 13.sp, color = Lw.Danger)
-                    else Txt(stringResource(R.string.send_preview_expiresIn, "%d:%02d".format(leftMs / 60_000, leftMs / 1000 % 60)), size = 13.sp, color = if (leftMs < 60_000) Lw.Warning else Lw.Text3, modifier = Modifier.testTag("preview-expiry"))
+                    Countdown(leftMs, R.string.send_preview_expiresIn, R.string.send_preview_expired, "preview-expiry")
                 }
             }
             Column(Modifier.fillMaxWidth().card().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -601,11 +598,11 @@ fun SendPreviewScreen() {
                 }
             },
         )
-        if (slideToPay) SwipeButton(stringResource(if (short) R.string.send_preview_notEnoughBalance else R.string.send_preview_swipeToPay), ::pay, loading = paying, done = done, modifier = Modifier.padding(16.dp), enabled = !expired && !short)
-        else Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            LwButton(stringResource(R.string.common_cancel), { nav.goHome() }, Modifier.testTag("pay-cancel"), BtnVariant.Glass, enabled = !paying && !done, size = BtnSize.Lg)
-            LwButton(stringResource(if (short) R.string.send_preview_notEnoughBalance else R.string.send_preview_confirm), ::pay, Modifier.weight(1f).testTag("pay-confirm"), BtnVariant.Primary, enabled = !expired && !done && !short, loading = paying, size = BtnSize.Lg)
-        }
+        PayBar(
+            stringResource(if (short) R.string.send_preview_notEnoughBalance else R.string.send_preview_swipeToPay),
+            stringResource(if (short) R.string.send_preview_notEnoughBalance else R.string.send_preview_confirm), ::pay, { nav.goHome() },
+            enabled = !expired && !short, paying = paying, done = done, size = BtnSize.Lg, tag = "pay-confirm",
+        )
     }
 }
 
