@@ -226,6 +226,12 @@ class OnchainRepository(context: Context, private val store: OnchainStore, priva
         silent.start()
     }
 
+    /** The network came back. */
+    fun reconnectNow() {
+        electrums.values.forEach { it.reconnectNow() }
+        silent.reconnectNow()
+    }
+
     fun stop() {
         running = false
         electrums.values.forEach { it.stop() }
