@@ -9,8 +9,10 @@ import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import io.lawallet.wallet.core.api.RegistrationInvoice
 import io.lawallet.wallet.testing.FakeInstance
+import io.lawallet.wallet.testing.loginThrowaway
 import io.lawallet.wallet.ui.Intents
 import io.lawallet.wallet.ui.R0
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -27,7 +29,7 @@ class ClaimAddressFlowTest : FlowTest() {
     private fun open(name: String = "ana") {
         c.prefs.setSlideToPay(false)
         launch()
-        kotlinx.coroutines.runBlocking { c.session.refreshSettings() } // the container's own fetch may have come before the test's
+        runBlocking { c.session.refreshSettings() } // the container's own fetch may have come before the test's
         waitForTagText("balance", "21,000")
         Intents.routes.trySend("${R0.CLAIM}?from=addresses&bonus=0")
         waitForTag("username-input")
@@ -211,6 +213,68 @@ class ClaimAddressFlowTest : FlowTest() {
         tag("claim-pay").performScrollTo().performClick()
         waitForText("Address claimed!")
         assertEquals(listOf(price), wallet.payRequests)
+    }
+
+    /** Asks for "ana" as whoever is signed in now. */
+    private fun askAgain() {
+        waitUntil { c.wallet.hasWallet }
+        rule.waitForIdle()
+        Intents.routes.trySend("${R0.CLAIM}?from=addresses&bonus=0")
+        waitForTag("username-input")
+        tag("username-input").performTextClearance()
+        tag("username-input").performTextInput("ana")
+        tag("claim-submit").performClick()
+        waitForTag("claim-pay")
+    }
+
+    /** "ana" is paid for and not claimed yet; [change] who is asking, and it's another's to buy; [undo] it, and it's claimed. */
+    private fun onlyForWhoPaid(change: () -> Unit, undo: () -> Unit) {
+        instance.answer = { if (it.path == "/api/invoices/inv1/claim") instance.error(500, "Try later") else null }
+        buying()
+        tag("claim-pay").performClick()
+        waitForText("Try later")
+        val tries = claims().size
+        change()
+        askAgain()
+        waitForText("1,001", substring = true)
+        assertEquals(tries, claims().size)
+        undo()
+        instance.answer = { null }
+        askAgain()
+        tag("claim-pay").performScrollTo().performClick()
+        waitForText("Address claimed!")
+        assertEquals(tries + 1, claims().size)
+        assertEquals(listOf(price), wallet.payRequests)
+    }
+
+    private fun signIn(secret: String) { c.session.logout(); rule.waitForIdle(); runBlocking { c.loginThrowaway(secret) } }
+
+    // regression: a583e21 fix(claim): keep an address purchase to the account and instance that made it
+    @Test fun regression_a583e21_anotherAccountDoesNotGetThePurchase() = onlyForWhoPaid(
+        { instance.registration = RegistrationInvoice("inv2", FakeInstance.invoice(1_001), amountSats = 1_001); signIn(FakeInstance.throwawaySecret()) },
+        { signIn(TEST_SECRET) },
+    )
+
+    // regression: a583e21 fix(claim): keep an address purchase to the account and instance that made it
+    @Test fun regression_a583e21_anotherInstanceDoesNotGetThePurchase() {
+        FakeInstance().start().use { other ->
+            other.registration = RegistrationInvoice("inv2", FakeInstance.invoice(1_001), amountSats = 1_001)
+            onlyForWhoPaid({ runBlocking { c.session.switchInstance(other.url) } }, { runBlocking { c.session.switchInstance(instance.url) } })
+            assertTrue(other.requests.none { it.path.startsWith("/api/invoices/inv1") })
+        }
+    }
+
+    // regression: a583e21 fix(claim): keep an address purchase to the account and instance that made it
+    @Test fun regression_a583e21_aPaymentEndingAfterALogoutIsNotClaimedByTheNextAccount() {
+        wallet.holdPayments = true
+        buying()
+        tag("claim-pay").performClick()
+        waitUntil { wallet.payRequests.size == 1 }
+        val run = c.flow.addressPurchases.values.single().run
+        signIn(FakeInstance.throwawaySecret())
+        wallet.releasePayments()
+        waitUntil { !run.paying }
+        assertTrue(claims().isEmpty())
     }
 
     @Test fun goingBackAfterARefusedPaymentAsksForANewInvoice() {
