@@ -633,7 +633,7 @@ fun OnchainSendReviewScreen() {
     var tier by rememberSaveable { mutableStateOf(1) }
     var custom by rememberSaveable { mutableStateOf<Double?>(null) }
     val rate = when (tier) { 0 -> fees?.fast; 1 -> fees?.medium; 2 -> fees?.slow; else -> custom }
-    // A failed send drafts again: what it signed (a quantum wallet's counters, our coins) may have moved on.
+    // A send the wallet refused drafts again: what it signed (a quantum wallet's counters, our coins) may have moved on.
     var attempt by remember { mutableStateOf(0) }
     val draft by produceState<Result<OnchainDraft>?>(null, walletId, rate, attempt) {
         value = null
@@ -643,6 +643,8 @@ fun OnchainSendReviewScreen() {
     var picking by remember { mutableStateOf(false) }
     var sent by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<Throwable?>(null) }
+    // After any other error the transaction may be out: a new draft could take other coins and pay twice, so no more from here.
+    var maybeSent by rememberSaveable { mutableStateOf(false) }
     val d = draft?.getOrNull()
     val failed = draft?.exceptionOrNull()
     if (w == null) { LeaveWhenGone(); return }
@@ -652,7 +654,7 @@ fun OnchainSendReviewScreen() {
     // The most the receiver may take from our change for its input: one input's worth at our rate.
     val joinFee = d?.takeIf { joins }?.let { dr -> w.script?.let { kotlin.math.ceil(dr.feeRate * Payjoin.inputVbytes(it)).toLong() } }
     val send = rememberAppSend<Pair<OnchainDraft, SendOutcome?>> { result ->
-        val (dr, outcome) = result.getOrElse { error = it; attempt++; return@rememberAppSend }
+        val (dr, outcome) = result.getOrElse { error = it; if (it is OnchainException) attempt++ else maybeSent = true; return@rememberAppSend }
         when (outcome) {
             // A payjoin takes up to a minute and several steps: its own screen shows them as they happen.
             null -> { sent = true; nav.navigate(R0.ONCHAIN_PAYJOIN) { popUpTo(R0.HOME) } }
@@ -676,7 +678,7 @@ fun OnchainSendReviewScreen() {
             SettingsGroup {
                 val others = payingWallets(c, chain).size > 1
                 SettingsRow(
-                    stringResource(R.string.onchain_send_from), if (others && !send.busy) ({ picking = true }) else null, Modifier.testTag("onchain-send-from"),
+                    stringResource(R.string.onchain_send_from), if (others && !send.busy && !maybeSent) ({ picking = true }) else null, Modifier.testTag("onchain-send-from"),
                     leading = { OnchainMark(w, 32) }, value = w.name,
                     trailing = if (others) null else ({}),
                 )
@@ -697,11 +699,11 @@ fun OnchainSendReviewScreen() {
                 Spacer(Modifier.width(8.dp))
                 MutedText(stringResource(if (canSign && !w.multisig) R.string.onchain_send_rbf else R.string.onchain_send_psbtNote), size = 12.sp)
             }
-            ErrorText(onchainError(error ?: failed))
+            ErrorText(if (maybeSent) stringResource(R.string.pay_maybeSent) else onchainError(error ?: failed))
         }
         Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp)) {
             if (canSign) SwipeButton(stringResource(R.string.onchain_send_swipe), {
-                val dr = d ?: return@SwipeButton
+                val dr = d?.takeIf { !maybeSent } ?: return@SwipeButton
                 error = null
                 send.start(dr.amount + dr.fee) {
                     if (joins) {
@@ -710,7 +712,7 @@ fun OnchainSendReviewScreen() {
                     }
                     dr to if (joins) null else c.onchainWallets.send(dr, s0.payjoin)
                 }
-            }, loading = send.busy, done = sent, enabled = d != null)
+            }, loading = send.busy, done = sent, enabled = d != null && !maybeSent)
             else LwButton(stringResource(R.string.onchain_send_psbt), {
                 val dr = d ?: return@LwButton
                 c.flow.psbt = dr.psbt
