@@ -69,12 +69,14 @@ class SessionTest {
 
     // The key is wiped only when the instance says this account is no longer welcome, not when it is down.
     @Test fun aRestartSignsOutOnlyWhenTheInstanceRefusesTheAccount() = runBlocking<Unit> {
+        fun asked() = instance.requests.count { it.path == "/api/users/me" }
         val keys = container().loginThrowaway()
+        val before = asked()
         meAnswers(500)
         val down = container()
-        withTimeout(5_000) { down.session.auth.first { it == AuthState.LoggedIn } }
-        withTimeout(5_000) { while (instance.requests.count { it.path == "/api/users/me" } < 2) delay(10) }
-        assertTrue(runCatching { down.session.refreshMe() }.isFailure)
+        withTimeout(5_000) { while (asked() == before) delay(10) } // the start's own check
+        repeat(3) { assertTrue(runCatching { down.session.refreshMe() }.isFailure) } // answered after it, so it's been dealt with
+        assertEquals(AuthState.LoggedIn, down.session.auth.value)
         assertEquals(keys.secretHex, down.session.secretHex())
 
         meAnswers(403)
