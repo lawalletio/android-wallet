@@ -65,6 +65,59 @@ class SessionTest {
         assertEquals(keys.pubkey, restarted.session.signer.value?.pubkey)
     }
 
+    private fun meAnswers(status: Int) { instance.answer = { if (it.path == "/api/users/me" || it.path == "/api/jwt") instance.error(status, "no") else null } }
+
+    // The key is wiped only when the instance says this account is no longer welcome, not when it is down.
+    @Test fun aRestartSignsOutOnlyWhenTheInstanceRefusesTheAccount() = runBlocking<Unit> {
+        val keys = container().loginThrowaway()
+        meAnswers(500)
+        val down = container()
+        withTimeout(5_000) { down.session.auth.first { it == AuthState.LoggedIn } }
+        withTimeout(5_000) { while (instance.requests.count { it.path == "/api/users/me" } < 2) delay(10) }
+        assertTrue(runCatching { down.session.refreshMe() }.isFailure)
+        assertEquals(keys.secretHex, down.session.secretHex())
+
+        meAnswers(403)
+        val refused = container()
+        withTimeout(5_000) { while (refused.prefs.signerSecretBlob != null) delay(10) }
+        withTimeout(5_000) { refused.session.auth.first { it == AuthState.LoggedOut } }
+        assertNull(refused.session.secretHex())
+        assertNull(refused.prefs.loginMethod)
+    }
+
+    // A Keystore that can't open the key right now: ask to sign in, but don't throw the wrapped key away.
+    @Test fun aKeyThatCannotBeOpenedIsNotWiped() = runBlocking<Unit> {
+        val c = container()
+        c.loginThrowaway()
+        c.prefs.signerSecretBlob = "damaged"
+        val restarted = container()
+        withTimeout(5_000) { restarted.session.auth.first { it == AuthState.LoggedOut } }
+        assertNull(restarted.session.signer.value)
+        assertEquals("damaged", restarted.prefs.signerSecretBlob)
+    }
+
+    @Test fun aRefusedLoginLeavesTheAccountThatWasThere() = runBlocking<Unit> {
+        val c = container()
+        val keys = c.loginThrowaway()
+        val stored = c.prefs.signerSecretBlob
+        meAnswers(403)
+        assertTrue(runCatching { c.session.loginWithSecret(FakeInstance.throwawaySecret(), "passkey") }.isFailure)
+        assertEquals(keys.secretHex, c.session.secretHex())
+        assertEquals(stored to "nsec", c.prefs.signerSecretBlob to c.prefs.loginMethod)
+    }
+
+    // Saved blind, it would replace a profile nobody has read with only what was edited, or sign another account's.
+    @Test fun aProfileIsNotPublishedUnreadNorByAnotherKey() = runBlocking<Unit> {
+        val c = container()
+        assertEquals("Not signed in", runCatching { c.session.saveProfile(mapOf("name" to "Ana")) }.exceptionOrNull()?.message)
+        c.loginThrowaway()
+        assertEquals("Profile not loaded", runCatching { c.session.saveProfile(mapOf("name" to "Ana")) }.exceptionOrNull()?.message)
+        c.session.logout()
+        instance.accountPubkey = Keys.generate().pubkey
+        c.loginThrowaway()
+        assertEquals("This key can't sign the account's profile", runCatching { c.session.saveProfile(mapOf("name" to "Ana")) }.exceptionOrNull()?.message)
+    }
+
     @Test fun openingHomeDoesNotAskForTheAccountTheStartJustRead() = runBlocking<Unit> {
         fun asked() = instance.requests.count { it.path == "/api/users/me" }
         val c = container()
