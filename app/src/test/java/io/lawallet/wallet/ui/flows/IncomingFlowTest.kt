@@ -6,6 +6,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performClick
+import io.lawallet.wallet.R
 import io.lawallet.wallet.core.ln.Bolt11
 import io.lawallet.wallet.core.ln.CashuProof
 import io.lawallet.wallet.core.ln.CashuToken
@@ -20,6 +21,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.SocketPolicy
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -86,6 +88,21 @@ class IncomingFlowTest : FlowTest() {
         waitForText("Could not reach the withdraw service")
         tag("withdraw-cta").assertIsEnabled()
         assertTrue(rule.onAllNodes(hasTestTag("withdraw-phase-won")).fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test fun aVoucherIsLeftAloneWithoutAWalletToTakeIt() {
+        instance.nwcInMe = false
+        instance.remoteWallets = emptyList()
+        c.flow.withdraw = WithdrawParams("${instance.url}/withdraw?id=7", "k1", "", 1_000, 1_000, "test")
+        launch()
+        waitForTag("home-root")
+        Intents.routes.trySend(R0.WITHDRAW)
+        waitForText(context.getString(R.string.withdraw_noWallet))
+        tag("withdraw-cta").performClick()
+        // Said twice now: the card, and why the claim stopped.
+        waitUntil { rule.onAllNodes(hasText(context.getString(R.string.withdraw_noWallet))).fetchSemanticsNodes().size == 2 }
+        assertTrue(handedOver().isEmpty())
+        assertNotNull(c.flow.withdraw) // still there to claim once a wallet is added
     }
 
     @Test fun aVoucherOnlyTakesAnAmountInItsRange() {

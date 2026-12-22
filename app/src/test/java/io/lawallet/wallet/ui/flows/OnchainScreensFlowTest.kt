@@ -13,9 +13,12 @@ import io.lawallet.wallet.app.FlowStore
 import io.lawallet.wallet.app.OnchainRepository
 import io.lawallet.wallet.app.OnchainWallet
 import io.lawallet.wallet.app.SendOutcome
+import io.lawallet.wallet.core.api.BankAccount
+import io.lawallet.wallet.core.api.BankOwner
 import io.lawallet.wallet.core.btc.Bip353
 import io.lawallet.wallet.core.btc.Chain
 import io.lawallet.wallet.core.btc.Descriptors
+import io.lawallet.wallet.core.btc.PsbtCodec
 import io.lawallet.wallet.core.btc.ScriptType
 import io.lawallet.wallet.core.btc.SilentPayment
 import io.lawallet.wallet.core.btc.WatchKind
@@ -279,6 +282,33 @@ class OnchainScreensFlowTest : OnchainFlowTest() {
         waitForText("30,000 sats")
     }
 
+    // How a signer without a camera or a clipboard gives its signature back.
+    @Test fun aSignatureIsTakenFromAFile() {
+        fundedWallet()
+        val unsigned = runBlocking { c.onchainWallets.draft(w.id, to, 30_000, 2.0) }.psbt
+        val signed = runBlocking { c.onchainWallets.sign(w.id, unsigned) }
+        c.flow.psbt = unsigned
+        Intents.routes.trySend(R0.onchainPsbt(w.id))
+        waitForTag("psbt-add")
+        tag("psbt-add").performClick()
+        waitForTag("psbt-paste")
+        val pick = { name: String, bytes: ByteArray ->
+            val uri = android.net.Uri.parse("content://files/$name")
+            shadowOf(context.contentResolver).registerInputStream(uri, bytes.inputStream())
+            rule.onNode(hasText(string(R.string.onchain_psbt_file))).performScrollTo().performClick()
+            val screen = shadowOf(c.activityBridge.activity)
+            screen.receiveResult(screen.nextStartedActivityForResult.intent, android.app.Activity.RESULT_OK, Intent().setData(uri))
+        }
+        pick("photo.jpg", byteArrayOf(1, 2, 3))
+        waitForText(string(R.string.onchain_psbt_invalid))
+        assertEquals(unsigned, c.flow.psbt)
+        pick("signed.psbt", PsbtCodec.bytes(signed))
+        waitForTag("swipe")
+        swipe()
+        waitUntil { server.broadcast.size == 1 }
+        assertEquals(30_000L, server.broadcast.single().paid())
+    }
+
     // ---------- receiving ----------
 
     @Test fun theAddressIsSharedWithItsAmountAndANewOneIsAskedFor() {
@@ -327,6 +357,22 @@ class OnchainScreensFlowTest : OnchainFlowTest() {
         tag("payjoin-receipt").performClick()
         waitForTag("onchain-sent-address")
         waitForText(string(R.string.onchain_payjoin_regular))
+    }
+
+    // Sent or not, the pesos are followed on the order.
+    @Test fun aCashOutsPayjoinEndsOnItsOrder() {
+        fundedWallet()
+        val account = BankAccount("0000000000000000000042", alias = "test.alias.ok", bank = "Test Bank", owners = listOf(BankOwner("F", "00-00000000-0", "Ana Test")))
+        val order = runBlocking { c.swaps.createOnchain(30_000.0, account, "Ana Test", payjoin = false) }
+        val draft = runBlocking { c.onchainWallets.draft(w.id, to, 30_000, 2.0) }
+        c.flow.onchainSend = offered.copy(draft = draft, swapId = order.id)
+        c.onchainWallets.startPayjoin(draft, offered.payjoin!!)
+        Intents.routes.trySend(R0.ONCHAIN_PAYJOIN)
+        waitForTag("payjoin-receipt", 60_000)
+        tag("payjoin-receipt").performClick()
+        waitForTag("cashout-status")
+        assertEquals(null, c.flow.onchainSend)
+        assertEquals(1, server.broadcast.size)
     }
 
     // regression: 849d3c5 fix(payjoin): say the payment may be out when its broadcast had no clear answer
