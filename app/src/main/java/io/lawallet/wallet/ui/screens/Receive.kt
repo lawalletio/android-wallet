@@ -203,6 +203,10 @@ private fun ColumnScope.LightningReceivePage() {
     val nav = LocalNav.current
     val context = LocalContext.current
     val me by c.session.me.collectAsState()
+    // Offline without the account ever read on this phone: say so. Coming back online reads it by itself.
+    val offline by c.session.offline.collectAsState()
+    val scope = rememberCoroutineScope()
+    var retrying by remember { mutableStateOf(false) }
     var credit by remember { mutableStateOf<Long?>(null) }
     val copied = stringResource(R.string.common_copied)
     LaunchedEffect(Unit) { runCatching { c.session.refreshMe() } }
@@ -225,6 +229,10 @@ private fun ColumnScope.LightningReceivePage() {
             Spacer(Modifier.height(40.dp))
             MutedText(stringResource(R.string.receive_noAddress), align = TextAlign.Center)
             LwButton(stringResource(R.string.receive_claimUsername), { nav.navigate("${R0.CLAIM}?from=&bonus=0") }, Modifier.fillMaxWidth(), BtnVariant.Glass)
+        } else if (offline) {
+            Spacer(Modifier.height(40.dp))
+            MutedText(stringResource(R.string.email_auth_offline_title), Modifier.testTag("receive-offline"), align = TextAlign.Center)
+            LwButton(stringResource(R.string.common_retry), { retrying = true; scope.launch { runCatching { c.session.refreshMe() }; retrying = false } }, Modifier.fillMaxWidth(), BtnVariant.Glass, loading = retrying)
         } else { Spacer(Modifier.height(80.dp)); Spinner() }
         Spacer(Modifier.height(16.dp))
     }
@@ -313,10 +321,11 @@ fun ReceiveInvoiceScreen() {
         nav.navigate(R0.RECEIVE_SUMMARY) { popUpTo(R0.HOME) }
     }
     LaunchedEffect(bolt11) { c.wallet.notices.filter { it.type == "payment_received" && it.tx.paymentHash == r.paymentHash }.collect { paid(it.tx) } }
+    val expires = remember(bolt11) { runCatching { io.lawallet.wallet.core.ln.Bolt11.decode(bolt11).expiresAtMs }.getOrDefault(Long.MAX_VALUE) }
+    val expired by produceState(System.currentTimeMillis() >= expires, expires) { while (System.currentTimeMillis() < expires) delay(1000); value = true }
     // Some wallets never emit the notification: poll lookup_invoice (fast after a card tap).
     LaunchedEffect(bolt11) {
         // Until the invoice expires, and only while the app is visible (a payment made meanwhile shows on return).
-        val expires = runCatching { io.lawallet.wallet.core.ln.Bolt11.decode(bolt11).expiresAtMs }.getOrDefault(Long.MAX_VALUE)
         while (System.currentTimeMillis() < expires) {
             delay(if (pollFast) 1000 else 4000)
             c.wallet.active.first { it }
@@ -328,8 +337,8 @@ fun ReceiveInvoiceScreen() {
     val charging = stringResource(R.string.receive_nfc_charging)
     val accepted = stringResource(R.string.receive_nfc_cardAccepted)
     val failedMsg = stringResource(R.string.receive_nfc_failed)
-    DisposableEffect(bolt11) {
-        NfcBus.consumer = { url ->
+    DisposableEffect(bolt11, expired) {
+        if (!expired) NfcBus.consumer = { url ->
             scope.launch {
                 nfcState = charging; nfcError = null
                 runCatching { c.boltcardPay.payDisplayedInvoice(url, bolt11, r.amountSats) }
@@ -345,6 +354,11 @@ fun ReceiveInvoiceScreen() {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
             AmountDisplay(Currencies.formatSats(r.amountSats), "sats", size = 36.sp, unitSize = 16.sp, figureTag = "invoice-amount")
             r.description?.let { MutedText(it, align = TextAlign.Center) }
+            if (expired) {
+                Txt(stringResource(R.string.receive_invoiceExpired), Modifier.padding(vertical = 24.dp).testTag("invoice-expired"), color = Lw.Danger, align = TextAlign.Center)
+                LwButton(stringResource(R.string.claim_newInvoice), { nav.popBackStack() }, Modifier.fillMaxWidth(), BtnVariant.Glass)
+                return@Column
+            }
             QrDisplay("lightning:$bolt11".uppercase(), null, copyValue = bolt11)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Spinner(14.dp, LocalTone.current.light); Spacer(Modifier.width(8.dp)); MutedText(stringResource(R.string.receive_waitingPayment))

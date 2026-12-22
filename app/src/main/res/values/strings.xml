@@ -143,6 +143,7 @@
     <string name="send_preview_description">Description</string>
     <string name="send_preview_expiresIn">Expires in %1$s</string>
     <string name="send_preview_expired">This invoice expired. Ask for a new one.</string>
+    <string name="receive_invoiceExpired">This invoice expired before it was paid.</string>
     <string name="send_preview_notEnoughBalance">Not enough balance</string>
     <string name="send_amount_max">Max</string>
     <string name="nfc_tap_wake_service">Open LaWallet to pay tapped invoices</string>
