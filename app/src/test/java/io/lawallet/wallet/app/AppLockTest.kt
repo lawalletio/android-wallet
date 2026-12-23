@@ -2,6 +2,7 @@ package io.lawallet.wallet.app
 
 import android.app.Application
 import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ApplicationProvider
 import io.lawallet.wallet.core.store.LockPrefs
 import io.lawallet.wallet.core.store.Prefs
@@ -93,5 +94,30 @@ class AppLockTest {
         assertFalse(l.nfcHold.value)
         l.nfcRouted(onPayment = true)
         assertFalse(l.nfcPaying.value) // no hold, so the lock screen stays up
+    }
+
+    // The process's own lifecycle: the app leaving the screen and coming back.
+    @Test fun comingBackLocksUnlessItLeftForASignerOrOnlyStartupLocks() = runTest {
+        val process = androidx.lifecycle.ProcessLifecycleOwner.get().lifecycle as androidx.lifecycle.LifecycleRegistry
+        fun leaveAndReturn() { process.handleLifecycleEvent(Lifecycle.Event.ON_STOP); process.handleLifecycleEvent(Lifecycle.Event.ON_START) }
+        process.handleLifecycleEvent(Lifecycle.Event.ON_START)
+        val bridge = ActivityBridge()
+        fun installed(settings: LockPrefs): AppLock { prefs.setLock(settings); return AppLock(prefs, bridge) { _, _ -> true }.apply { install(); locked.value = false } }
+
+        val every = installed(LockPrefs(onAccess = true))
+        leaveAndReturn()
+        assertTrue(every.locked.value)
+
+        // Out to Amber to sign and back: the answer must find the screen that asked.
+        every.locked.value = false
+        bridge.launch = { _, answer -> leaveAndReturn(); answer(null) }
+        bridge.launch(android.content.Intent())
+        assertFalse(every.locked.value)
+        leaveAndReturn()
+        assertTrue(every.locked.value)
+
+        val startup = installed(LockPrefs(onStartup = true))
+        leaveAndReturn()
+        assertFalse(startup.locked.value)
     }
 }

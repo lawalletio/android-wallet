@@ -91,6 +91,8 @@ class FlowStore {
         val joined: Boolean? = null,
         /** The ARS cash-out order this pays: the payjoin screen ends on the order, not a receipt. */
         val swapId: String? = null,
+        /** Its signed PSBT was broadcast with no clear answer: it may be out, so the review must not build another. */
+        val maybeSent: Boolean = false,
     )
     var onchainSend: OnchainSend? = null
     /** Wallet material the main scanner found, for onchain import to start from (consumed there). */
@@ -111,6 +113,13 @@ class FlowStore {
     var cashuRun = PayRun()
         private set
     var activityDetail: Tx? = null
+
+    /** Who asks for which name, and where. In memory only: never logged or saved. */
+    data class Buyer(val instance: String, val pubkey: String?, val username: String)
+    /** An invoice for a Lightning address, and its payment. [buyer]: the only one it can claim for. */
+    class AddressPurchase(val buyer: Buyer, val invoice: io.lawallet.wallet.core.api.RegistrationInvoice) { val run = PayRun() }
+    /** One that may be paid is what claims the address, however its buyer comes back to it. */
+    val addressPurchases = mutableMapOf<Buyer, AddressPurchase>()
 
     fun resetSend() { send = Send() }
     fun resetReceive() { receive = Receive() }

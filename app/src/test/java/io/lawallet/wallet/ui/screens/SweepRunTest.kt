@@ -24,8 +24,8 @@ import org.robolectric.annotation.Config
 @RunWith(AndroidJUnit4::class)
 @Config(application = Application::class)
 class SweepRunTest {
-    /** Sweeps [source] into [dest] until the run ends. */
-    private fun sweep(source: FakeNwcWallet, dest: FakeNwcWallet): SweepRun {
+    /** Sweeps [source] into [dest] until the run ends; [during] runs once it's started. */
+    private fun sweep(source: FakeNwcWallet, dest: FakeNwcWallet, prepare: (FakeInstance) -> Unit = {}, during: (SweepRun) -> Unit = {}): SweepRun {
         val instance = FakeInstance().start()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         try {
@@ -34,7 +34,9 @@ class SweepRunTest {
             val c = TestContainer.create(ApplicationProvider.getApplicationContext(), instance, scope)
             runBlocking { c.loginThrowaway() }
             val run = SweepRun(instance.remoteWallets[0], instance.remoteWallets[1])
+            prepare(instance)
             run.start(c)
+            during(run)
             val until = System.currentTimeMillis() + 30_000
             while (!run.finished && System.currentTimeMillis() < until) Thread.sleep(20)
             assertTrue("still running", run.finished)
@@ -73,6 +75,53 @@ class SweepRunTest {
         assertEquals(SweepRun.Phase.Done, run.phase)
         assertEquals(1, source.payRequests.size)
         assertEquals(1_000L, run.moved)
+    }
+
+    private fun SweepRun.did() = steps.map { it.step }
+
+    // Every refusal tries a little less, and it gives up on its own.
+    @Test fun aWalletThatPaysNothingFailsWithoutMovingAnything() {
+        val source = wallet().apply { balanceMsat = 500_000 } // the fake wallet refuses under 1,000 sats
+        val run = sweep(source, wallet())
+        assertEquals(SweepRun.Phase.Failed, run.phase)
+        assertEquals(emptyList<String>(), source.payRequests)
+        assertEquals(0L, run.moved)
+        assertEquals(listOf(500L, 497L, 492L, 482L, 462L, 425L), run.did().filterIsInstance<SweepRun.Step.Invoice>().map { it.sats })
+    }
+
+    // It goes on while the wallet lets go of something; what it keeps is told, not an error.
+    @Test fun itGoesOnUntilTheWalletKeepsTheRest() {
+        val source = wallet().apply { balanceMsat = 2_500_000 }
+        val run = sweep(source, wallet())
+        assertEquals(SweepRun.Phase.Done, run.phase)
+        assertEquals(2, source.payRequests.toSet().size)
+        assertEquals(2, source.payRequests.size)
+        assertEquals(500L, run.left)
+        assertEquals(null, run.error)
+    }
+
+    // Stop never cuts a payment short: the one on its way is waited for and counted.
+    @Test fun stoppingWaitsForThePaymentOnItsWay() {
+        val source = wallet().apply { balanceMsat = 2_500_000; holdPayments = true }
+        val run = sweep(source, wallet()) { r ->
+            val until = System.currentTimeMillis() + 30_000
+            while (source.heldPayments.isEmpty() && System.currentTimeMillis() < until) Thread.sleep(20)
+            r.stopping = true
+            assertEquals(SweepRun.Phase.Running, r.phase)
+            source.releasePayments()
+        }
+        assertEquals(SweepRun.Phase.Stopped, run.phase)
+        assertEquals(1, source.payRequests.size)
+        assertTrue(run.moved > 0)
+        assertEquals(1_500L, run.left)
+    }
+
+    @Test fun withoutBothWalletsNothingIsPaid() {
+        val source = wallet()
+        val run = sweep(source, wallet(), prepare = { it.connections = it.connections - "b" })
+        assertEquals(SweepRun.Phase.Failed, run.phase)
+        assertEquals(listOf<SweepRun.Step>(SweepRun.Step.Connect), run.did())
+        assertEquals(emptyList<String>(), source.requests)
     }
 
     @Test fun smallRemaindersStepDownBySats() {

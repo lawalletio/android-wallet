@@ -5,6 +5,9 @@ import io.lawallet.wallet.core.btc.Chain
 import io.lawallet.wallet.core.btc.Descriptors
 import io.lawallet.wallet.core.btc.Payjoin
 import io.lawallet.wallet.core.btc.ScriptType
+import okhttp3.OkHttpClient
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
 import org.bitcoindevkit.Amount
 import org.bitcoindevkit.Descriptor
 import org.bitcoindevkit.FeeRate
@@ -96,6 +99,40 @@ class PayjoinTest {
         refused(proposal(take = offer.maxFee + 1_000), "fee")
         refused(proposal(short = 50_001), "payment reduced")
         refused(original, "our input finalised")
+    }
+
+    // What leaves the phone for a BIP-78 receiver, and that only its proposal, checked, can be signed.
+    @Test fun offersTheOriginalToABip78Receiver() {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setBody(proposal().serialize()))
+            val answer = Payjoin.request(OkHttpClient(), server.url("/pj?id=7"), offer)
+            val sent = server.takeRequest()
+            assertEquals("POST", sent.method)
+            val url = sent.requestUrl!!
+            assertEquals("7", url.queryParameter("id")) // the receiver's own query stays
+            assertEquals("1", url.queryParameter("v"))
+            assertEquals("true", url.queryParameter("disableoutputsubstitution"))
+            // The limits it's told are the ones accept() holds it to.
+            assertEquals(offer.maxFee.toString(), url.queryParameter("maxadditionalfeecontribution"))
+            assertTrue(sender.first.isMine(original.extractTx().output()[url.queryParameter("additionalfeeoutputindex")!!.toInt()].scriptPubkey))
+            assertTrue(url.queryParameter("minfeerate")!!.toDouble().let { it > 0 && it <= offer.rate })
+            assertEquals(original.extractTx().computeTxid(), Psbt(sent.body.readUtf8()).extractTx().computeTxid())
+            assertTrue(sender.first.signWithSigners(offer.accept(answer), sender.second, Payjoin.SIGN))
+        }
+    }
+
+    // Its codes are logged; anything else it writes is free text that must not be.
+    @Test fun aBip78RefusalKeepsOnlyKnownCodes() {
+        MockWebServer().use { server ->
+            fun refusal(r: MockResponse): String? {
+                server.enqueue(r)
+                return runCatching { Payjoin.request(OkHttpClient(), server.url("/pj"), offer) }.exceptionOrNull().let { (it as Payjoin.Rejected).message }
+            }
+            assertEquals("receiver: not-enough-money", refusal(MockResponse().setResponseCode(400).setBody("""{"errorCode": "not-enough-money", "message": "secret"}""")))
+            assertEquals("http 400", refusal(MockResponse().setResponseCode(400).setBody("""{"errorCode": "made-up", "message": "secret"}""")))
+            assertEquals("http 503", refusal(MockResponse().setResponseCode(503)))
+            assertEquals("not a psbt", refusal(MockResponse().setBody("<html>secret</html>")))
+        }
     }
 
     @Test fun readsBullBitcoinUris() {

@@ -644,7 +644,8 @@ fun OnchainSendReviewScreen() {
     var sent by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<Throwable?>(null) }
     // After any other error the transaction may be out: a new draft could take other coins and pay twice, so no more from here.
-    var maybeSent by rememberSaveable { mutableStateOf(false) }
+    var unclear by rememberSaveable { mutableStateOf(false) }
+    val maybeSent = unclear || s0.maybeSent
     val d = draft?.getOrNull()
     val failed = draft?.exceptionOrNull()
     if (w == null) { LeaveWhenGone(); return }
@@ -654,7 +655,7 @@ fun OnchainSendReviewScreen() {
     // The most the receiver may take from our change for its input: one input's worth at our rate.
     val joinFee = d?.takeIf { joins }?.let { dr -> w.script?.let { kotlin.math.ceil(dr.feeRate * Payjoin.inputVbytes(it)).toLong() } }
     val send = rememberAppSend<Pair<OnchainDraft, SendOutcome?>> { result ->
-        val (dr, outcome) = result.getOrElse { error = it; if (it is OnchainException) attempt++ else maybeSent = true; return@rememberAppSend }
+        val (dr, outcome) = result.getOrElse { error = it; if (it is OnchainException) attempt++ else unclear = true; return@rememberAppSend }
         when (outcome) {
             // A payjoin takes up to a minute and several steps: its own screen shows them as they happen.
             null -> { sent = true; nav.navigate(R0.ONCHAIN_PAYJOIN) { popUpTo(R0.HOME) } }
@@ -717,7 +718,7 @@ fun OnchainSendReviewScreen() {
                 val dr = d ?: return@LwButton
                 c.flow.psbt = dr.psbt
                 nav.navigate(R0.onchainPsbt(walletId))
-            }, Modifier.fillMaxWidth().testTag("onchain-create-psbt"), BtnVariant.Primary, enabled = d != null, icon = L.drawable.lucide_ic_file_pen_line, size = BtnSize.Lg)
+            }, Modifier.fillMaxWidth().testTag("onchain-create-psbt"), BtnVariant.Primary, enabled = d != null && !maybeSent, icon = L.drawable.lucide_ic_file_pen_line, size = BtnSize.Lg)
         }
     }
     if (picking) OnchainWalletSheet(payingWallets(c, chain), walletId, "onchain-from-sheet", { picking = false }) { walletId = it }
@@ -935,6 +936,7 @@ fun OnchainPsbtScreen(id: String) {
     val wrong = stringResource(R.string.onchain_err_wrongPsbt)
     val invalid = stringResource(R.string.onchain_psbt_invalid)
     val saved = stringResource(R.string.onchain_psbt_saved)
+    val maybeSent = stringResource(R.string.pay_maybeSent)
     val copied = stringResource(R.string.common_copied)
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         val p = psbt ?: return@rememberLauncherForActivityResult
@@ -943,7 +945,11 @@ fun OnchainPsbtScreen(id: String) {
         }
     }
     val send = rememberAppSend<String> { result ->
-        val txid = result.getOrElse { error = it.message; return@rememberAppSend }
+        val txid = result.getOrElse {
+            // It may be out: this same transaction can go again, but the review this came from must not build another.
+            if (it is OnchainException) error = it.message else { error = maybeSent; c.flow.onchainSend = c.flow.onchainSend?.copy(maybeSent = true) }
+            return@rememberAppSend
+        }
         done = true
         c.flow.psbt = null
         nav.navigate(R0.onchainTx(id, txid)) { popUpTo(R0.HOME) }

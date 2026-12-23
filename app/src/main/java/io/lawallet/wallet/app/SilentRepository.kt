@@ -339,7 +339,7 @@ internal class SilentRepository(
             val dust = dust(recipientLen)
             if (sats != null && sats < dust) throw OnchainException(OnchainException.Reason.DUST)
             val chosen = mutableListOf<Coin>()
-            var withChange = true
+            var withChange = sats != null
             if (sats == null) chosen += coins else {
                 for (c in coins) {
                     chosen += c

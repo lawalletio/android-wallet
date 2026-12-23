@@ -49,6 +49,8 @@ class SilentRepositoryTest {
     private val frigate = FakeElectrumServer()
     private val states = ConcurrentHashMap<String, OnchainState>()
     private val received = CopyOnWriteArrayList<OnchainTx>()
+    /** The phone holds the spend key, not only the scan key. */
+    @Volatile private var spendable = true
 
     @After fun stop() { scope.cancel(); frigate.close() }
 
@@ -57,7 +59,7 @@ class SilentRepositoryTest {
         setState = { id, f -> states.compute(id) { _, s -> f(s ?: OnchainState()) } },
         setBalance = { id, b -> states.compute(id) { _, s -> (s ?: OnchainState()).copy(balance = b) } },
         received = { _, tx -> received += tx }, confirmed = { _, _ -> }, paidSp = { null },
-        keysOf = { keys },
+        keysOf = { if (spendable) keys else SilentPayment.Keys(scan, keys.spendPub, null, Chain.MAINNET) },
     )
 
     private suspend fun until(what: String, check: () -> Boolean) = runCatching { withTimeout(10_000) { while (!check()) delay(20) } }
@@ -157,5 +159,109 @@ class SilentRepositoryTest {
         frigate.dropBroadcastAnswer = true
         val txid = repo.send(w, draft)
         assertEquals(frigate.broadcast.single().txid, txid)
+    }
+
+    private val to = "bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu"
+    private fun reasonOf(r: Result<*>) = (r.exceptionOrNull() as? OnchainException)?.reason
+
+    /** A wallet with [funding]'s 50,000 sats. */
+    private suspend fun funded(): Pair<OnchainWallet, SilentRepository> {
+        val store = OnchainStore(context).apply { setFrigate(Chain.MAINNET, frigate.url) }
+        frigate.txs[funding.txid] = funding
+        frigate.reported += Triple(funding.txid, 0, tweak)
+        val w = store.add(OnchainWallet(name = "Silent", script = ScriptType.SILENT, watch = WatchKind.SILENT, source = keys.export(), birthday = 800_000))
+        val repo = repo(store)
+        repo.load(w)
+        repo.start()
+        until("payment found") { states[w.id]?.balance?.total == 50_000L }
+        until("coin watched") { Descriptors.scripthash(ours) in frigate.subscribed }
+        return w to repo
+    }
+
+    @Test fun aRefusedSendKeepsTheCoinAndARetryPaysOnce() = runBlocking {
+        val (w, repo) = funded()
+        frigate.failing += "blockchain.transaction.broadcast"
+        assertTrue(runCatching { repo.send(w, repo.draft(w, to, 20_000, 2.0)) }.isFailure)
+        assertEquals(50_000L, states.getValue(w.id).balance!!.total)
+        assertTrue(states.getValue(w.id).txs.none { !it.incoming })
+        frigate.failing.clear()
+        repo.send(w, repo.draft(w, to, 20_000, 2.0))
+        assertEquals(1, frigate.broadcast.size)
+        assertEquals(29_716L, states.getValue(w.id).balance!!.total)
+    }
+
+    @Test fun aSpeedUpTakesThePaymentsPlace() = runBlocking {
+        val (w, repo) = funded()
+        val first = repo.send(w, repo.draft(w, to, 20_000, 2.0))
+        assertEquals(OnchainException.Reason.FEE_TOO_LOW, reasonOf(runCatching { repo.bump(w, first, 2.0) }))
+        assertEquals(OnchainException.Reason.NO_FUNDS, reasonOf(runCatching { repo.bump(w, first, 1_000.0) }))
+        val second = repo.send(w, repo.bump(w, first, 5.0))
+        val (a, b) = frigate.broadcast
+        assertEquals(a.inputs.map { it.txid to it.vout }, b.inputs.map { it.txid to it.vout })
+        assertEquals(20_000L, b.outputs.maxOf { o -> o.value.takeIf { it == 20_000L } ?: 0 })
+        assertEquals(listOf(second), states.getValue(w.id).txs.filter { !it.incoming }.map { it.txid })
+        assertEquals(50_000L - 20_000 - 710, states.getValue(w.id).balance!!.total)
+    }
+
+    @Test fun aSendTheServerDroppedGivesTheCoinBack() = runBlocking {
+        val (w, repo) = funded()
+        val txid = repo.send(w, repo.draft(w, to, 20_000, 2.0))
+        frigate.push(Descriptors.scripthash(ours), "spent")
+        until("spend known") { frigate.calls.any { it.startsWith("blockchain.scripthash.get_history") } }
+        frigate.txs.remove(txid)
+        frigate.push(Descriptors.scripthash(ours), "unspent again")
+        until("coin back") { states[w.id]?.balance?.total == 50_000L }
+        assertTrue(states.getValue(w.id).txs.none { !it.incoming })
+    }
+
+    @Test fun whatCannotBePaidSaysWhy() = runBlocking {
+        val (w, repo) = funded()
+        assertEquals(OnchainException.Reason.DUST, reasonOf(runCatching { repo.draft(w, to, 100, 2.0) }))
+        assertEquals(OnchainException.Reason.NO_FUNDS, reasonOf(runCatching { repo.draft(w, to, 50_000, 2.0) }))
+        // Change too small to spend goes to the fee instead of an output.
+        val tight = repo.draft(w, to, 49_600, 2.0)
+        assertEquals(400L, tight.fee)
+        repo.send(w, tight)
+        assertEquals(listOf(49_600L), frigate.broadcast.single().outputs.map { it.value })
+    }
+
+    // regression: 7d0dfbe fix(silent): send everything without a change output
+    // It had one for less than nothing: every node refused the transaction.
+    @Test fun regression_7d0dfbe_maxSendsEverythingLessTheFee() = runBlocking {
+        val (w, repo) = funded()
+        val max = repo.draft(w, to, null, 2.0)
+        assertEquals(50_000L, max.amount + max.fee)
+        repo.send(w, max)
+        assertEquals(listOf(max.amount), frigate.broadcast.single().outputs.map { it.value })
+        assertEquals(0L, states.getValue(w.id).balance!!.total)
+    }
+
+    // Watching with the scan key alone: it sees the money and can't move it.
+    @Test fun withoutItsSpendKeyItOnlyWatches() = runBlocking {
+        val (w, repo) = funded()
+        spendable = false
+        assertEquals(OnchainException.Reason.NO_KEY, reasonOf(runCatching { repo.draft(w, to, 20_000, 2.0) }))
+        spendable = true
+        val draft = repo.draft(w, to, 20_000, 2.0)
+        spendable = false
+        assertEquals(OnchainException.Reason.NO_KEY, reasonOf(runCatching { repo.send(w, draft) }))
+        assertTrue(frigate.broadcast.isEmpty())
+    }
+
+    @Test fun whatItKnowsSurvivesARestartAndIsWipedWithTheWallet() = runBlocking {
+        val (w, repo) = funded()
+        until("scanned") { states[w.id]?.syncing == false }
+        repo.stop()
+        states.clear()
+        frigate.reported.clear()
+        val file = File(context.filesDir, "onchain/${w.id}.sp.json")
+        assertTrue(spend.toHex() !in file.readText())
+        val again = repo(OnchainStore(context))
+        again.load(w)
+        assertEquals(50_000L, states.getValue(w.id).balance!!.total)
+        assertEquals(keys.address(), states.getValue(w.id).receive)
+        again.drop(w.id)
+        assertTrue(!file.exists() && !again.has(w.id))
+        assertEquals(OnchainException.Reason.NOT_READY, reasonOf(runCatching { again.draft(w, to, 20_000, 2.0) }))
     }
 }
