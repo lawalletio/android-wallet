@@ -72,8 +72,10 @@ import io.lawallet.wallet.core.token.TxState
 import io.lawallet.wallet.core.token.Usdt
 import io.lawallet.wallet.core.token.formatNative
 import io.lawallet.wallet.core.token.isAddress
+import io.lawallet.wallet.core.token.nativeToSats
 import io.lawallet.wallet.core.token.parseNative
 import io.lawallet.wallet.core.token.parseTokenTarget
+import io.lawallet.wallet.core.token.toSats
 import io.lawallet.wallet.ui.LeaveWhenGone
 import io.lawallet.wallet.ui.LocalContainer
 import io.lawallet.wallet.ui.LocalNav
@@ -399,7 +401,6 @@ fun UsdtSendAmountScreen() {
 fun UsdtSendReviewScreen() {
     val c = LocalContainer.current
     val nav = LocalNav.current
-    val scope = rememberCoroutineScope()
     val s = c.flow.usdtSend
     if (s?.amount == null) { LeaveWhenGone(); return }
     val wallets by c.tokens.wallets.collectAsState()
@@ -413,12 +414,18 @@ fun UsdtSendReviewScreen() {
         value = runCatching { c.tokenWallets.quote(w.id, s.address, s.amount) }
     }
     var topUp by remember { mutableStateOf(false) }
-    var sending by remember { mutableStateOf(false) }
     var sent by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<Throwable?>(null) }
+    val send = rememberAppSend<Pair<Quote, String>> { result ->
+        val (qq, txid) = result.getOrElse { error = it; return@rememberAppSend }
+        sent = true
+        c.flow.usdtSend = s.copy(quote = qq, txid = txid)
+        nav.navigate(R0.USDT_SENT) { popUpTo(R0.HOME) }
+    }
     val q = quote?.getOrNull()
+    val rates by c.rates.rates.collectAsState()
     Column(Modifier.fillMaxSize()) {
-        ScreenHeader(stringResource(R.string.usdt_send_title), { nav.popBackStack() })
+        ScreenHeader(stringResource(R.string.usdt_send_title), if (!send.busy) ({ nav.popBackStack() }) else null)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Column(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 AmountDisplay(Usdt.format(s.amount), "USDT")
@@ -450,14 +457,10 @@ fun UsdtSendReviewScreen() {
         Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp)) {
             SwipeButton(stringResource(R.string.usdt_send_title), {
                 val qq = q ?: return@SwipeButton
-                sending = true; error = null
-                scope.launch {
-                    runCatching { c.tokenWallets.send(w.id, qq) }
-                        .onSuccess { txid -> sent = true; c.flow.usdtSend = s.copy(quote = qq, txid = txid); nav.navigate(R0.USDT_SENT) { popUpTo(R0.HOME) } }
-                        .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it; error = it }
-                    sending = false
-                }
-            }, loading = sending, done = sent, enabled = q?.enough == true, modifier = Modifier.testTag("usdt-send-swipe"))
+                error = null
+                // The lock's threshold is in sats: USDT counts at the going rate, and always asks when there's none.
+                send.start(Usdt.toSats(qq.amount, rates) ?: Long.MAX_VALUE) { qq to c.tokenWallets.send(w.id, qq) }
+            }, loading = send.busy, done = sent, enabled = q?.enough == true, modifier = Modifier.testTag("usdt-send-swipe"))
         }
     }
     if (topUp) TopUpSheet(w, st) { topUp = false }
@@ -472,7 +475,6 @@ fun UsdtWithdrawScreen(id: String, prefill: String = "") {
     val c = LocalContainer.current
     val nav = LocalNav.current
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val wallets by c.tokens.wallets.collectAsState()
     val states by c.tokenWallets.states.collectAsState()
     val w = wallets.find { it.id == id }
@@ -482,7 +484,6 @@ fun UsdtWithdrawScreen(id: String, prefill: String = "") {
     var to by rememberSaveable { mutableStateOf(prefill) }
     var raw by rememberSaveable { mutableStateOf("") }
     var max by rememberSaveable { mutableStateOf(false) }
-    var sending by remember { mutableStateOf(false) }
     var sent by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<Throwable?>(null) }
     val target = remember(to) { parseTokenTarget(to)?.takeIf { it.network == n } }
@@ -496,8 +497,14 @@ fun UsdtWithdrawScreen(id: String, prefill: String = "") {
     val q = quote?.getOrNull()
     val ready = q != null && q.enough && (q.value?.signum() ?: 0) > 0
     val doneText = stringResource(R.string.usdt_withdraw_sent, n.native)
+    val rates by c.rates.rates.collectAsState()
+    val prices by c.tokenWallets.nativeUsd.collectAsState()
+    LaunchedEffect(Unit) { runCatching { c.tokenWallets.refreshPrices() } }
+    val send = rememberAppSend<String> { result ->
+        result.onSuccess { sent = true; context.toast(doneText); nav.popBackStack() }.onFailure { error = it }
+    }
     Column(Modifier.fillMaxSize().imePadding()) {
-        ScreenHeader(stringResource(R.string.usdt_withdraw, n.native), { nav.popBackStack() })
+        ScreenHeader(stringResource(R.string.usdt_withdraw, n.native), if (!send.busy) ({ nav.popBackStack() }) else null)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             WalletChip(w, false) {}
             LwField(
@@ -536,14 +543,9 @@ fun UsdtWithdrawScreen(id: String, prefill: String = "") {
         Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp)) {
             SwipeButton(stringResource(R.string.usdt_withdraw, n.native), {
                 val qq = q ?: return@SwipeButton
-                sending = true; error = null
-                scope.launch {
-                    runCatching { c.tokenWallets.send(id, qq) }
-                        .onSuccess { sent = true; context.toast(doneText); nav.popBackStack() }
-                        .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it; error = it }
-                    sending = false
-                }
-            }, loading = sending, done = sent, enabled = ready, modifier = Modifier.testTag("usdt-withdraw-swipe"))
+                error = null
+                send.start(n.nativeToSats(qq.value ?: java.math.BigInteger.ZERO, prices[n], rates)?.toLong() ?: Long.MAX_VALUE) { c.tokenWallets.send(id, qq) }
+            }, loading = send.busy, done = sent, enabled = ready, modifier = Modifier.testTag("usdt-withdraw-swipe"))
         }
     }
 }
@@ -605,10 +607,20 @@ fun UsdtTxScreen(walletId: String, txid: String) {
     val states by c.tokenWallets.states.collectAsState()
     val w = wallets.find { it.id == walletId }
     if (w == null) { LeaveWhenGone(); return }
-    val tx = states[walletId]?.txs?.find { it.txid == txid }
+    val st = states[walletId]
+    val tx = st?.txs?.find { it.txid == txid }
     Column(Modifier.fillMaxSize()) {
         ScreenHeader(null, { nav.popBackStack() })
-        if (tx == null) { Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { Spinner() }; return@Column }
+        if (tx == null) {
+            Box(Modifier.weight(1f).fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+                when {
+                    st?.error != null -> MutedText(stringResource(R.string.usdt_err_offline, w.network.label), align = TextAlign.Center)
+                    st == null || st.syncing || !st.synced -> Spinner()
+                    else -> MutedText(stringResource(R.string.usdt_tx_gone), Modifier.testTag("usdt-tx-gone"), align = TextAlign.Center)
+                }
+            }
+            return@Column
+        }
         // A cash-out's deposit: its order says where the pesos are.
         if (!tx.incoming) c.swaps.byHash(txid)?.let { sw ->
             io.lawallet.wallet.ui.components.Callout(L.drawable.lucide_ic_landmark, stringResource(R.string.swap_txOrder, sw.holderName ?: stringResource(R.string.swap_bankAccount)), tone.light,
@@ -620,7 +632,7 @@ fun UsdtTxScreen(walletId: String, txid: String) {
         UsdtReceipt(
             txTitle(tx, w.network),
             when (tx.state) { TxState.PENDING -> "pending"; TxState.FAILED -> "failed"; TxState.CONFIRMED -> "settled" },
-            native?.let { w.network.formatNative(it) } ?: Usdt.format(kotlin.math.abs(tx.amount)), if (native != null) w.network.native else "USDT",
+            native?.let { w.network.formatNative(it.abs()) } ?: Usdt.format(kotlin.math.abs(tx.amount)), if (native != null) w.network.native else "USDT",
             buildList {
                 add(stringResource(R.string.onchain_tx_status) to { Value(statusText) })
                 if (tx.counterpart.isNotEmpty()) add(stringResource(if (tx.incoming) R.string.onchain_tx_address else R.string.send_to) to { CopyValue(short(tx.counterpart), tx.counterpart, Modifier.testTag("usdt-tx-address")) })
@@ -638,7 +650,7 @@ fun UsdtTxScreen(walletId: String, txid: String) {
                 })
             },
             onDone = { nav.popBackStack() },
-            note = if (tx.state == TxState.FAILED && !tx.incoming) stringResource(R.string.usdt_tx_failedFee) else null,
+            note = if (tx.state == TxState.FAILED && !tx.incoming) stringResource(if (tx.fee != null) R.string.usdt_tx_failedFee else R.string.usdt_tx_lost) else null,
         )
     }
 }

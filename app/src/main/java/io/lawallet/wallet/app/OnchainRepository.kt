@@ -10,6 +10,7 @@ import io.lawallet.wallet.core.btc.MempoolSpace
 import io.lawallet.wallet.core.btc.DescriptorPair
 import io.lawallet.wallet.core.btc.Descriptors
 import io.lawallet.wallet.core.btc.Electrum
+import io.lawallet.wallet.core.btc.ElectrumException
 import io.lawallet.wallet.core.btc.Payjoin
 import io.lawallet.wallet.core.btc.SilentPayment
 import io.lawallet.wallet.core.btc.WatchKind
@@ -17,6 +18,7 @@ import io.lawallet.wallet.core.diag.Trail
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -55,6 +57,7 @@ import org.bitcoindevkit.Txid
 import org.bitcoindevkit.UnconfirmedTx
 import org.bitcoindevkit.Wallet
 import java.io.File
+import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.abs
 import kotlin.math.roundToLong
@@ -131,8 +134,8 @@ sealed interface SendOutcome {
     data class NeedsSignatures(val psbt: String) : SendOutcome
 }
 
-/** How far along a PSBT is: [signed] of [required] signatures on every input. */
-data class PsbtStatus(val signed: Int, val required: Int, val fee: Long, val sends: List<Pair<String, Long>>) {
+/** How far along a PSBT is: [signed] of [required] signatures on every input. [fee]: null when it doesn't say what its inputs are worth. */
+data class PsbtStatus(val signed: Int, val required: Int, val fee: Long?, val sends: List<Pair<String, Long>>) {
     val complete get() = signed >= required
 }
 
@@ -166,7 +169,8 @@ class OnchainRepository(context: Context, private val store: OnchainStore, priva
         @Volatile var hashes: Map<String, Boolean> = emptyMap()
         val incoming = ConcurrentHashMap<String, String>() // "": the history was cleared (a ConcurrentHashMap holds no nulls)
         @Volatile var full = false
-        var job: Job? = null
+        /** The sync that will read [incoming] and [full]: null once it has, so a later change schedules another. */
+        @Volatile var job: Job? = null
         var shown: UInt? = null
         var synced = false
     }
@@ -327,7 +331,7 @@ class OnchainRepository(context: Context, private val store: OnchainStore, priva
         schedule(h)
     }
 
-    /** Debounced: a burst of status changes (a tx touching many addresses) is one sync. */
+    /** Debounced: a burst of status changes (a tx touching many addresses) is one sync. One during a sync gets its own. */
     private fun schedule(h: Handle) {
         if (h.job?.isActive == true) return
         h.job = scope.launch(Dispatchers.IO) { delay(400); sync(h) }
@@ -345,7 +349,10 @@ class OnchainRepository(context: Context, private val store: OnchainStore, priva
     private suspend fun sync(h: Handle) = withContext(Dispatchers.IO) {
         h.lock.withLock {
             val w = h.w
+            h.job = null
             val committing = HashMap(h.incoming)
+            val full = h.full
+            h.full = false
             setState(w.id) { it.copy(syncing = true) }
             try {
                 val before = _states.value[w.id]?.txs?.map { it.txid }?.toSet().orEmpty()
@@ -354,12 +361,11 @@ class OnchainRepository(context: Context, private val store: OnchainStore, priva
                 if (bdk == null) syncAddress(h) else {
                     val now = (System.currentTimeMillis() / 1000).toULong()
                     val c = client(w.chain)
-                    val update = if (h.full) c.fullScan(bdk.startFullScanAt(now).build(), GAP.toULong(), BATCH, true)
+                    val update = if (full) c.fullScan(bdk.startFullScanAt(now).build(), GAP.toULong(), BATCH, true)
                     else c.sync(bdk.startSyncWithRevealedSpksAt(now).build(), BATCH, true)
                     bdk.applyUpdate(update)
                     update.close()
                     bdk.persist(h.persister!!)
-                    h.full = false
                     publish(h)
                     val fresh = scripts(bdk)
                     if (fresh.keys != h.hashes.keys) { h.hashes = fresh; electrum(w.chain).watch(fresh.keys) }
@@ -372,6 +378,7 @@ class OnchainRepository(context: Context, private val store: OnchainStore, priva
                 h.synced = true
                 setState(w.id) { it.copy(syncing = false, error = null) }
             } catch (e: Exception) {
+                if (full) h.full = true
                 clients.remove(w.chain)?.close()
                 Trail.add("onchain", "sync failed: ${e.javaClass.simpleName}")
                 setState(w.id) { it.copy(syncing = false, error = e.javaClass.simpleName) }
@@ -397,6 +404,7 @@ class OnchainRepository(context: Context, private val store: OnchainStore, priva
         // Our outputs, so a later tx spending one counts as sent.
         val ours = raw.flatMap { (id, tx) -> tx.output().mapIndexedNotNull { i, o -> if (o.scriptPubkey.toBytes().contentEquals(script)) "$id:$i" to o.value.toSat().toLong() else null } }.toMap()
         val now = System.currentTimeMillis()
+        val known = _states.value[w.id]?.txs.orEmpty().associate { it.txid to it.time }
         val txs = history.map { item ->
             val id = item.jsonObject["tx_hash"]!!.jsonPrimitive.content
             val height = item.jsonObject["height"]!!.jsonPrimitive.int.takeIf { it > 0 }
@@ -404,7 +412,7 @@ class OnchainRepository(context: Context, private val store: OnchainStore, priva
             val received = tx.output().filter { it.scriptPubkey.toBytes().contentEquals(script) }.sumOf { it.value.toSat().toLong() }
             val sent = tx.input().sumOf { ours["${it.previousOutput.txid}:${it.previousOutput.vout}"] ?: 0L }
             val others = tx.output().filter { !it.scriptPubkey.toBytes().contentEquals(script) }
-            OnchainTx(id, received - sent, null, null, height, now, if (sent > 0) others.firstOrNull()?.let { addressOf(it.scriptPubkey.toBytes(), w.chain) } else address, tx.isExplicitlyRbf(),
+            OnchainTx(id, received - sent, null, null, height, height?.let { e.blockTime(it) } ?: known[id] ?: now, if (sent > 0) others.firstOrNull()?.let { addressOf(it.scriptPubkey.toBytes(), w.chain) } else address, tx.isExplicitlyRbf(),
                 others.sumOf { it.value.toSat().toLong() }.takeIf { sent > 0 && it > 0 })
         }.sortedWith(compareBy<OnchainTx> { !it.pending }.thenByDescending { it.height ?: Int.MAX_VALUE })
         setBalance(w.id, OnchainBalance(confirmed + unconfirmed, confirmed, unconfirmed))
@@ -477,9 +485,16 @@ class OnchainRepository(context: Context, private val store: OnchainStore, priva
 
     // ---- send ---------------------------------------------------------------------------------------------------
 
+    /** The server's estimates. Throws when it can't be reached: only a server without an estimate means the minimum. */
     suspend fun fees(chain: Chain): Fees = withContext(Dispatchers.IO) {
         val e = electrum(chain).also { if (!running) it.start() }
-        suspend fun est(blocks: Int) = runCatching { Electrum.satPerVb(e.call("blockchain.estimatefee", JsonArray(listOf(JsonPrimitive(blocks)))).jsonPrimitive.double) }.getOrNull()
+        suspend fun est(blocks: Int) = try {
+            Electrum.satPerVb(e.call("blockchain.estimatefee", JsonArray(listOf(JsonPrimitive(blocks)))).jsonPrimitive.double)
+        } catch (_: ElectrumException) {
+            null
+        } catch (_: TimeoutCancellationException) {
+            throw IOException("electrum: no answer")
+        }
         val fast = (est(1) ?: est(2) ?: MIN_RATE).coerceAtLeast(MIN_RATE)
         val medium = (est(6) ?: fast).coerceIn(MIN_RATE, fast)
         val slow = (est(144) ?: medium).coerceIn(MIN_RATE, medium)
@@ -692,7 +707,7 @@ class OnchainRepository(context: Context, private val store: OnchainStore, priva
         val bdk = h.bdk
         val sends = p.extractTxUncheckedFeeRate().output().filter { bdk == null || !bdk.isMine(it.scriptPubkey) }
             .map { (addressOf(it.scriptPubkey.toBytes(), h.w.chain) ?: "?") to it.value.toSat().toLong() }
-        return PsbtStatus(signed, required, runCatching { p.fee().toLong() }.getOrDefault(0), sends)
+        return PsbtStatus(signed, required, runCatching { p.fee().toLong() }.getOrNull(), sends)
     }
 
     /** Finalises and broadcasts a fully signed PSBT. */
@@ -702,7 +717,12 @@ class OnchainRepository(context: Context, private val store: OnchainStore, priva
         val bdk = h.bdk ?: throw OnchainException(OnchainException.Reason.NO_KEY)
         if (psbt.input().any { it.finalScriptWitness == null && it.finalScriptSig == null } && !bdk.finalizePsbt(psbt)) throw OnchainException(OnchainException.Reason.NO_KEY)
         val tx = psbt.extractTx()
-        val txid = try { client(h.w.chain).transactionBroadcast(tx).toString() } catch (e: Exception) { clients.remove(h.w.chain)?.close(); throw e }
+        val txid = tx.computeTxid().toString()
+        try { client(h.w.chain).transactionBroadcast(tx) } catch (e: Exception) {
+            clients.remove(h.w.chain)?.close()
+            // The answer may be what was lost, not the transaction.
+            if (!electrum(h.w.chain).also { if (!running) it.start() }.knows(txid)) throw e
+        }
         // Shown at once as pending; the subscription confirms it.
         bdk.applyUnconfirmedTxs(listOf(UnconfirmedTx(tx, (System.currentTimeMillis() / 1000).toULong())))
         bdk.persist(h.persister!!)
