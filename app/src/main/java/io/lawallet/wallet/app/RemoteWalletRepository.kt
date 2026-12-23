@@ -41,7 +41,11 @@ class RemoteWalletRepository(
     }
 
     /** Re-reads the list, fixes the primary and caches it; null when LaWallet can't be reached. */
-    suspend fun fetch(): List<RemoteWallet>? = runCatching { ensurePrimary(api.remoteWallets()) }.onSuccess(::cache).getOrNull()
+    suspend fun fetch(): List<RemoteWallet>? {
+        val asked = api
+        // Another account by now: not its wallets.
+        return runCatching { ensurePrimary(asked.remoteWallets()) }.getOrNull()?.takeIf { asked === api }?.also(::cache)
+    }
 
     /**
      * There's always a primary while any wallet is active: when it's paused or deleted, the most recently primary

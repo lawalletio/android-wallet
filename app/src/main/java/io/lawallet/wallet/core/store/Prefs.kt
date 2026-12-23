@@ -252,6 +252,7 @@ class Prefs(context: Context) {
         cache.edit { clear() }
         sp.edit { sp.all.keys.filter { it !in keep }.forEach { remove(it) } }
         _destinations.value = emptyMap()
+        _lockedAddresses.value = emptySet()
         _lock.value = LockPrefs()
         _nfcAutoPay.value = NfcAutoPay()
     }
@@ -262,6 +263,7 @@ class Prefs(context: Context) {
         cache.edit { clear() }
         sp.edit { sp.all.keys.filter { it !in keep && !it.startsWith("settings:") }.forEach { remove(it) } }
         _destinations.value = emptyMap()
+        _lockedAddresses.value = emptySet()
     }
 
     private companion object {

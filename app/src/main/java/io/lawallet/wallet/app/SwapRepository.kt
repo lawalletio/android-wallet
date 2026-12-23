@@ -93,8 +93,12 @@ class SwapRepository(
 
     init {
         scope.launch {
-            var had = false
-            session.me.collect { m -> if (had && m == null) clear(); had = m != null }
+            var had: String? = null
+            session.me.collect { m ->
+                // Another account can take this one's place without a logout in between.
+                if (had != null && m?.userId != had) { clear(); if (m != null) launch { refresh() } }
+                had = m?.userId
+            }
         }
         // History from the server once the instance says cash-out is on (and on every login).
         scope.launch {
@@ -114,7 +118,7 @@ class SwapRepository(
         }
     }
 
-    /** Logout or an instance switch: nothing of this account stays in memory (its copy on disk is already gone). */
+    /** Logout, an instance switch or another account: nothing of this account stays in memory (its copy on disk is already gone). */
     private fun clear() {
         account++
         _swaps.value = emptyList(); _recipients.value = emptyList(); _payins.value = emptyMap()
