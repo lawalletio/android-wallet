@@ -1,5 +1,6 @@
 package io.lawallet.wallet.ui.screens
 
+import android.os.Build
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import io.lawallet.wallet.ui.components.BtnSize
@@ -38,6 +39,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -132,19 +134,26 @@ fun SignupChoiceScreen() {
 /** shared/secret-key-reveal.tsx — blurred nsec, eye toggle, copy, "I've saved it" checkbox. */
 @Composable
 fun SecretKeyReveal(nsec: String, confirmed: Boolean?, onConfirmed: ((Boolean) -> Unit)?, enabled: Boolean = true) {
+    SecureWindow()
     val context = LocalContext.current
     var revealed by remember { mutableStateOf(false) }
     var copied by remember { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(Modifier.fillMaxWidth().glass(LwShape.Control).padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Txt(nsec, Modifier.weight(1f).then(if (revealed) Modifier else Modifier.blur(4.dp)).testTag("nsec"), size = 12.sp, mono = true)
+            Txt(
+                nsec,
+                Modifier.weight(1f)
+                    // blur() only exists from Android 12; before that the key is simply not drawn until it's revealed.
+                    .then(if (revealed) Modifier else if (Build.VERSION.SDK_INT >= 31) Modifier.blur(4.dp) else Modifier.alpha(0f)).testTag("nsec"),
+                size = 12.sp, mono = true,
+            )
             Box(Modifier.size(32.dp).clickable { revealed = !revealed }, contentAlignment = Alignment.Center) {
                 LwIcon(if (revealed) L.drawable.lucide_ic_eye_off else L.drawable.lucide_ic_eye, size = 16.dp, tint = Lw.Text2)
             }
         }
         LwButton(
             stringResource(if (copied) R.string.common_copied else R.string.auth_copyKey),
-            { context.copyToClipboard(nsec); copied = true }, Modifier.fillMaxWidth(), BtnVariant.Glass, enabled = enabled, size = BtnSize.Md,
+            { context.copyToClipboard(nsec, sensitive = true); copied = true }, Modifier.fillMaxWidth(), BtnVariant.Glass, enabled = enabled, size = BtnSize.Md,
             icon = if (copied) L.drawable.lucide_ic_check else R.drawable.ic_copy,
         )
         if (onConfirmed != null) Row(

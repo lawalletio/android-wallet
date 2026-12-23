@@ -12,6 +12,9 @@
     <string name="instance_current">Current</string>
     <string name="instance_invalid">That doesn\'t look like a LaWallet instance.</string>
     <string name="instance_switched">Switched to %1$s</string>
+    <string name="auth_origin_title">Sign in for another address?</string>
+    <string name="auth_origin_body">%1$s wants your sign-in made out to %2$s. Whoever runs %1$s could use it to enter your account on %2$s. Continue only if you know both belong to your community.</string>
+    <string name="auth_origin_trust">Trust %1$s</string>
     <string name="bg_listener_title">Background notifications</string>
     <string name="diag_title">Diagnostics</string>
     <string name="diag_crash_reports">Send crash reports</string>
@@ -181,6 +184,9 @@
     <string name="bunker_failed">Couldn\'t sign in</string>
     <string name="bunker_hint_connect">Approve the connection request in your signer.</string>
     <string name="bunker_hint_approve">Your signer is asking you to sign the login. Approve it there.</string>
+    <string name="bunker_confirm_title">Is this your account?</string>
+    <string name="bunker_confirm_body">A signer answered with this account:\n\n%1$s\n\nYour signer doesn\'t confirm which code it scanned, so check that this is yours before signing in.</string>
+    <string name="bunker_confirm_yes">Yes, it\'s mine</string>
     <plurals name="activity_group_count">
         <item quantity="one">%d payment</item>
         <item quantity="other">%d payments</item>
@@ -494,6 +500,8 @@
     <string name="usdt_tx_confirmed">Confirmed</string>
     <string name="usdt_tx_failed">Failed</string>
     <string name="usdt_tx_failedFee">The transfer failed. Its network fee was still charged.</string>
+    <string name="usdt_tx_gone">This transfer isn\'t in this wallet\'s recent activity.</string>
+    <string name="usdt_tx_lost">It never reached the network: nothing was sent or charged.</string>
     <string name="usdt_tx_explorer">View in explorer</string>
     <string name="usdt_err_offline">Couldn\'t reach the %1$s node. Check your connection or its settings.</string>
     <string name="usdt_err_noUsdt">Not enough USDT</string>
@@ -564,7 +572,7 @@
     <string name="lock_unlock">Unlock</string>
     <string name="nfc_autopay_title">Pay NFC taps automatically</string>
     <string name="nfc_autopay_max">Less than (sats)</string>
-    <string name="nfc_autopay_body">An invoice tapped by NFC for less than this amount pays without swiping. Payment locking still asks when it applies.</string>
+    <string name="nfc_autopay_body">An invoice tapped by NFC for less than this amount pays without swiping, up to five times the amount per day. Payment locking still asks when it applies.</string>
     <string name="lock_locked_body">Use your fingerprint, face or screen lock to continue.</string>
     <string name="receipt_share_text">Share text</string>
     <string name="receipt_share_image">Share image</string>
@@ -884,6 +892,9 @@
     <string name="onchain_psbt_ready">Fully signed, ready to send</string>
     <string name="onchain_psbt_body">Scan this with the other signers (Sparrow, Nunchuk, a hardware wallet) or share the file, then add their signatures here.</string>
     <string name="onchain_psbt_load">Scan, paste or open a PSBT to sign it with this phone or send it.</string>
+    <string name="onchain_psbt_sign">Sign with this phone</string>
+    <string name="onchain_psbt_check">Check the addresses, amounts and fee before you sign.</string>
+    <string name="onchain_psbt_feeUnknown">Unknown</string>
     <string name="onchain_psbt_add">Add signatures</string>
     <string name="onchain_psbt_file">File</string>
     <string name="onchain_psbt_save">Save</string>

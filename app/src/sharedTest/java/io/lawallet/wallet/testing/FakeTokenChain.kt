@@ -27,6 +27,15 @@ class FakeTokenChain(override val network: TokenNetwork) : TokenChain {
     /** Set: a send goes out, but its answer waits for this. */
     @Volatile var hold: kotlinx.coroutines.CompletableDeferred<Unit>? = null
 
+    /** What [status] says of every transaction, and whether the pending ones are [lost]. */
+    @Volatile var status = Status(TxState.CONFIRMED, perTransfer)
+    @Volatile var lost = false
+    /** Runs inside [history]: a test can do something while a refresh is under way. */
+    @Volatile var duringHistory: suspend () -> Unit = {}
+
+    /** Runs before a send goes out: a test can hold it. */
+    @Volatile var duringSend: suspend () -> Unit = {}
+
     override suspend fun balances(address: String) = Balances(usdt, native)
     override suspend fun feeModel(address: String) = FeeModel(perTransfer, price = when (network) { TokenNetwork.TRON -> BigInteger.valueOf(100); TokenNetwork.POLYGON -> BigInteger.TEN.pow(11) })
     override suspend fun quote(from: String, to: String, amount: Long): Quote {
@@ -37,6 +46,7 @@ class FakeTokenChain(override val network: TokenNetwork) : TokenChain {
         Quote(from, to, 0, NATIVE_FEE, native, value = amount ?: (native - NATIVE_FEE).max(java.math.BigInteger.ZERO))
     override suspend fun send(priv: ByteArray, quote: Quote): String {
         if (!quote.enough) throw TokenException(TokenException.Reason.NO_FEE)
+        duringSend()
         sent += quote
         usdt -= quote.amount
         native -= quote.fee + (quote.value ?: java.math.BigInteger.ZERO)
@@ -44,8 +54,9 @@ class FakeTokenChain(override val network: TokenNetwork) : TokenChain {
         hold?.await()
         return txid
     }
-    override suspend fun status(txid: String) = Status(TxState.CONFIRMED, perTransfer)
-    override suspend fun history(address: String, since: Long?) = History(txs.toList(), null)
+    override suspend fun status(txid: String) = status
+    override suspend fun lost(txid: String, sentAt: Long) = lost
+    override suspend fun history(address: String, since: Long?) = History(txs.toList(), null).also { duringHistory() }
 
     companion object {
         val NATIVE_FEE: java.math.BigInteger = java.math.BigInteger.valueOf(1_000)

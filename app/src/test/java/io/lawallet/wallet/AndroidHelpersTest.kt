@@ -1,5 +1,12 @@
 package io.lawallet.wallet
 
+import io.lawallet.wallet.ui.components.copyToClipboard
+import io.lawallet.wallet.ui.Payload
+import android.nfc.NfcAdapter
+import android.nfc.NdefRecord
+import android.nfc.NdefMessage
+import android.content.ClipboardManager
+import android.content.ClipDescription
 import android.app.Application
 import android.content.ComponentName
 import android.content.Intent
@@ -43,7 +50,7 @@ class AndroidHelpersTest {
         listOf("http://192.168.1.5:3000", "http://10.0.2.2:3052", "http://172.16.0.1", "http://172.31.255.1", "http://127.0.0.1:8080", "http://wallet.local").forEach {
             assertTrue(it, isLanHost(it))
         }
-        listOf("https://lawallet.io", "http://172.32.0.1", "http://11.0.0.1", "https://local.example.com", "not a url").forEach {
+        listOf("https://lawallet.io", "http://10.example.com", "http://192.168.example.com", "http://172.32.0.1", "http://11.0.0.1", "https://local.example.com", "not a url").forEach {
             assertFalse(it, isLanHost(it))
         }
     }
@@ -118,5 +125,38 @@ class AndroidHelpersTest {
             }
         }
         assertEquals(setOf("D2760000850101", "D2760000850100"), aids.toSet())
+    }
+
+    // regression: d5b19e0 fix(security): keep secrets out of screenshots and clipboard previews
+    @Test fun regression_d5b19e0_aCopiedSecretIsMarkedSensitive() {
+        val clipboard = app.getSystemService(ClipboardManager::class.java)
+        app.copyToClipboard("a throwaway key", sensitive = true)
+        assertTrue(clipboard.primaryClipDescription!!.extras.getBoolean(ClipDescription.EXTRA_IS_SENSITIVE))
+        app.copyToClipboard("an address")
+        assertNull(clipboard.primaryClipDescription!!.extras)
+        assertEquals("an address", clipboard.primaryClip!!.getItemAt(0).text)
+    }
+
+    // regression: 78eb3fc fix(nav): open only known routes from an intent
+    @Test fun regression_78eb3fc_onlyTheRoutesNotificationsOpenAreTakenFromAnIntent() {
+        val id = java.util.UUID.randomUUID().toString()
+        listOf(R0.activity("ab".repeat(32)), R0.onchainTx(id, "cd".repeat(32)), R0.usdtTx(id, "0x" + "ef".repeat(32)), R0.usdtWallet(id), R0.cashOutOrder("swap-1")).forEach {
+            assertTrue(it, isEntryRoute(it, debug = false))
+        }
+        listOf("", "nope", R0.HOME, R0.PLUGINS, R0.pluginAdd("https://example.com/p"), "settings/security", "activity/", "activity/a/b", "activity/a?x=1", "usdt/wallet/../x", "x/activity/a", "activity/a\n").forEach {
+            assertFalse(it, isEntryRoute(it, debug = false))
+        }
+    }
+
+    private fun ndef(url: String) = Intent(NfcAdapter.ACTION_NDEF_DISCOVERED)
+        .putExtra(NfcAdapter.EXTRA_NDEF_MESSAGES, arrayOf(NdefMessage(NdefRecord.createUri(url))))
+
+    // regression: 800c65b fix(nfc): treat a payment as a tap only when a tag was read
+    @Test fun regression_800c65b_withoutATagAPaymentIsALinkNotATap() {
+        val url = "lightning:" + io.lawallet.wallet.testing.FakeInstance.invoice(100)
+        assertEquals(Payload(url, nfc = false), linkPayload(ndef(url)))
+        assertEquals(Payload("nfc:$url", nfc = false), linkPayload(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("nfc:$url"))))
+        // With its tag it is a tap, which goes another way.
+        assertNull(linkPayload(ndef(url).putExtra(NfcAdapter.EXTRA_TAG, io.lawallet.wallet.testing.fakeTag())))
     }
 }

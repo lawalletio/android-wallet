@@ -1,5 +1,8 @@
 package io.lawallet.wallet.ui.flows
 
+import io.lawallet.wallet.ui.Payload
+import io.lawallet.wallet.ui.Intents
+import io.lawallet.wallet.core.store.NfcAutoPay
 import io.lawallet.wallet.app.OnchainWallet
 import io.lawallet.wallet.core.btc.Chain
 import io.lawallet.wallet.core.btc.Descriptors
@@ -152,4 +155,27 @@ class SendFlowTest : FlowTest() {
     }
 
     private companion object { const val ADDRESS = "bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu" }
+
+    // regression: 800c65b fix(nfc): treat a payment as a tap only when a tag was read
+    @Test fun regression_800c65b_aTapPastTheDailyLimitAsksInsteadOfPaying() {
+        c.prefs.setSlideToPay(false)
+        c.prefs.setNfcAutoPay(NfcAutoPay(enabled = true, maxSats = 1_000))
+        repeat(5) { assertTrue(c.prefs.reserveNfcAutoPay(900)) }
+        launch()
+        waitForTagText("balance", "21,000")
+        Intents.payloads.trySend(Payload(FakeInstance.invoice(600, "Over"), nfc = true))
+        waitForTag("pay-confirm")
+        rule.waitForIdle()
+        assertTrue("pay_invoice" !in instance.wallet.requests)
+        assertTrue(c.flow.send.viaNfc)
+    }
+
+    @Test fun aTapWithinTheDailyLimitPaysOnItsOwn() {
+        c.prefs.setNfcAutoPay(NfcAutoPay(enabled = true, maxSats = 1_000))
+        launch()
+        waitForTagText("balance", "21,000")
+        Intents.payloads.trySend(Payload(FakeInstance.invoice(600, "Tapped"), nfc = true))
+        waitForText("Payment sent")
+        assertEquals(1, instance.wallet.requests.count { it == "pay_invoice" })
+    }
 }

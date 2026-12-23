@@ -53,6 +53,9 @@ scripts/perf-report.py report                            # newest pull: screens,
 scripts/perf-report.py report perf-data/*.jsonl --route forward   # everything so far, one screen
 ```
 
+Narrow a report with `--route <text>` or `--since-min <n>`. Don't drive someone's phone to measure while they are using it:
+ask, or pull what their own use recorded.
+
 `pull` reads the app's files through `run-as` on debuggable builds; on release builds it falls back to the `LwPerf`
 lines still in logcat. It also saves a `sys` record from `dumpsys gfxinfo` and `meminfo` (the system's own count), and
 on debug builds a `leak` record per leak LeakCanary found (its `leaks.db`: class and field names only).

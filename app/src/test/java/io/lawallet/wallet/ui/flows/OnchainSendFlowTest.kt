@@ -1,0 +1,190 @@
+package io.lawallet.wallet.ui.flows
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeRight
+import io.lawallet.wallet.app.FlowStore
+import io.lawallet.wallet.app.OnchainPayin
+import io.lawallet.wallet.app.OnchainWallet
+import io.lawallet.wallet.app.SendOutcome
+import io.lawallet.wallet.core.btc.Chain
+import io.lawallet.wallet.core.btc.RawTx
+import io.lawallet.wallet.core.btc.ScriptType
+import io.lawallet.wallet.core.store.LockPrefs
+import io.lawallet.wallet.testing.FakeElectrumServer
+import io.lawallet.wallet.ui.Intents
+import io.lawallet.wallet.ui.R0
+import kotlinx.coroutines.runBlocking
+import org.bitcoindevkit.Address
+import org.bitcoindevkit.Psbt
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+
+/** Sending bitcoin from a phrase wallet (a well-known test phrase, funded only on the fake server), and PSBTs. */
+class OnchainSendFlowTest : FlowTest() {
+    private val server = FakeElectrumServer()
+    private val held = CountDownLatch(1)
+    private val to = "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4"
+    private lateinit var w: OnchainWallet
+    @After fun stopServer() { held.countDown(); server.close() }
+
+    private fun fundedWallet() {
+        val script = Address("bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu", Chain.MAINNET.bdk).scriptPubkey().toBytes()
+        val parent = RawTx(2, listOf(RawTx.In("aa".repeat(32), 0, 0xffffffffL)), listOf(RawTx.Out(100_200, byteArrayOf(0x51))), 0)
+        server.genesis(parent, RawTx(2, listOf(RawTx.In(parent.txid, 0, 0xffffffffL)), listOf(RawTx.Out(100_000, script)), 0))
+        c.onchain.setElectrum(Chain.MAINNET, server.url)
+        w = c.onchain.add(OnchainWallet(name = "Savings", script = ScriptType.P2WPKH, words = 12), "abandon ".repeat(11) + "about")
+        c.onchainWallets.start()
+        launch()
+        waitUntil(20_000) { c.onchainWallets.state(w.id)?.balance?.total == 100_000L }
+        waitForTag("home-settings")
+    }
+    private fun review() {
+        fundedWallet()
+        c.flow.onchainSend = FlowStore.OnchainSend(w.id, to, 30_000)
+        Intents.routes.trySend(R0.ONCHAIN_SEND_REVIEW)
+        waitForTag("onchain-recipient")
+    }
+    private fun quoted() = waitForText("sats", substring = true).also { waitUntil { rule.onAllNodes(androidx.compose.ui.test.hasText("…"), useUnmergedTree = true).fetchSemanticsNodes().isEmpty() } }
+    private fun swipe() = tag("swipe").performTouchInput { swipeRight(startX = left + 30f, endX = right - 5f) }
+    private fun settle() { val end = System.currentTimeMillis() + 1_500; waitUntil { System.currentTimeMillis() > end } }
+    private fun paste(psbt: String) {
+        context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("", psbt))
+        c.flow.psbt = null
+        Intents.routes.trySend(R0.onchainPsbt(w.id))
+        waitForTag("psbt-paste")
+        tag("psbt-paste").performClick()
+    }
+
+    // regression: 335a62b fix(send): ask for the payment lock before onchain, PSBT, USDT and fee-coin sends
+    // "Lock payments" didn't cover the bitcoin wallets.
+    @Test fun regression_335a62b_aLockedOnchainSendAsksFirst() {
+        c.prefs.setLock(LockPrefs(payments = true))
+        review()
+        quoted()
+        swipe()
+        settle()
+        assertTrue(server.broadcast.isEmpty())
+    }
+
+    // regression: 335a62b fix(send): ask for the payment lock before onchain, PSBT, USDT and fee-coin sends
+    @Test fun regression_335a62b_aLockedPsbtBroadcastAsksFirst() {
+        c.prefs.setLock(LockPrefs(payments = true))
+        fundedWallet()
+        c.flow.psbt = runBlocking { c.onchainWallets.sign(w.id, c.onchainWallets.draft(w.id, to, 30_000, 2.0).psbt) }
+        Intents.routes.trySend(R0.onchainPsbt(w.id))
+        waitForTag("swipe")
+        swipe()
+        settle()
+        assertTrue(server.broadcast.isEmpty())
+    }
+
+    // regression: 31c765c fix(send): finish onchain and USDT sends on the app's scope and keep their result
+    // Back left the review with the transaction going out.
+    @Test fun regression_31c765c_backWaitsForTheOnchainSend() {
+        review()
+        quoted()
+        val asked = CountDownLatch(1)
+        server.before = { method, _ -> if (method == "blockchain.transaction.broadcast") { asked.countDown(); held.await(10, TimeUnit.SECONDS) } }
+        swipe()
+        waitUntil { asked.count == 0L }
+        rule.waitForIdle()
+        androidx.test.espresso.Espresso.pressBack()
+        rule.waitForIdle()
+        tag("onchain-recipient").assertExists()
+        held.countDown()
+        waitForTag("onchain-sent-address")
+        assertEquals(1, server.broadcast.size)
+    }
+
+    // regression: dc3ea42 fix(onchain): offer a retry when fee rates can't be loaded instead of the minimum
+    // The review went on at 1 sat/vB when the server couldn't be asked.
+    @Test fun regression_dc3ea42_theReviewOffersARetryWithoutFeeRates() {
+        fundedWallet()
+        server.before = { method, _ -> if (method == "blockchain.estimatefee") throw java.io.IOException("dropped") }
+        c.flow.onchainSend = FlowStore.OnchainSend(w.id, to, 30_000)
+        Intents.routes.trySend(R0.ONCHAIN_SEND_REVIEW)
+        waitForTag("fees-retry", 30_000)
+        server.before = { _, _ -> }
+        tag("fees-retry").performScrollTo().performClick()
+        waitUntil(30_000) { rule.onAllNodesWithTag("fees-error", useUnmergedTree = true).fetchSemanticsNodes().isEmpty() }
+        quoted()
+    }
+
+    // regression: 8ae7d17 fix(onchain): show the whole recipient, sign a loaded PSBT only on a tap and don't show an unknown fee as 0
+    // Only its ends were shown: an address made to look alike couldn't be told apart.
+    @Test fun regression_8ae7d17_theReviewShowsTheWholeRecipient() {
+        review()
+        waitForTagText("onchain-recipient", to.chunked(4).joinToString(" "))
+    }
+
+    // regression: 8ae7d17 fix(onchain): show the whole recipient, sign a loaded PSBT only on a tap and don't show an unknown fee as 0
+    // It was signed as it was loaded, before anyone had seen what it pays.
+    @Test fun regression_8ae7d17_aLoadedPsbtIsSignedOnATap() {
+        fundedWallet()
+        paste(runBlocking { c.onchainWallets.draft(w.id, to, 30_000, 2.0) }.psbt)
+        waitUntil { c.flow.psbt != null }
+        assertEquals(0, c.onchainWallets.status(w.id, c.flow.psbt!!).signed)
+        waitForTag("psbt-sign")
+        waitForTagText("psbt-to", to.chunked(4).joinToString(" "))
+        tag("psbt-sign").performClick()
+        waitForTag("swipe")
+        swipe()
+        waitUntil { server.broadcast.size == 1 }
+    }
+
+    // regression: 8ae7d17 fix(onchain): show the whole recipient, sign a loaded PSBT only on a tap and don't show an unknown fee as 0
+    // A PSBT that doesn't say what its inputs are worth has no fee to show: it read "0 sats".
+    @Test fun regression_8ae7d17_anUnknownFeeIsNotZero() {
+        fundedWallet()
+        val tx = Psbt(runBlocking { c.onchainWallets.draft(w.id, to, 30_000, 2.0) }.psbt).extractTxUncheckedFeeRate()
+        val raw = tx.serialize()
+        // Magic, the unsigned transaction, and an empty map for every input and output.
+        val bare = byteArrayOf(0x70, 0x73, 0x62, 0x74, 0xff.toByte(), 1, 0, raw.size.toByte()) + raw + ByteArray(1 + tx.input().size + tx.output().size)
+        paste(android.util.Base64.encodeToString(bare, android.util.Base64.NO_WRAP))
+        waitForTag("psbt-to")
+        waitForText("Unknown")
+    }
+
+    /** A pending send of the wallet's, open on its page with the speed-up sheet. */
+    private fun speedUp(): String {
+        fundedWallet()
+        val sent = runBlocking { c.onchainWallets.send(c.onchainWallets.draft(w.id, to, 30_000, 2.0)) } as SendOutcome.Sent
+        Intents.routes.trySend(R0.onchainTx(w.id, sent.txid))
+        waitForTag("onchain-speedup")
+        tag("onchain-speedup").performClick()
+        waitForTag("onchain-speedup-confirm")
+        waitForText("New fee", substring = true)
+        settle() // BDK tells a replacement from what it replaces by when each was seen, in whole seconds
+        return sent.txid
+    }
+
+    // The replaced transaction leaves the wallet as the new one goes out: the sheet must still say where it went.
+    @Test fun aSpeedUpEndsOnItsReplacement() {
+        val old = speedUp()
+        c.swaps.paidOnchain("o1", OnchainPayin(old, w.id))
+        tag("onchain-speedup-confirm").performClick()
+        waitUntil { server.broadcast.size == 2 }
+        val new = server.broadcast.last().txid
+        waitUntil { rule.onAllNodesWithTag("onchain-speedup-sheet").fetchSemanticsNodes().isEmpty() }
+        waitForTag("onchain-tx-address")
+        assertEquals(new, c.swaps.payins.value["o1"]?.txid)
+    }
+
+    // regression: 335a62b fix(send): ask for the payment lock before onchain, PSBT, USDT and fee-coin sends
+    @Test fun regression_335a62b_aLockedSpeedUpAsksFirst() {
+        speedUp()
+        c.prefs.setLock(LockPrefs(payments = true))
+        tag("onchain-speedup-confirm").performClick()
+        settle()
+        assertEquals(1, server.broadcast.size)
+    }
+}

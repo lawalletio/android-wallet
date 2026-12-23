@@ -47,8 +47,10 @@ class LaWalletApi(
     private val http: OkHttpClient,
     private val signerProvider: () -> Signer?,
     private val tokenStore: TokenStore,
-    /** Origin the server accepts in the NIP-98 `u` tag (its configured `endpoint`); defaults to [baseUrl]. */
+    /** Another origin than [baseUrl] to sign the login (the NIP-98 `u` tag) for, once it's trusted. */
     private val authOrigin: () -> String? = { null },
+    /** The server refused a login signed for [baseUrl]: the origin to sign for instead if the user agrees, null when there is none. */
+    private val confirmOrigin: suspend () -> String? = { null },
     /** Called with false when the server can't be reached, true on any HTTP response. */
     private val onReachable: (Boolean) -> Unit = {},
 ) {
@@ -86,9 +88,17 @@ class LaWalletApi(
 
     private suspend fun mint(): String {
         val signer = signerProvider() ?: throw ApiException(401, "Not signed in")
+        val origin = authOrigin() ?: baseUrl
+        return try { mint(signer, origin) } catch (e: ApiException) {
+            if (e.status != 401 || origin != baseUrl) throw e
+            mint(signer, confirmOrigin() ?: throw e)
+        }
+    }
+
+    private suspend fun mint(signer: Signer, origin: String): String {
         val url = "$baseUrl/api/jwt"
         val body = """{"expiresIn":"24h"}""".toByteArray()
-        val auth = signer.nip98Header((authOrigin()?.trimEnd('/') ?: baseUrl) + "/api/jwt", "POST", body)
+        val auth = signer.nip98Header("$origin/api/jwt", "POST", body)
         val res = execute(Request.Builder().url(url).header("Authorization", auth).post(body.toRequestBody(jsonType)).build())
         val token = json.decodeFromString(JwtResponse.serializer(), res).token
         tokenStore.save(token)

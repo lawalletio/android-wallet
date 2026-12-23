@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
@@ -159,5 +160,17 @@ class ElectrumTest {
                 assertEquals(server.localPort, s.port)
             }
         }
+    }
+
+    // regression: a26be85 fix(silent): keep a scan's start until every reported payment is fetched
+    // A notification that didn't fit the buffer was dropped without a trace; now it reconnects and asks again.
+    @Test fun regression_a26be85_aNotificationThatDoesNotFitReconnects() = runBlocking<Unit> {
+        val e = Electrum(fake.url, scope, allowTcp = true)
+        scope.launch { e.silent.collect { kotlinx.coroutines.awaitCancellation() } }
+        e.start()
+        withTimeout(5_000) { e.connected.first { it } }
+        repeat(300) { fake.push("""{"method":"blockchain.silentpayments.subscribe","params":[{},0.5,[]]}""") }
+        withTimeout(10_000) { while (fake.subscribed.size < 2) kotlinx.coroutines.delay(20) }
+        e.stop()
     }
 }

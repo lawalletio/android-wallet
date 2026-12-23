@@ -919,7 +919,7 @@ fun OnchainWalletDetailScreen(id: String) {
         LwBottomSheet({ showing = null; secret = false }, "onchain-export-sheet") {
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).navigationBarsPadding().padding(bottom = 16.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 DialogTitle(title)
-                QrDisplay(value, null)
+                QrDisplay(value, null, sensitive = secret)
                 Txt(value, Modifier.fillMaxWidth().glass(LwShape.Control, GlassLevel.Thin).padding(12.dp), size = 12.sp, mono = true, lineHeight = 17.sp)
             }
         }

@@ -8,6 +8,7 @@ plugins {
     alias(libs.plugins.baselineprofile)
     alias(libs.plugins.sentry)
     alias(libs.plugins.roborazzi)
+    alias(libs.plugins.kover)
 }
 
 // Signing: a private keystore (never committed), from keystore.properties locally or the
@@ -152,6 +153,9 @@ android {
         getByName("androidTest").kotlin.directories += "src/sharedTest/java"
     }
     packaging {
+        // Only the ABIs the Payjoin and SHRINCS libraries are built for (scripts/build-*-ffi.sh). Dependencies bring more:
+        // an x86 install would crash on its first onchain call. Here, not abiFilters: ABI splits don't allow those.
+        jniLibs.excludes += setOf("lib/x86/**", "lib/armeabi/**", "lib/mips/**", "lib/mips64/**")
         resources.excludes += setOf("META-INF/versions/9/OSGI-INF/MANIFEST.MF", "META-INF/{AL2.0,LGPL2.1}")
     }
 }
@@ -161,7 +165,7 @@ kotlin {
 }
 
 // Only the R8 mapping upload (CI, when SENTRY_AUTH_TOKEN is set). No auto-installed integrations
-// or bytecode instrumentation: OkHttp URLs carry invoices and LNURL k1s (docs/monitoring-plan.md).
+// or bytecode instrumentation: OkHttp URLs carry invoices and LNURL k1s (docs/monitoring.md).
 sentry {
     org.set("la-crypta")
     projectName.set("lawallet-android")
@@ -182,6 +186,23 @@ sentry {
 // Screenshot goldens (Roborazzi): `recordRoborazziDebug` writes them, `verifyRoborazziDebug` diffs against them.
 roborazzi {
     outputDir.set(file("src/test/screenshots"))
+}
+
+// JVM test coverage (docs/testing.md): `koverHtmlReportDebug`, `koverXmlReportDebug`, and `koverVerifyDebug`, which
+// fails when line coverage drops below the floor. Only generated code is left out.
+kover {
+    reports {
+        filters.excludes {
+            classes(
+                "org.payjoindevkit.*", "org.shrincs.*",
+                "*.BuildConfig", "*.R", "*.R$*",
+                "*$\$serializer",
+                "*.ComposableSingletons$*",
+            )
+        }
+        // A floor, not a goal: raise it as coverage grows. Whole numbers only.
+        variant("debug") { verify.rule("line coverage") { minBound(57) } }
+    }
 }
 
 androidComponents {

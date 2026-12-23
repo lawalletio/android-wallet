@@ -1,5 +1,6 @@
 package io.lawallet.wallet.app
 
+import io.lawallet.wallet.isLanHost
 import io.lawallet.wallet.core.api.ApiException
 import io.lawallet.wallet.core.api.CurrentUser
 import io.lawallet.wallet.core.api.InstanceSettings
@@ -19,6 +20,7 @@ import io.lawallet.wallet.core.store.SecretStore
 import io.lawallet.wallet.core.diag.Trail
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ProcessLifecycleOwner
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -137,19 +139,68 @@ class Session(
     }
 
     /** [probe]: a candidate instance being validated, whose reachability says nothing about ours. */
-    private fun buildApi(url: String, probe: Boolean = false) = LaWalletApi(url, http, { _signer.value }, object : LaWalletApi.TokenStore {
-        override fun load() = prefs.jwt
-        override fun save(token: String?) {
-            // A mint still in flight at logout must not store a token for the signed-out account (lock: see logout).
-            synchronized(prefs) { if (_signer.value == null) return; prefs.jwt = token }
-            if (!probe) _jwt.value = token
+    private fun buildApi(url: String, probe: Boolean = false): LaWalletApi {
+        lateinit var api: LaWalletApi
+        api = LaWalletApi(url, http, { _signer.value }, object : LaWalletApi.TokenStore {
+            override fun load() = prefs.jwt
+            // A mint still in flight at logout or a switch must not store a token for the account that comes next.
+            override fun save(token: String?) { ifCurrent(api) { prefs.jwt = token; _jwt.value = token } }
+        }, { trustedOrigin(url) }, { confirmOrigin(url) }, { reachable ->
+            if (!probe) {
+                if (reachable && _offline.value) Trail.add("api", "reachable again")
+                _offline.value = !reachable
+            }
+        })
+        return api
+    }
+
+    /**
+     * Stores an answer of [api] only while it's still the session's: signed in, same instance, no logout in between
+     * ([logout] and [switchInstance] replace [_api] under the same lock). False when it came too late.
+     */
+    private inline fun ifCurrent(api: LaWalletApi, store: () -> Unit): Boolean = synchronized(prefs) {
+        (_signer.value != null && _api.value === api).also { if (it) store() }
+    }
+
+    /** The origin the instance at [url] says it lives at, when it isn't [url] itself. */
+    private fun advertisedOrigin(url: String) = _settings.value?.endpoint?.let(::normalizeUrl)?.takeIf { it != url }
+
+    /**
+     * Logins are signed for the server we talk to. For the origin it advertises instead only when it's a server on the
+     * local network (development, a home node: its public address differs from the one we reach it at) or the user agreed.
+     */
+    private fun trustedOrigin(url: String) = advertisedOrigin(url)?.takeIf { isLocal(url) || prefs.trustedOrigin == "$url $it" }
+
+    private fun isLocal(url: String) = url.toHttpUrlOrNull()?.host == "localhost" || isLanHost(url)
+
+    /** Asks before signing logins to [instance] for another [origin]. */
+    class OriginPrompt(val instance: String, val origin: String) {
+        internal val reply = CompletableDeferred<Boolean>()
+        fun answer(trust: Boolean) { reply.complete(trust) }
+    }
+
+    /** The user didn't let the instance have its login. Not an [ApiException]: a refusal must not sign the account out. */
+    class OriginDeclinedException : Exception()
+
+    private val _originPrompt = MutableStateFlow<OriginPrompt?>(null)
+    /** Shown over everything (LaWalletRoot); the login waits for [OriginPrompt.answer]. */
+    val originPrompt: StateFlow<OriginPrompt?> = _originPrompt
+    /** Declined: not asked again until the next login, instance switch or app start. */
+    private var declinedOrigin: String? = null
+
+    private suspend fun confirmOrigin(url: String): String? {
+        refreshSettings() // the cached endpoint may predate the refusal
+        val origin = advertisedOrigin(url) ?: return null
+        val pair = "$url $origin"
+        if (declinedOrigin != pair) {
+            val prompt = OriginPrompt(url, origin)
+            _originPrompt.value = prompt
+            val trusted = try { prompt.reply.await() } finally { _originPrompt.value = null }
+            if (trusted) { prefs.trustedOrigin = pair; return origin }
+            declinedOrigin = pair
         }
-    }, { _settings.value?.endpoint?.takeIf { it.isNotBlank() } }, { reachable ->
-        if (!probe) {
-            if (reachable && _offline.value) Trail.add("api", "reachable again")
-            _offline.value = !reachable
-        }
-    })
+        throw OriginDeclinedException()
+    }
 
     /**
      * The app came to the foreground. A process started in the background (the update's install
@@ -161,16 +212,29 @@ class Session(
 
     private fun inForeground() = ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
 
-    suspend fun refreshSettings(): InstanceSettings? = runCatching { _api.value.settings() }.getOrNull()?.also {
-        _settings.value = it
-        prefs.settingsCache = LaWalletApi.json.encodeToString(InstanceSettings.serializer(), it)
+    suspend fun refreshSettings(): InstanceSettings? {
+        val api = _api.value
+        val s = runCatching { api.settings() }.getOrNull() ?: return null
+        // Public, so a logout in between doesn't matter; another instance's would.
+        synchronized(prefs) {
+            if (api.baseUrl != _api.value.baseUrl) return null
+            _settings.value = s
+            prefs.settingsCache = LaWalletApi.json.encodeToString(InstanceSettings.serializer(), s)
+        }
+        return s
     }
 
     /** Re-reads /api/users/me — also creates the account + courtesy wallet on first call. */
-    suspend fun refreshMe(): CurrentUser = _api.value.me().also {
-        _me.value = it
+    suspend fun refreshMe(): CurrentUser {
+        val api = _api.value
+        val me = api.me()
         // Holds the NWC string: Keystore-wrapped.
-        withContext(Dispatchers.IO) { prefs.setSecretCached("me", LaWalletApi.json.encodeToString(CurrentUser.serializer(), it)) }
+        val stored = withContext(Dispatchers.IO) {
+            ifCurrent(api) { _me.value = me; prefs.setSecretCached("me", LaWalletApi.json.encodeToString(CurrentUser.serializer(), me)) }
+        }
+        // Thrown, not returned: callers open the wallet of whatever account they get.
+        check(stored) { "The session changed" }
+        return me
     }
 
     /** Own avatar: background refresh past the TTL, or now when [force]d (pull-to-refresh). */
@@ -235,6 +299,7 @@ class Session(
 
     private suspend fun login(signer: Signer, method: String, loadMe: Boolean = true, persist: () -> Unit) {
         val previous = _signer.value
+        declinedOrigin = null
         _signer.value = signer
         prefs.jwt = null
         try {
@@ -252,19 +317,22 @@ class Session(
 
     fun logout() {
         (_signer.value as? Nip46Signer)?.close()
-        // Signer first, under the token store's lock: a request starting now can't mint, one finishing can't save.
-        synchronized(prefs) { _signer.value = null; prefs.clearSession() }
+        // Signer first, under the lock of [ifCurrent]: a request starting now can't mint, one finishing can't save.
+        synchronized(prefs) {
+            _signer.value = null
+            _api.value = buildApi(prefs.instanceUrl)
+            prefs.clearSession()
+            _me.value = null
+        }
         scope.launch(Dispatchers.IO) { avatars.clear() }
-        _me.value = null
         _nostrProfile.value = null
         profiles.clear()
-        _api.value = buildApi(prefs.instanceUrl)
         _auth.value = AuthState.LoggedOut
     }
 
     /**
      * Validates [rawUrl] as a LaWallet instance (public settings + version), then switches to it.
-     * Requests keep going to [rawUrl]; NIP-98 signs for the instance's advertised `endpoint`.
+     * Requests keep going to [rawUrl]; so do logins, unless the user trusts its `endpoint` ([trustedOrigin]).
      */
     suspend fun switchInstance(rawUrl: String): String {
         val candidate = normalizeUrl(rawUrl) ?: throw IllegalArgumentException("Enter a valid URL")
@@ -272,13 +340,16 @@ class Session(
         val settings = probe.settings()
         probe.version()
         val url = candidate
-        prefs.instanceUrl = url
-        prefs.clearInstanceCaches()
+        declinedOrigin = null
+        synchronized(prefs) {
+            prefs.instanceUrl = url
+            prefs.clearInstanceCaches()
+            _settings.value = settings
+            _api.value = buildApi(url)
+            prefs.settingsCache = LaWalletApi.json.encodeToString(InstanceSettings.serializer(), settings)
+            _me.value = null
+        }
         profiles.clear()
-        _settings.value = settings
-        _api.value = buildApi(url)
-        prefs.settingsCache = LaWalletApi.json.encodeToString(InstanceSettings.serializer(), settings)
-        _me.value = null
         if (_signer.value != null) {
             _auth.value = AuthState.Loading
             runCatching { _api.value.login(); refreshMe() }

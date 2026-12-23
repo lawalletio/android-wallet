@@ -66,6 +66,12 @@ class FakeInstance(nip44: Boolean = true) : Closeable {
     @Volatile var offline = false
     /** How long `/api/jwt` holds its answer, to keep a mint in flight. */
     @Volatile var jwtDelayMs = 0L
+    /** The same for `/api/users/me`. */
+    @Volatile var meDelayMs = 0L
+    /** The only origin a login may be signed for, like a server with its `endpoint` configured; null = any. */
+    @Volatile var acceptedOrigin: String? = null
+    /** The origins logins were signed for, in order (the NIP-98 `u` tag). */
+    val loginOrigins = CopyOnWriteArrayList<String>()
 
     @Volatile var username = "satoshi"
     /** The JWT's `pubkey` claim; null = the signer's own key. Set it to simulate a passkey (secondary key) login. */
@@ -131,8 +137,9 @@ class FakeInstance(nip44: Boolean = true) : Closeable {
         return when {
             path == "/api/settings" -> ok(JsonObject(settings.mapValues { kotlinx.serialization.json.JsonPrimitive(it.value) }).toString())
             path == "/api/version" -> ok("""{"currentVersion":"test"}""")
+            path == "/api/jwt" && method == "POST" && signedOrigin(req).also { loginOrigins += it } != (acceptedOrigin ?: loginOrigins.last()) -> error(401, "Invalid URL")
             path == "/api/jwt" && method == "POST" -> ok("""{"token":"${jwtFor(req)}"}""").setBodyDelay(jwtDelayMs, java.util.concurrent.TimeUnit.MILLISECONDS)
-            path == "/api/users/me" -> ok(apiJson.encodeToString(CurrentUser.serializer(), me()))
+            path == "/api/users/me" -> ok(apiJson.encodeToString(CurrentUser.serializer(), me())).setHeadersDelay(meDelayMs, java.util.concurrent.TimeUnit.MILLISECONDS)
             path == "/api/nostr/profiles" -> {
                 val wanted = apiJson.parseToJsonElement(req.body).jsonObject["pubkeys"]?.let { apiJson.decodeFromJsonElement(ListSerializer(kotlinx.serialization.serializer<String>()), it) }.orEmpty()
                 ok(buildJsonObject { put("profiles", apiJson.encodeToJsonElement(ListSerializer(NostrProfile.serializer()), wanted.mapNotNull { profiles[it] })) }.toString())
@@ -224,6 +231,9 @@ class FakeInstance(nip44: Boolean = true) : Closeable {
         userId = "user-1", lightningAddress = "$username@${server.hostName}", nwcString = if (nwcInMe) wallet.connectionString else null,
         primaryUsername = username, primaryAddressMode = "CUSTOM_NWC",
     )
+
+    private fun nip98(req: Req) = req.auth?.let { NostrEvent.json.decodeFromString(NostrEvent.serializer(), String(Base64.getDecoder().decode(it.removePrefix("Nostr ")))) }
+    private fun signedOrigin(req: Req) = nip98(req)?.tag("u").orEmpty().removeSuffix("/api/jwt")
 
     /** A JWT (`exp` 2100) for the key that signed the NIP-98 header; [accountPubkey] makes it a secondary key's. */
     private fun jwtFor(req: Req): String {

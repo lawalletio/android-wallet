@@ -213,4 +213,13 @@ class DescriptorsTest {
         assertNull(Descriptors.findAddress(a.replace("306fyu", "306fyv"))) // a misread character fails the checksum
         assertNull(Descriptors.findAddress("Total 0.001 BTC"))
     }
+
+    // regression: 8b4c4c1 fix(onchain): treat a payment link with a malformed escape as invalid
+    // URLDecoder throws on `50%`: the send screen crashed while such a link was being typed.
+    @Test fun regression_8b4c4c1_aMalformedEscapeIsNotAPaymentLink() {
+        val a = "bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu"
+        assertNull(Bip21.parse("bitcoin:$a?label=50%"))
+        assertNull(Bip21.parse("$a?label=%zz"))
+        assertEquals("50%", Bip21.parse("bitcoin:$a?label=50%25")!!.label)
+    }
 }

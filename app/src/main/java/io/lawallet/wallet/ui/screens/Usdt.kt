@@ -603,7 +603,7 @@ fun UsdtWalletScreen(id: String) {
         LwBottomSheet({ keyShown = null }, "usdt-key-sheet") {
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).navigationBarsPadding().padding(bottom = 16.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 DialogTitle(stringResource(R.string.onchain_privateKey))
-                QrDisplay(key, null)
+                QrDisplay(key, null, sensitive = true)
                 Txt(key, Modifier.fillMaxWidth().glass(LwShape.Control, GlassLevel.Thin).padding(12.dp), size = 12.sp, mono = true, lineHeight = 17.sp)
             }
         }
@@ -652,15 +652,16 @@ internal fun TokenTxRow(tx: TokenTx, n: TokenNetwork, onClick: () -> Unit) {
             Txt(listOfNotNull(tx.counterpart.takeIf { it.isNotEmpty() }?.let(::short), `when`).joinToString(" · "), size = 12.sp, color = Lw.Text3, maxLines = 1)
         }
         Spacer(Modifier.width(8.dp))
-        val figure = tx.native?.toBigIntegerOrNull()?.let { "+" + n.formatNative(it) + " " + n.native } ?: ((if (tx.incoming) "+" else "−") + Usdt.format(kotlin.math.abs(tx.amount)))
+        val figure = tx.native?.toBigIntegerOrNull()?.let { (if (tx.topUp) "+" else "−") + n.formatNative(it.abs()) + " " + n.native } ?: ((if (tx.incoming) "+" else "−") + Usdt.format(kotlin.math.abs(tx.amount)))
         Txt(figure, size = 15.sp, weight = FontWeight.SemiBold, color = if (tx.state == TxState.FAILED) Lw.Text2 else color, maxLines = 1)
     }
 }
 
-/** "Received", "Sent", or "TRX top-up". */
+/** "Received", "Sent", "TRX top-up" or "Withdraw TRX". */
 @Composable
 internal fun txTitle(tx: TokenTx, n: TokenNetwork) = when {
     tx.topUp -> stringResource(R.string.usdt_tx_topUp, n.native)
+    tx.native != null -> stringResource(R.string.usdt_withdraw, n.native)
     tx.incoming -> stringResource(R.string.shared_tx_received)
     else -> stringResource(R.string.shared_tx_sent)
 }

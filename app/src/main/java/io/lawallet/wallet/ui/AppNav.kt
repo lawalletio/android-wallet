@@ -95,6 +95,7 @@ import io.lawallet.wallet.ui.theme.LocalTone
 import io.lawallet.wallet.ui.theme.Tone
 import io.lawallet.wallet.ui.theme.ToneBackdrop
 import io.lawallet.wallet.ui.theme.only
+import io.lawallet.wallet.ui.components.ConfirmDialog
 import io.lawallet.wallet.ui.components.DialogTitle
 import io.lawallet.wallet.ui.components.LwProgress
 import io.lawallet.wallet.ui.theme.LocalHaze
@@ -269,10 +270,11 @@ object R0 {
 object Intents {
     // Channels (not SharedFlows) so a link that arrives before the UI subscribes is not lost.
     val routes = Channel<String>(Channel.BUFFERED)
-    val payloads = Channel<String>(Channel.BUFFERED)
-    /** Prefix on a payload that came from an NFC tap, so the pay screen can say so. */
-    const val NFC = "nfc:"
+    val payloads = Channel<Payload>(Channel.BUFFERED)
 }
+
+/** Something to pay or open. [nfc]: read from a tag, so the pay screen says so and auto-pay may apply. */
+data class Payload(val raw: String, val nfc: Boolean = false)
 
 fun NavHostController.goHome() = navigate(R0.HOME) { popUpTo(0) { inclusive = true }; launchSingleTop = true }
 
@@ -311,6 +313,17 @@ fun LaWalletRoot(container: AppContainer) {
                         // shows (predictive back would preview the one underneath). Composed after the NavHost, so it wins.
                         if (locked && loggedIn && nfcPaying) BackHandler { container.lock.nfcPaying.value = false }
                     }
+                }
+                // Outside the `when`: switching instances asks while the loading screen shows. Never over the app lock.
+                val originPrompt by container.session.originPrompt.collectAsState()
+                val covered by container.lock.locked.collectAsState()
+                originPrompt?.takeIf { !covered || auth != AuthState.LoggedIn }?.let { p ->
+                    val (from, to) = listOf(p.instance, p.origin).map { it.substringAfter("://") }
+                    ConfirmDialog(
+                        stringResource(R.string.auth_origin_body, from, to), stringResource(R.string.auth_origin_trust, to),
+                        { p.answer(true) }, { p.answer(false) }, Modifier.testTag("origin-prompt"),
+                        title = stringResource(R.string.auth_origin_title), destructive = true,
+                    )
                 }
             }
         }
@@ -420,6 +433,8 @@ private fun TabBar(route: String?, shown: Map<String, State<Float>>, nav: NavHos
 @Composable
 private fun AppNavHost(container: AppContainer, loggedIn: Boolean) {
     val nav = rememberNavController()
+    // Also with a plugin already installed: its wallet's card opens the Plugins screen.
+    val plugins = remember { BuildConfig.DEBUG || BuildConfig.PLUGINS || container.plugins.installed.value.isNotEmpty() }
     val entry by nav.currentBackStackEntryAsState()
     val route = entry?.destination?.route
     // The route pattern (`activity/{hash}`), never its arguments. Traced over the transition and
@@ -454,12 +469,13 @@ private fun AppNavHost(container: AppContainer, loggedIn: Boolean) {
         Intents.routes.receiveAsFlow().collect { r ->
             // Already there: even launchSingleTop swaps in a fresh copy of the screen (state lost, a fade).
             if (nav.currentDestination?.route == r) return@collect
-            if (loggedIn || r.startsWith("activate/")) nav.navigate(r) { launchSingleTop = true }
+            // Read now: this collector outlives a login (restarting it could drop a route it had already taken).
+            if (container.session.auth.value == AuthState.LoggedIn || r.startsWith("activate/")) nav.navigate(r) { launchSingleTop = true }
         }
     }
     LaunchedEffect(loggedIn) {
         Intents.payloads.receiveAsFlow().collect { p ->
-            handleScanPayload(container, nav, p.removePrefix(Intents.NFC), viaNfc = p.startsWith(Intents.NFC))
+            handleScanPayload(container, nav, p.raw, viaNfc = p.nfc)
             container.lock.nfcRouted(nav.currentDestination?.route in PAY_ROUTES)
         }
     }
@@ -591,8 +607,10 @@ private fun AppNavHost(container: AppContainer, loggedIn: Boolean) {
                 screen(R0.DIAGNOSTICS) { DiagnosticsScreen() }
                 screen(R0.UPDATES) { UpdatesScreen() }
                 screen(R0.FEEDBACK) { FeedbackScreen() }
-                screen(R0.PLUGINS) { PluginsScreen() }
-                screen(R0.PLUGIN_ADD) { PluginAddScreen(it.arguments?.getString("url").orEmpty()) }
+                if (plugins) {
+                    screen(R0.PLUGINS) { PluginsScreen() }
+                    screen(R0.PLUGIN_ADD) { PluginAddScreen(it.arguments?.getString("url").orEmpty()) }
+                }
                 screen("poll/{slug}") { PollScreen(it.arguments?.getString("slug").orEmpty()) }
             }
             }
