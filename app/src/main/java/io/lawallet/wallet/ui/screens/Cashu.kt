@@ -35,9 +35,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -100,40 +99,31 @@ fun CashuScreen() {
     val token = c.flow.cashu
     if (token == null) { LaunchedEffect(Unit) { nav.goHome() }; return }
     val client by c.wallet.client.collectAsState()
-    var phase by remember { mutableStateOf("form") } // form | claiming | won | pending
-    var loading by remember { mutableStateOf(false) }
-    var claimed by remember { mutableLongStateOf(token.amount) }
-    var error by remember { mutableStateOf<String?>(null) }
+    val run = c.flow.cashuRun
+    val phase = when { run.done -> if (run.landed) "won" else "pending"; run.claiming -> "claiming"; else -> "form" }
+    BackHandler(run.paying) {}
     val noWallet = stringResource(R.string.withdraw_noWallet)
     val host = remember(token) { runCatching { java.net.URI(token.mint).host }.getOrNull() ?: token.mint }
     val memo = token.memo?.takeIf { it.isNotBlank() }
     val form = phase == "form"
 
-    fun claim() {
-        if (loading) return
-        error = null; loading = true
-        scope.launch {
-            runCatching {
-                val nwc = c.wallet.ensureWallet() ?: throw IllegalStateException(noWallet)
-                // The button spins while we prepare (invoice, quote); the coin takes over once the mint is paying.
-                val r = c.cashuMint.claim(token, onMelting = { phase = "claiming" }) { sats ->
-                    val inv = nwc.makeInvoice(sats * 1000, memo ?: "Cashu")
-                    (inv.invoice ?: error("no invoice")) to inv.paymentHash
-                }
-                claimed = r.sats
-                // PENDING melt: the mint is still routing; watch our invoice like LUD-03 does.
-                r.paid || (r.paymentHash != null && nwc.awaitSettled(r.paymentHash))
-            }.onSuccess { settled ->
-                phase = if (settled) "won" else "pending"
-                PaymentSound.play(context, "chime")
-                c.scope.launch { c.wallet.refreshBalance(); c.wallet.refreshActivity() }
-            }.onFailure { error = it.message; phase = "form"; loading = false }
+    fun claim() = run.start(scope, c.scope) {
+        val nwc = c.wallet.ensureWallet() ?: throw IllegalStateException(noWallet)
+        // The button spins while we prepare (invoice, quote); the coin takes over once the mint is paying.
+        val r = c.cashuMint.claim(token, onMelting = { run.claiming = true }) { sats ->
+            val inv = nwc.makeInvoice(sats * 1000, memo ?: "Cashu")
+            (inv.invoice ?: error("no invoice")) to inv.paymentHash
         }
+        run.sats = r.sats
+        // PENDING melt: the mint is still routing; watch our invoice like LUD-03 does.
+        run.landed = r.paid || (r.paymentHash != null && nwc.awaitSettled(r.paymentHash))
+        PaymentSound.play(context, "chime")
+        c.scope.launch { c.wallet.refreshBalance(); c.wallet.refreshActivity() }
     }
 
     Column(Modifier.fillMaxSize()) {
         // Kept (empty) after the claim starts so the coin doesn't jump.
-        ScreenHeader(if (form) stringResource(R.string.cashu_title) else null, if (form) ({ nav.popBackStack() }) else null, close = true)
+        ScreenHeader(if (form) stringResource(R.string.cashu_title) else null, if (form) ({ if (!run.paying) nav.popBackStack() }) else null, close = true)
         Column(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
             CashuCoin(phase, Modifier.size(260.dp)) {
                 scope.launch { delay(300); c.flow.cashu = null; nav.goHome() }
@@ -152,7 +142,7 @@ fun CashuScreen() {
                         MutedText(
                             when (p) {
                                 "claiming" -> stringResource(R.string.cashu_meltingBody, Currencies.formatSats(token.amount))
-                                "won" -> stringResource(R.string.withdraw_celebration_srLanded, Currencies.formatSats(claimed))
+                                "won" -> stringResource(R.string.withdraw_celebration_srLanded, Currencies.formatSats(run.sats))
                                 else -> stringResource(R.string.cashu_pendingBody)
                             }, align = TextAlign.Center,
                         )
@@ -169,8 +159,8 @@ fun CashuScreen() {
                     MutedText(stringResource(R.string.cashu_fees), Modifier.padding(horizontal = 6.dp), size = 12.sp)
                 }
                 if (client == null) NoWalletCard()
-                ErrorText(error, Modifier.fillMaxWidth())
-                MorphButton(stringResource(R.string.cashu_cta, Currencies.formatSats(token.amount)), loading, client != null, ::claim, Modifier.testTag("cashu-cta"))
+                ErrorText(run.error?.message, Modifier.fillMaxWidth())
+                MorphButton(stringResource(R.string.cashu_cta, Currencies.formatSats(token.amount)), run.paying, client != null, ::claim, Modifier.testTag("cashu-cta"))
             }
         }
     }

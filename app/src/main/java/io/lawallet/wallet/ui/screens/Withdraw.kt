@@ -1,5 +1,6 @@
 package io.lawallet.wallet.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import io.lawallet.wallet.ui.components.BtnSize
@@ -18,7 +19,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -65,8 +65,9 @@ fun WithdrawScreen() {
     val client by c.wallet.client.collectAsState()
     val fixed = p.minSats == p.maxSats
     var raw by rememberSaveable { mutableStateOf(p.maxSats.toString()) }
-    var phase by remember { mutableStateOf("form") } // form | claiming | won | pending
-    var error by remember { mutableStateOf<String?>(null) }
+    val run = c.flow.withdrawRun
+    val phase = when { run.done -> if (run.landed) "won" else "pending"; run.claiming -> "claiming"; else -> "form" }
+    BackHandler(run.paying) {}
     val noWallet = stringResource(R.string.withdraw_noWallet)
     val amount = raw.toLongOrNull() ?: 0
     val valid = amount in p.minSats..p.maxSats && amount > 0
@@ -93,7 +94,7 @@ fun WithdrawScreen() {
     }
 
     Column(Modifier.fillMaxSize()) {
-        ScreenHeader(stringResource(R.string.withdraw_title), { nav.popBackStack() }, close = true)
+        ScreenHeader(stringResource(R.string.withdraw_title), { if (!run.paying) nav.popBackStack() }, close = true)
         Column(Modifier.weight(1f).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Column(Modifier.fillMaxWidth().card(LwShape.Panel).padding(16.dp)) {
                 Txt(stringResource(R.string.withdraw_from), size = 12.sp, color = Lw.Text3)
@@ -106,27 +107,22 @@ fun WithdrawScreen() {
             }
             if (client == null) NoWalletCard()
             if (!fixed) AmountKeypad(raw, { raw = it }, Currencies.keypadMode("SAT"), Modifier.weight(1f).fillMaxWidth()) else Box(Modifier.weight(1f))
-            ErrorText(error, Modifier.fillMaxWidth())
+            ErrorText(run.error?.message, Modifier.fillMaxWidth())
         }
         LwButton(
             if (valid) stringResource(R.string.withdraw_ctaAmount, Currencies.formatSats(amount)) else stringResource(R.string.withdraw_cta),
             {
-                error = null
-                scope.launch {
-                    runCatching {
-                        val nwc = c.wallet.ensureWallet() ?: throw IllegalStateException(noWallet)
-                        val inv = nwc.makeInvoice(amount * 1000, p.defaultDescription.ifBlank { "LNURL withdraw" })
-                        phase = "claiming"
-                        c.lnurl.submitWithdraw(p.callback, p.k1, inv.invoice ?: error("no invoice"))
-                        nwc.awaitSettled(inv.paymentHash)
-                    }.onSuccess { settled ->
-                        phase = if (settled) "won" else "pending"
-                        PaymentSound.play(context, "chime")
-                        c.scope.launch { c.wallet.refreshBalance(); c.wallet.refreshActivity() }
-                    }.onFailure { error = it.message; phase = "form" }
+                run.start(scope, c.scope) {
+                    val nwc = c.wallet.ensureWallet() ?: throw IllegalStateException(noWallet)
+                    val inv = nwc.makeInvoice(amount * 1000, p.defaultDescription.ifBlank { "LNURL withdraw" })
+                    run.claiming = true
+                    c.lnurl.submitWithdraw(p.callback, p.k1, inv.invoice ?: error("no invoice"))
+                    run.landed = nwc.awaitSettled(inv.paymentHash)
+                    PaymentSound.play(context, "chime")
+                    c.scope.launch { c.wallet.refreshBalance(); c.wallet.refreshActivity() }
                 }
             },
-            Modifier.fillMaxWidth().padding(16.dp).testTag("withdraw-cta"), BtnVariant.Primary, enabled = valid, size = BtnSize.Lg,
+            Modifier.fillMaxWidth().padding(16.dp).testTag("withdraw-cta"), BtnVariant.Primary, enabled = valid, loading = run.paying, size = BtnSize.Lg,
         )
     }
 }

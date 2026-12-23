@@ -65,6 +65,7 @@ import io.lawallet.wallet.R
 import io.lawallet.wallet.app.AppContainer
 import io.lawallet.wallet.core.api.RemoteWallet
 import io.lawallet.wallet.core.fx.Currencies
+import io.lawallet.wallet.core.ln.Bolt11
 import io.lawallet.wallet.core.nwc.NwcClient
 import io.lawallet.wallet.core.nwc.NwcException
 import io.lawallet.wallet.core.nwc.NwcUri
@@ -113,7 +114,7 @@ internal class SweepRun(val from: RemoteWallet, val to: RemoteWallet) {
     var moved by mutableLongStateOf(0L)
     var left by mutableLongStateOf(0L)
     var stopping by mutableStateOf(false)
-    var error by mutableStateOf<String?>(null)
+    var error by mutableStateOf<Throwable?>(null)
     val finished get() = phase == Phase.Done || phase == Phase.Stopped || phase == Phase.Failed
 
     private suspend fun <T> step(s: Step, block: suspend () -> T): T {
@@ -151,7 +152,9 @@ internal class SweepRun(val from: RemoteWallet, val to: RemoteWallet) {
                 var tries = 0
                 var stepDown = 1L
                 while (!paid && tries < MAX_TRIES && amt >= 1) {
-                    val invoice = step(Step.Invoice(n, amt)) { d.makeInvoice(amt * 1000, "Sweep from ${from.name}").invoice ?: error("No invoice from ${to.name}") }
+                    val invoice = step(Step.Invoice(n, amt)) {
+                        (d.makeInvoice(amt * 1000, "Sweep from ${from.name}").invoice ?: error("No invoice from ${to.name}")).also { Bolt11.requireAmount(it, amt * 1000) }
+                    }
                     try {
                         step(Step.Pay(n)) { s.payInvoice(invoice) }
                         paid = true
@@ -181,7 +184,7 @@ internal class SweepRun(val from: RemoteWallet, val to: RemoteWallet) {
             phase = if (stopping) Phase.Stopped else Phase.Done
         } catch (e: Exception) {
             if (e is CancellationException) throw e
-            error = e.message
+            error = e
             phase = Phase.Failed
         } finally {
             runCatching { c.wallet.refreshBalance() }
@@ -403,7 +406,7 @@ private fun Outcome(r: SweepRun) {
             ),
             style = LwType.Title,
         )
-        val sub = r.error ?: if (r.left > 0) stringResource(R.string.sweep_done_left, Currencies.formatSats(r.left)) else null
+        val sub = payError(r.error, stringResource(R.string.send_preview_paymentFailed)) ?: if (r.left > 0) stringResource(R.string.sweep_done_left, Currencies.formatSats(r.left)) else null
         if (sub != null) { Spacer(Modifier.height(4.dp)); MutedText(sub, align = TextAlign.Center, size = 13.sp) }
     }
 }

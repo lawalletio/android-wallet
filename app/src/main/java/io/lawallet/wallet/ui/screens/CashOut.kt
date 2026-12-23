@@ -14,6 +14,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
+import io.lawallet.wallet.core.wallet.PaymentUnconfirmedException
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
@@ -563,6 +564,13 @@ internal fun ProviderInline(provider: String, onchain: Boolean = false, usdt: To
 
 // ---------- review ----------
 
+/** [order] was just paid: on to its status. */
+internal suspend fun paidCashOut(c: io.lawallet.wallet.app.AppContainer, nav: androidx.navigation.NavHostController, order: Swap) {
+    delay(450) // the swipe lands on its check before the screen moves on
+    c.flow.cashOut = FlowStore.CashOut()
+    nav.navigate(R0.cashOutOrder(order.id)) { popUpTo(R0.HOME) }
+}
+
 @Composable
 fun CashOutReviewScreen() {
     val c = LocalContainer.current
@@ -576,9 +584,9 @@ fun CashOutReviewScreen() {
     if (order.usdt) { UsdtCashOutReview(f, order, account); return }
     val slideToPay by c.prefs.slideToPay.collectAsState()
     val balance by c.wallet.balance.collectAsState()
-    var paying by remember { mutableStateOf(false) }
-    var done by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
+    val run = c.flow.cashOutRun
+    val paying = run.paying
+    val done = run.done
     val failed = stringResource(R.string.cashOut_paymentFailed)
     val paymentGate = rememberPaymentGate()
     val deadline = BankDestination.epochMs(order.expiresAt)
@@ -586,27 +594,15 @@ fun CashOutReviewScreen() {
     val leftMs = deadline?.minus(now)
     val expired = leftMs != null && leftMs <= 0
     val short = balance?.let { order.amountSats > it } == true && !paying && !done
-    // Backing out of an unpaid order releases it; a paid one is the status screen's.
+    // Backing out of an unpaid order releases it; a paid one (or one that may be) is the status screen's.
     fun leave() {
-        if (!done) c.scope.launch { c.swaps.cancel(order.id) }
+        if (!done && run.error !is PaymentUnconfirmedException) c.scope.launch { c.swaps.cancel(order.id) }
         c.flow.cashOut = f.copy(order = null)
         nav.popBackStack()
     }
-    BackHandler(!paying) { leave() }
-    fun pay() {
-        paying = true; error = null
-        scope.launch {
-            if (!paymentGate(order.amountSats)) { paying = false; return@launch }
-            runCatching { c.swaps.pay(order) }
-                .onSuccess {
-                    done = true
-                    delay(450) // the swipe lands on its check before the screen moves on
-                    c.flow.cashOut = FlowStore.CashOut()
-                    nav.navigate(R0.cashOutOrder(order.id)) { popUpTo(R0.HOME) }
-                }
-                .onFailure { error = it.message ?: failed; paying = false }
-        }
-    }
+    BackHandler { if (!paying && !done) leave() }
+    fun pay() = run.start(scope, c.scope, { paymentGate(order.amountSats) }) { c.swaps.pay(order) }
+    LaunchedEffect(done) { if (done) paidCashOut(c, nav, order) }
     Column(Modifier.fillMaxSize()) {
         ScreenHeader(stringResource(R.string.swap_reviewTitle), { if (!paying) leave() })
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -628,7 +624,7 @@ fun CashOutReviewScreen() {
                 BankDestination.arsPerBtc(order)?.let { KeyValueRow(stringResource(R.string.swap_rateLabel), stringResource(R.string.swap_rate, arsPerSat(it))) }
                 KeyValueRow(stringResource(R.string.send_networkFee), stringResource(R.string.send_preview_feeNotQuoted))
             }
-            ErrorText(error, Modifier.fillMaxWidth())
+            ErrorText(payError(run.error, failed), Modifier.fillMaxWidth())
             if (expired && !paying && !done) LwButton(stringResource(R.string.swap_newQuote), { leave() }, Modifier.fillMaxWidth(), BtnVariant.Glass)
         }
         val label = stringResource(if (short) R.string.send_preview_notEnoughBalance else R.string.swap_slideToSend)
@@ -674,9 +670,9 @@ private fun OnchainCashOutReview(f: FlowStore.CashOut, order: Swap, account: Ban
     // Never sends a sat more or less than the order asks: Bull Bitcoin matches the payment to the order by its amount.
     val mismatch = d != null && !BankDestination.exactPayin(order, d.address, d.amount)
     var picking by remember { mutableStateOf(false) }
-    var paying by remember { mutableStateOf(false) }
-    var done by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<Throwable?>(null) }
+    val run = c.flow.cashOutRun
+    val paying = run.paying
+    val done = run.done
     val paymentGate = rememberPaymentGate()
     val deadline = BankDestination.epochMs(order.expiresAt)
     val now by produceState(System.currentTimeMillis(), deadline) { while (deadline != null) { delay(1000); value = System.currentTimeMillis() } }
@@ -689,31 +685,26 @@ private fun OnchainCashOutReview(f: FlowStore.CashOut, order: Swap, account: Ban
         c.flow.cashOut = f.copy(order = null)
         nav.popBackStack()
     }
-    BackHandler(!paying) { leave() }
+    BackHandler { if (!paying && !done) leave() }
     fun pay() {
         val dr = d?.takeIf { !mismatch } ?: return
-        paying = true; error = null
-        scope.launch {
-            if (!paymentGate(order.amountSats)) { paying = false; return@launch }
+        run.start(scope, c.scope, { paymentGate(order.amountSats) }) {
             if (joins) {
                 // A payjoin takes up to a minute and several steps: its screen shows them, then the order.
                 c.flow.onchainSend = FlowStore.OnchainSend(w.id, address, order.amountSats, order.holderName, draft = dr, payjoin = pj, swapId = order.id)
                 c.onchainWallets.startPayjoin(dr, pj!!) { c.swaps.paidOnchain(order.id, OnchainPayin(it.txid, w.id, it.payjoin)) }
-                done = true
-                c.flow.cashOut = FlowStore.CashOut()
-                nav.navigate(R0.ONCHAIN_PAYJOIN) { popUpTo(R0.HOME) }
-                return@launch
+            } else {
+                val sent = c.onchainWallets.send(dr) as SendOutcome.Sent
+                c.swaps.paidOnchain(order.id, OnchainPayin(sent.txid, w.id))
             }
-            runCatching { c.onchainWallets.send(dr) as SendOutcome.Sent }
-                .onSuccess {
-                    c.swaps.paidOnchain(order.id, OnchainPayin(it.txid, w.id))
-                    done = true
-                    delay(450) // the swipe lands on its check before the screen moves on
-                    c.flow.cashOut = FlowStore.CashOut()
-                    nav.navigate(R0.cashOutOrder(order.id)) { popUpTo(R0.HOME) }
-                }
-                .onFailure { error = it; paying = false }
         }
+    }
+    LaunchedEffect(done) {
+        if (!done) return@LaunchedEffect
+        if (joins) {
+            c.flow.cashOut = FlowStore.CashOut()
+            nav.navigate(R0.ONCHAIN_PAYJOIN) { popUpTo(R0.HOME) }
+        } else paidCashOut(c, nav, order)
     }
     Column(Modifier.fillMaxSize()) {
         ScreenHeader(stringResource(R.string.swap_reviewTitle), { if (!paying) leave() })
@@ -750,7 +741,7 @@ private fun OnchainCashOutReview(f: FlowStore.CashOut, order: Swap, account: Ban
                 if (joinFee != null && joinFee > 0) KeyValueRow(stringResource(R.string.onchain_payjoin_fee), stringResource(R.string.onchain_payjoin_feeUpTo, Currencies.formatSats(joinFee)))
                 KeyValueRow(stringResource(R.string.onchain_send_total), d?.let { stringResource(R.string.common_sats, Currencies.formatSats(it.amount + it.fee)) } ?: "…")
             }
-            ErrorText(if (mismatch) stringResource(R.string.swap_amountMismatch) else onchainError(error ?: draft?.exceptionOrNull()), Modifier.fillMaxWidth())
+            ErrorText(if (mismatch) stringResource(R.string.swap_amountMismatch) else onchainError(run.error ?: draft?.exceptionOrNull()), Modifier.fillMaxWidth())
             if (expired && !paying && !done) LwButton(stringResource(R.string.swap_newQuote), { leave() }, Modifier.fillMaxWidth(), BtnVariant.Glass)
             Spacer(Modifier.height(4.dp))
         }

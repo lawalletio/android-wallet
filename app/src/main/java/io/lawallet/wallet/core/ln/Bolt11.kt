@@ -3,6 +3,9 @@ package io.lawallet.wallet.core.ln
 import io.lawallet.wallet.core.nostr.Bech32
 import io.lawallet.wallet.core.nostr.toHex
 
+/** An invoice that isn't for the amount the user confirmed: never paid. */
+class InvoiceAmountException : Exception("The invoice doesn't match the amount you confirmed")
+
 data class Bolt11(
     val raw: String,
     val network: String,
@@ -32,6 +35,7 @@ data class Bolt11(
                     "p" -> { require(n.mod(10.toBigInteger()).signum() == 0) { "sub-msat amount" }; n / 10.toBigInteger() }
                     else -> error("unreachable")
                 }
+                require(msat.bitLength() < 64) { "amount out of range" } // toLong() would wrap it into another amount
                 msat.toLong()
             }
             require(words.size > 7 + 104) { "invoice too short" }
@@ -55,6 +59,14 @@ data class Bolt11(
             }
             return Bolt11(raw, m.groupValues[1], amountMsat, timestamp, expiry, hash, desc)
         }
+
+        /**
+         * [invoice] decoded, once it asks for exactly the [msat] the user confirmed: whoever issued it could ask for
+         * more, or leave the amount out. [slackMsat]: how much more is still the same amount (one shown in whole sats).
+         */
+        fun requireAmount(invoice: String, msat: Long, slackMsat: Long = 0): Bolt11 =
+            runCatching { decode(invoice) }.getOrNull()?.takeIf { it.amountMsat != null && it.amountMsat in msat..msat + slackMsat }
+                ?: throw InvoiceAmountException()
 
         /** 5-bit words → bytes, dropping trailing pad bits (lenient, like light-bolt11-decoder). */
         private fun bytes(words: IntArray): ByteArray {

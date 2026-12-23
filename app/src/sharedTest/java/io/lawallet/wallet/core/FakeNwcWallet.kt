@@ -29,6 +29,20 @@ class FakeNwcWallet(private val nip44: Boolean) : WebSocketListener() {
     var balanceMsat = 21_000_000L
     /** False: the relay never answers the kind-13194 info lookup (no event, no EOSE), like one that's flapping. */
     @Volatile var answerInfo = true
+    /** Null: make_invoice answers with a fixed string (the same QR in every screenshot); set: a real invoice, for this much more than it was asked. */
+    @Volatile var invoiceExtraMsat: Long? = null
+    /** What the relay says to a published event: OK true or false; null: nothing at all (the event still gets through). */
+    @Volatile var relayOk: Boolean? = true
+    /** pay_invoice pays, then answers with this error code: the client can't tell. */
+    @Volatile var payError: String? = null
+    /** How lookup_invoice describes a payment: a NIP-47 state, or null for NOT_FOUND. */
+    @Volatile var lookupState: String? = "settled"
+    /** Every invoice pay_invoice was asked to pay, in order. */
+    val payRequests = CopyOnWriteArrayList<String>()
+    /** True: pay_invoice pays, but its answers wait for [releasePayments]. */
+    @Volatile var holdPayments = false
+    val heldPayments = CopyOnWriteArrayList<() -> Unit>()
+    fun releasePayments() { holdPayments = false; heldPayments.toList().also { heldPayments.clear() }.forEach { it() } }
     val requests = CopyOnWriteArrayList<String>()
     private val sockets = CopyOnWriteArrayList<WebSocket>()
     private val subs = java.util.concurrent.ConcurrentHashMap<String, JsonObject>()
@@ -65,8 +79,8 @@ class FakeNwcWallet(private val nip44: Boolean) : WebSocketListener() {
             "CLOSE" -> subs.remove(msg[1].jsonPrimitive.content)
             "EVENT" -> {
                 val ev = NostrEvent.json.decodeFromJsonElement(NostrEvent.serializer(), msg[1])
-                webSocket.send("""["OK","${ev.id}",true,""]""")
-                if (ev.kind == 23194) handleRequest(webSocket, ev)
+                relayOk?.let { webSocket.send("""["OK","${ev.id}",$it,"${if (it) "" else "blocked: no"}"]""") }
+                if (relayOk != false && ev.kind == 23194) handleRequest(webSocket, ev)
             }
         }
     }
@@ -82,23 +96,33 @@ class FakeNwcWallet(private val nip44: Boolean) : WebSocketListener() {
         val method = req["method"]!!.jsonPrimitive.content
         val params = req["params"]!!.jsonObject
         requests += method
+        var error = "INSUFFICIENT_BALANCE"
         val result: JsonObject? = when (method) {
             "get_balance" -> buildJsonObject { put("balance", balanceMsat) }.also { balancesAnswered += balanceMsat / 1000 }
-            "make_invoice" -> tx("incoming", params["amount"]!!.jsonPrimitive.long, "hash-make")
-            "lookup_invoice" -> tx("incoming", 5000, params["payment_hash"]!!.jsonPrimitive.content, settled = true)
+            "make_invoice" -> params["amount"]!!.jsonPrimitive.long.let { msat ->
+                val invoice = invoiceExtraMsat?.let { io.lawallet.wallet.testing.FakeInstance.invoice((msat + it) / 1000) }
+                tx("incoming", msat, "hash-make").let { tx -> if (invoice == null) tx else JsonObject(tx + ("invoice" to JsonPrimitive(invoice))) }
+            }
+            "lookup_invoice" -> lookupState.let { state ->
+                if (state == null) { error = "NOT_FOUND"; null }
+                else JsonObject(tx("incoming", 5000, params["payment_hash"]!!.jsonPrimitive.content, settled = state == "settled") + ("state" to JsonPrimitive(state)))
+            }
             "list_transactions" -> buildJsonObject { put("transactions", JsonArray(listOf(tx("incoming", 1000, "h1"), tx("outgoing", 2000, "h2")))) }
             "pay_invoice" -> if (balanceMsat < 1_000_000) null else {
                 balanceMsat -= 1_000_000
+                payRequests += params["invoice"]!!.jsonPrimitive.content
                 notify(tx("outgoing", 1_000_000, "paid-hash"), "payment_sent")
-                buildJsonObject { put("preimage", "ff".repeat(32)); put("fees_paid", 1000) }
+                if (payError != null) { error = payError!!; null } else buildJsonObject { put("preimage", "ff".repeat(32)); put("fees_paid", 1000) }
             }
             else -> null
         }
         val body = if (result != null) buildJsonObject { put("result_type", method); put("result", result) }
-        else buildJsonObject { put("result_type", method); put("error", buildJsonObject { put("code", "INSUFFICIENT_BALANCE"); put("message", "Not enough sats") }) }
+        else buildJsonObject { put("result_type", method); put("error", buildJsonObject { put("code", error); put("message", if (error == "INSUFFICIENT_BALANCE") "Not enough sats" else error) }) }
         val reply = NostrEvent.sign(walletKeys, 23195, encrypt(body.toString()), listOf(listOf("p", clientKeys.pubkey), listOf("e", ev.id)))
         val publish = { publishReply(ev.id, reply) }
-        if (method == "get_balance" && holdBalance || method == "list_transactions" && holdActivity) heldBalances += publish else publish()
+        if (method == "get_balance" && holdBalance || method == "list_transactions" && holdActivity) heldBalances += publish
+        else if (method == "pay_invoice" && holdPayments) heldPayments += publish
+        else publish()
     }
 
     /** Replies by request id: the client's REQ for one can arrive after it (a relay holds REQs back while it connects or is at its cap). */
@@ -124,6 +148,12 @@ class FakeNwcWallet(private val nip44: Boolean) : WebSocketListener() {
 
     /** The relay has a live subscription for [kind] (a REQ the client sent may not have been read yet). */
     fun subscribedTo(kind: Int) = subs.values.any { f -> f["kinds"]?.jsonArray?.any { it.jsonPrimitive.int == kind } == true }
+
+    /** The relay ends every subscription for [kind], as one that restarts its service or errors does. */
+    fun closeSubs(kind: Int) = subs.filter { (_, f) -> f["kinds"]?.jsonArray?.any { it.jsonPrimitive.int == kind } == true }.keys.forEach { id ->
+        subs.remove(id)
+        sockets.forEach { it.send("""["CLOSED","$id","error: shutting down idle subscription"]""") }
+    }
 
     fun notify(tx: JsonObject, type: String = "payment_received") {
         val kind = if (nip44) 23197 else 23196

@@ -15,6 +15,8 @@ import io.lawallet.wallet.core.api.LaWalletApi
 import io.lawallet.wallet.core.api.Swap
 import io.lawallet.wallet.core.api.SwapQuote
 import io.lawallet.wallet.core.ln.BankDestination
+import io.lawallet.wallet.core.ln.Bolt11
+import io.lawallet.wallet.core.wallet.InvoicePayment
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -53,7 +55,15 @@ class SwapRepository(
     private val wallet: WalletRepository,
     scope: CoroutineScope,
 ) {
-    private val api get() = session.api.value
+    /** Goes up when the account goes away (see [clear]). */
+    @Volatile private var account = 0
+
+    /** An API call whose answer is dropped (it throws) if the account that asked is gone by then. */
+    private suspend fun <T> api(call: suspend LaWalletApi.() -> T): T {
+        val asker = account
+        return session.api.value.call().also { check(asker == account) { "The account changed" } }
+    }
+
     val lookupEnabled: Boolean get() = session.settings.value?.bankLookupEnabled == true
 
     private val _swaps = MutableStateFlow(prefs.cached(SWAPS, SWAP_LIST).orEmpty())
@@ -76,10 +86,16 @@ class SwapRepository(
 
     /** Preimages whose `paid` report failed; retried on the next poll (the provider finds the payment anyway). */
     private val unreported = mutableMapOf<String, String>()
+    /** Orders being paid, by id: a retry first asks the wallet how the last try ended. */
+    private val payments = mutableMapOf<String, InvoicePayment>()
     private val lookups = mutableMapOf<String, BankAccount?>()
     private var lookupsBlockedUntil = 0L
 
     init {
+        scope.launch {
+            var had = false
+            session.me.collect { m -> if (had && m == null) clear(); had = m != null }
+        }
         // History from the server once the instance says cash-out is on (and on every login).
         scope.launch {
             combine(session.settings, session.auth) { st, a -> st?.swapsEnabled == true && a == AuthState.LoggedIn }.distinctUntilChanged()
@@ -98,6 +114,14 @@ class SwapRepository(
         }
     }
 
+    /** Logout or an instance switch: nothing of this account stays in memory (its copy on disk is already gone). */
+    private fun clear() {
+        account++
+        _swaps.value = emptyList(); _recipients.value = emptyList(); _payins.value = emptyMap()
+        watching.value = null
+        unreported.clear(); payments.clear(); lookups.clear()
+    }
+
     fun byId(id: String) = _swaps.value.firstOrNull { it.id == id }
     /** The order a Lightning payment ([hash]) or an onchain send of ours (its txid) paid. */
     fun byHash(hash: String) = hash.takeIf { it.isNotEmpty() }?.let { h ->
@@ -107,7 +131,7 @@ class SwapRepository(
     /** The account's orders from the server (any device), newest 50. */
     suspend fun refresh() {
         if (session.settings.value?.swapsEnabled != true) return
-        val remote = runCatching { api.swaps() }.getOrNull() ?: return
+        val remote = runCatching { api { swaps() } }.getOrNull() ?: return
         val ids = remote.map { it.id }.toSet()
         save(remote + _swaps.value.filter { it.id !in ids })
     }
@@ -116,19 +140,19 @@ class SwapRepository(
     suspend fun refreshPending(): Boolean {
         val pending = _swaps.value.filter { it.status == "PENDING" }
         for (s in pending) {
-            unreported[s.id]?.let { pre -> runCatching { api.swapPaid(s.id, pre) }.onSuccess { unreported.remove(s.id); put(it) } }
-            runCatching { api.swap(s.id) }.onSuccess { put(it) }.onFailure { if (it is ApiException && it.status == 404) remove(s.id) }
+            unreported[s.id]?.let { pre -> runCatching { api { swapPaid(s.id, pre) } }.onSuccess { unreported.remove(s.id); put(it) } }
+            runCatching { api { swap(s.id) } }.onSuccess { put(it) }.onFailure { if (it is ApiException && it.status == 404) remove(s.id) }
         }
         return _swaps.value.any { it.status == "PENDING" }
     }
 
-    suspend fun refresh(id: String): Swap = api.swap(id).also { put(it) }
+    suspend fun refresh(id: String): Swap = api { swap(id) }.also { put(it) }
 
-    suspend fun quote(amountArs: Double): List<SwapQuote> = api.swapQuote(amountArs)
+    suspend fun quote(amountArs: Double): List<SwapQuote> = api { swapQuote(amountArs) }
 
     /** Wapu's USDT quote as a provider row; empty when Wapu is off (404). */
     suspend fun quoteUsdt(amountArs: Double, network: io.lawallet.wallet.core.token.TokenNetwork): List<SwapQuote> = try {
-        val q = api.usdtSwapQuote(amountArs, network.name.lowercase())
+        val q = api { usdtSwapQuote(amountArs, network.name.lowercase()) }
         listOf(SwapQuote(WAPU, usdt = q.usdt, arsPerUsdt = q.arsPerUsdt, minArs = q.minArs))
     } catch (e: ApiException) {
         if (e.status == 404) emptyList() else listOf(SwapQuote(WAPU, error = e.message))
@@ -145,7 +169,7 @@ class SwapRepository(
         _recipients.value.firstOrNull { it.account.owners.isNotEmpty() && (it.account.cvu == key || it.account.alias?.lowercase() == key) }?.let { return it.account }
         if (System.currentTimeMillis() < lookupsBlockedUntil) throw ApiException(429, "rate limited")
         return try {
-            api.bankAccount(key).also { lookups[key] = it }
+            api { bankAccount(key) }.also { lookups[key] = it }
         } catch (e: ApiException) {
             when (e.status) {
                 404, 400 -> { lookups[key] = null; null }
@@ -166,17 +190,17 @@ class SwapRepository(
 
     /** Locks a rate with [provider]: the order's invoice to pay. The recipient is saved for next time. */
     suspend fun create(provider: String, amountArs: Double, account: BankAccount, holderName: String?): Swap {
-        return placed(api.createSwap(provider, amountArs, destination(account), holderName), account, holderName)
+        return placed(api { createSwap(provider, amountArs, destination(account), holderName) }, account, holderName)
     }
 
     /** An onchain order: Bull Bitcoin's deposit address to pay from an onchain wallet. */
     suspend fun createOnchain(amountArs: Double, account: BankAccount, holderName: String?, payjoin: Boolean): Swap {
-        return placed(api.createOnchainSwap(amountArs, destination(account), holderName, payjoin), account, holderName)
+        return placed(api { createOnchainSwap(amountArs, destination(account), holderName, payjoin) }, account, holderName)
     }
 
     /** A USDT order: Wapu's deposit address on [network] and the exact USDT to send there from a USDT wallet. */
     suspend fun createUsdt(amountArs: Double, account: BankAccount, holderName: String?, network: io.lawallet.wallet.core.token.TokenNetwork): Swap {
-        val swap = api.createUsdtSwap(amountArs, destination(account), holderName, network.name.lowercase())
+        val swap = api { createUsdtSwap(amountArs, destination(account), holderName, network.name.lowercase()) }
         // Never shown half-built: without its address and amount there's nothing to pay.
         if (swap.payinAddress == null || BankDestination.usdtMicro(swap) == null) throw ApiException(503, "Wapu returned no deposit")
         return placed(swap, account, holderName)
@@ -205,10 +229,14 @@ class SwapRepository(
 
     /** Pays the order's invoice from the wallet in use and tells the server (best effort; polling catches up). */
     suspend fun pay(swap: Swap): Swap {
+        // The server rounds the invoice's msats down to the sats it shows: up to one sat more is the same order.
+        Bolt11.requireAmount(swap.bolt11, swap.amountSats * 1000, slackMsat = 999)
+        val payer = account
         val client = wallet.freshClient() ?: throw IllegalStateException("No wallet connected")
-        val res = client.payInvoice(swap.bolt11, null)
+        val res = payments.getOrPut(swap.id) { InvoicePayment(swap.bolt11) }.pay(client)
         val pre = res.preimage
-        val paid = runCatching { api.swapPaid(swap.id, pre) }.getOrElse {
+        val paid = runCatching { api { swapPaid(swap.id, pre) } }.getOrElse {
+            if (payer != account) return swap // signed out while it was paying: not the next account's order
             if (pre.isNotBlank()) unreported[swap.id] = pre
             swap.copy(paidAt = java.time.Instant.now().toString())
         }
@@ -219,10 +247,10 @@ class SwapRepository(
 
     /** Drops an unpaid order (409 once paid: then it stays). */
     suspend fun cancel(id: String) {
-        runCatching { api.cancelSwap(id) }.onSuccess { put(it, notify = false) }
+        runCatching { api { cancelSwap(id) } }.onSuccess { put(it, notify = false) }
     }
 
-    suspend fun receipt(id: String, share: Boolean) = api.swapReceipt(id, share)
+    suspend fun receipt(id: String, share: Boolean) = api { swapReceipt(id, share) }
 
     /** Takes a saved account off Send's suggestions. */
     fun forget(r: BankRecipient) = saveRecipients(_recipients.value.filter { it != r })

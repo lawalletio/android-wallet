@@ -59,6 +59,11 @@ import io.lawallet.wallet.R
 import io.lawallet.wallet.app.FlowStore
 import io.lawallet.wallet.core.fx.Currencies
 import io.lawallet.wallet.core.ln.Bolt11
+import androidx.activity.compose.BackHandler
+import io.lawallet.wallet.app.PayRun
+import io.lawallet.wallet.core.ln.InvoiceAmountException
+import io.lawallet.wallet.core.wallet.InvoicePayment
+import io.lawallet.wallet.core.wallet.PaymentUnconfirmedException
 import io.lawallet.wallet.core.ln.BankDestination
 import io.lawallet.wallet.core.api.BankAccount
 import io.lawallet.wallet.core.ln.Destination
@@ -414,10 +419,20 @@ fun SendAmountScreen() {
             AmountKeypad(raw, { raw = it }, Currencies.keypadMode(code), Modifier.weight(1f).fillMaxWidth())
         }
         LwButton(stringResource(R.string.common_continue), {
-            c.flow.send = s.copy(amountSats = sats, comment = note.ifBlank { null })
+            val comment = note.ifBlank { null }
+            c.flow.send = s.copy(amountSats = sats, comment = comment, run = if (sats == s.amountSats && comment == s.comment) s.run else PayRun())
             nav.navigate(R0.SEND_PREVIEW)
         }, Modifier.fillMaxWidth().padding(16.dp).testTag("amount-continue"), BtnVariant.Primary, enabled = sats != null && !outOfRange && !overBalance, size = BtnSize.Lg)
     }
+}
+
+/** Why a Lightning payment didn't go through, or that nobody could say. */
+@Composable
+internal fun payError(e: Throwable?, fallback: String): String? = when (e) {
+    null -> null
+    is PaymentUnconfirmedException -> stringResource(R.string.pay_unconfirmed)
+    is InvoiceAmountException -> stringResource(R.string.pay_wrongAmount)
+    else -> e.message ?: fallback
 }
 
 @Composable
@@ -430,9 +445,9 @@ fun SendPreviewScreen() {
     val rates by c.rates.rates.collectAsState()
     var code by rememberSaveable { mutableStateOf(currencies.selected.takeIf { it in currencies.active } ?: "SAT") }
     val slideToPay by c.prefs.slideToPay.collectAsState()
-    var paying by remember { mutableStateOf(false) }
-    var done by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
+    val run = s.run
+    val paying = run.paying
+    val done = run.done
     val noWallet = stringResource(R.string.send_preview_noWallet)
     val failed = stringResource(R.string.send_preview_paymentFailed)
     // The invoice description is what both wallets' activity shows.
@@ -459,7 +474,8 @@ fun SendPreviewScreen() {
     // A deck wallet id (`plugin:<id>` for a plugin), or null for the wallet in use. A withdrawal starts on its source.
     var from by rememberSaveable { mutableStateOf(s.source) }
     var picking by remember { mutableStateOf(false) }
-    var signInFor by remember { mutableStateOf<String?>(null) }
+    // The plugin's session ran out: offer its sign-in right here, then the user swipes again.
+    val signInFor = from?.let(RemoteWallet::pluginIdOf)?.takeIf { (run.error as? io.lawallet.wallet.core.nwc.NwcException)?.code == "UNAUTHORIZED" }
     val context = androidx.compose.ui.platform.LocalContext.current
     val fromBalance by produceState<Long?>(null, from) { value = from?.let { c.remoteWallets.spendable(it) } }
     // Unknown balance (still loading / offline) doesn't block; fees aren't quoted, so this only catches the obvious case.
@@ -472,47 +488,44 @@ fun SendPreviewScreen() {
     val autoPay by c.prefs.nfcAutoPay.collectAsState()
     var autoTried by rememberSaveable { mutableStateOf(false) }
 
-    fun pay() {
-        paying = true; error = null
-        scope.launch {
-            if (!paymentGate(amount)) { paying = false; return@launch }
-            runCatching {
-                val nwc = from?.let { c.remoteWallets.walletById(it) } ?: c.wallet.freshClient() ?: throw IllegalStateException(noWallet)
-                var sentComment = s.comment
-                val (invoice, amountMsat) = when (val d = s.destination) {
-                    is Destination.Invoice -> d.bolt11 to (if (d.amountSats == null) amount * 1000 else null)
-                    is Destination.LnurlPay -> c.lnurl.requestInvoice(d.lnurlpUrl, amount, s.comment).also { sentComment = it.comment }.paymentRequest to null
-                    is Destination.Wallet -> {
-                        val to = if (s.toActive) c.wallet.client.value ?: c.wallet.freshClient() else c.remoteWallets.walletById(d.id)
-                        ((to ?: throw IllegalStateException(noWallet)).makeInvoice(amount * 1000, transferTo).invoice ?: throw IllegalStateException(failed)) to null
-                    }
-                    else -> throw IllegalStateException(failed)
-                }
-                val res = nwc.payInvoice(invoice, amountMsat)
-                val hash = runCatching { Bolt11.decode(invoice).paymentHash }.getOrNull()
-                c.flow.send = s.copy(result = FlowStore.SendResult(amount, (res.feesPaid ?: 0) / 1000, res.preimage.ifEmpty { null }, hash, s.recipientLabel ?: "", sentComment, System.currentTimeMillis()))
-                (s.destination as? Destination.LnurlPay)?.address?.let { addr ->
-                    val now = System.currentTimeMillis()
-                    if (hash != null) c.prefs.rememberDestination(hash, PaymentDestination(addr, s.meta?.identifier?.takeIf { it != addr }, sentComment, now))
-                    c.prefs.contacts = listOf(Contact(addr, null, null, now)) + c.prefs.contacts.filter { it.address != addr }
-                    runCatching { c.avatars.save(addr, s.meta?.imageDataUri) }
-                }
-            }.onSuccess {
-                done = true
-                c.scope.launch { c.wallet.refreshBalance(); c.wallet.refreshActivity() }
-                val to = s.destination as? Destination.Wallet
-                if (to != null) {
-                    // Between the account's own wallets: straight back to the wallet list, which plays the move.
-                    c.flow.transfer = FlowStore.Transfer(to.id, amount, c.flow.send.result?.feesSats ?: 0L, from = from)
-                    c.flow.revealWallets = true
-                    if (!nav.popBackStack(R0.HOME, inclusive = false)) nav.goHome()
-                } else nav.navigate(R0.SEND_SUMMARY) { popUpTo(R0.HOME) }
-            }.onFailure {
-                error = it.message ?: failed; paying = false
-                // The plugin's session ran out: offer its sign-in right here, then the user swipes again.
-                signInFor = from?.let(RemoteWallet::pluginIdOf)?.takeIf { _ -> (it as? io.lawallet.wallet.core.nwc.NwcException)?.code == "UNAUTHORIZED" }
+    suspend fun send() {
+        val nwc = from?.let { c.remoteWallets.walletById(it) } ?: c.wallet.freshClient() ?: throw IllegalStateException(noWallet)
+        // A try that may have gone through is settled first, and its invoice kept: a new one could pay twice.
+        val before = run.invoice
+        val payment = before?.takeIf { it.reusable || it.check() != null } ?: when (val d = s.destination) {
+            is Destination.Invoice -> InvoicePayment(d.bolt11, if (d.amountSats == null) amount * 1000 else null, s.comment)
+            is Destination.LnurlPay -> c.lnurl.requestInvoice(d.lnurlpUrl, amount, s.comment).let { InvoicePayment(it.paymentRequest, comment = it.comment) }
+            is Destination.Wallet -> {
+                val to = if (s.toActive) c.wallet.client.value ?: c.wallet.freshClient() else c.remoteWallets.walletById(d.id)
+                val invoice = (to ?: throw IllegalStateException(noWallet)).makeInvoice(amount * 1000, transferTo).invoice ?: throw IllegalStateException(failed)
+                Bolt11.requireAmount(invoice, amount * 1000)
+                InvoicePayment(invoice, comment = s.comment)
             }
+            else -> throw IllegalStateException(failed)
+        }.also { run.invoice = it }
+        val res = payment.pay(nwc)
+        val hash = payment.paymentHash
+        // Still this send's: the user may have left and started another one meanwhile.
+        if (c.flow.send.run === run) c.flow.send = s.copy(result = FlowStore.SendResult(amount, (res.feesPaid ?: 0) / 1000, res.preimage.ifEmpty { null }, hash, s.recipientLabel ?: "", payment.comment, System.currentTimeMillis()))
+        (s.destination as? Destination.LnurlPay)?.address?.let { addr ->
+            val now = System.currentTimeMillis()
+            if (hash != null) c.prefs.rememberDestination(hash, PaymentDestination(addr, s.meta?.identifier?.takeIf { it != addr }, payment.comment, now))
+            c.prefs.contacts = listOf(Contact(addr, null, null, now)) + c.prefs.contacts.filter { it.address != addr }
+            runCatching { c.avatars.save(addr, s.meta?.imageDataUri) }
         }
+        c.scope.launch { c.wallet.refreshBalance(); c.wallet.refreshActivity() }
+    }
+    fun pay() = run.start(scope, c.scope, { paymentGate(amount) }, ::send)
+    BackHandler(run.paying) {} // the outcome is seconds away
+    LaunchedEffect(run.done) {
+        if (!run.done) return@LaunchedEffect
+        val to = s.destination as? Destination.Wallet
+        if (to != null) {
+            // Between the account's own wallets: straight back to the wallet list, which plays the move.
+            c.flow.transfer = FlowStore.Transfer(to.id, amount, c.flow.send.result?.feesSats ?: 0L, from = from)
+            c.flow.revealWallets = true
+            if (!nav.popBackStack(R0.HOME, inclusive = false)) nav.goHome()
+        } else nav.navigate(R0.SEND_SUMMARY) { popUpTo(R0.HOME) }
     }
 
     // An NFC-tapped invoice under the auto-pay limit pays on its own: once, and not under the lock screen
@@ -522,7 +535,7 @@ fun SendPreviewScreen() {
     }
 
     Column(Modifier.fillMaxSize()) {
-        ScreenHeader(stringResource(R.string.send_previewTitle), { nav.popBackStack() })
+        ScreenHeader(stringResource(R.string.send_previewTitle), { if (!paying) nav.popBackStack() })
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Column(Modifier.fillMaxWidth().card().padding(vertical = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 if (s.viaNfc) { NfcTappedBadge(); Spacer(Modifier.height(14.dp)) }
@@ -566,10 +579,10 @@ fun SendPreviewScreen() {
                 KeyValueRow(stringResource(R.string.send_networkFee), stringResource(R.string.send_preview_feeNotQuoted))
                 KeyValueRow(stringResource(R.string.send_preview_total), stringResource(R.string.send_preview_plusFee, Currencies.formatSats(amount)))
             }
-            ErrorText(error, Modifier.fillMaxWidth())
+            ErrorText(payError(run.error, failed), Modifier.fillMaxWidth())
             signInFor?.let { id -> c.plugins.get(id) }?.let { p ->
                 LwButton(stringResource(R.string.plugins_sign_in_to, p.manifest.name), {
-                    signInFor = null; error = null
+                    run.clearError()
                     signIn(c, context, p.manifest)
                 }, Modifier.fillMaxWidth().testTag("pay-from-sign-in"), BtnVariant.Glass, leading = { PluginIcon(p.id, size = 20.dp) })
             }
@@ -579,10 +592,10 @@ fun SendPreviewScreen() {
             title = { DialogTitle(stringResource(R.string.send_pay_from)) },
             confirmButton = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    LwButton(stringResource(R.string.send_pay_from_account), { from = null; error = null; signInFor = null; picking = false }, Modifier.fillMaxWidth().testTag("pay-from-account"),
+                    LwButton(stringResource(R.string.send_pay_from_account), { from = null; run.clearError(); picking = false }, Modifier.fillMaxWidth().testTag("pay-from-account"),
                         if (from == null) BtnVariant.Primary else BtnVariant.Glass)
                     sources.forEach { (id, label) ->
-                        LwButton(label, { from = id; error = null; signInFor = null; picking = false }, Modifier.fillMaxWidth().testTag("pay-from-$id"),
+                        LwButton(label, { from = id; run.clearError(); picking = false }, Modifier.fillMaxWidth().testTag("pay-from-$id"),
                             if (from == id) BtnVariant.Primary else BtnVariant.Glass, leading = RemoteWallet.pluginIdOf(id)?.let { pid -> { PluginIcon(pid, size = 20.dp) } })
                     }
                 }

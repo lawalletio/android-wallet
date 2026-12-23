@@ -216,6 +216,14 @@ class WalletRepositoryTest {
         assertEquals(20_000L, h.wallet.balance.value)
     }
 
+    // regression: 1a9e469 fix(relay): subscribe again when the relay closes a subscription
+    @Test fun regression_1a9e469_notificationsComeBackAfterTheRelayClosesThem() {
+        val (f, _) = fakeWallet()
+        listening(f)
+        f.closeSubs(23197)
+        deliver(f, FakeNwcWallet.tx("incoming", 5000, "after-close"))
+    }
+
     // regression: 518896a fix(wallet): drop replies from a wallet that is no longer in use
     @Test fun regression_518896a_aLateReplyFromTheLastWalletIsNotShownNorCachedAsThisOnes() = runBlocking {
         val (a, _) = fakeWallet()

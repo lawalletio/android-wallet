@@ -5,6 +5,7 @@ import io.lawallet.wallet.app.Tx
 import io.lawallet.wallet.core.ln.BoltcardPay
 import io.lawallet.wallet.core.ln.BoltcardPayException
 import io.lawallet.wallet.core.ln.Destination
+import io.lawallet.wallet.core.ln.InvoiceAmountException
 import io.lawallet.wallet.core.ln.Lnurl
 import io.lawallet.wallet.core.ln.LnurlException
 import io.lawallet.wallet.core.ln.LnurlResolved
@@ -13,6 +14,7 @@ import io.lawallet.wallet.core.ln.ScanRouter
 import io.lawallet.wallet.core.nostr.Keys
 import io.lawallet.wallet.core.nostr.Nip04
 import io.lawallet.wallet.core.nwc.NwcTransaction
+import io.lawallet.wallet.testing.FakeInstance
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.Dispatcher
@@ -46,24 +48,25 @@ class LnurlFlowsTest {
     private fun url(path: String) = server.url(path).toString()
     private fun json(body: String) = MockResponse().setHeader("content-type", "application/json").setBody(body)
 
-    private fun payService(commentAllowed: Int, rejectComments: Boolean) {
+    private fun payService(commentAllowed: Int, rejectComments: Boolean, invoice: String = FakeInstance.invoice(21)) {
         routes = { r ->
             when (r.requestUrl!!.encodedPath) {
                 "/p" -> json("""{"tag":"payRequest","callback":"${url("/cb")}","minSendable":1000,"maxSendable":100000000,"commentAllowed":$commentAllowed,"metadata":"[[\"text/plain\",\"Coffee\"],[\"text/identifier\",\"bob@x.io\"]]"}""")
                 "/cb" -> if (rejectComments && r.requestUrl!!.queryParameter("comment") != null) json("""{"status":"ERROR","reason":"no comments"}""")
-                else json("""{"pr":"lnbc1fakeinvoice","verify":"${url("/v")}"}""")
+                else json("""{"pr":"$invoice","verify":"${url("/v")}"}""")
                 else -> MockResponse().setResponseCode(404)
             }
         }
     }
 
     @Test fun payMetadataAndInvoiceWithinCommentBudget() = runBlocking {
-        payService(commentAllowed = 5, rejectComments = false)
+        val pr = FakeInstance.invoice(21)
+        payService(commentAllowed = 5, rejectComments = false, invoice = pr)
         val meta = lnurl.payMetadata(url("/p"))
         assertEquals("Coffee", meta.description)
         assertEquals("bob@x.io", meta.identifier)
         val inv = lnurl.requestInvoice(url("/p"), 21, "hello world")
-        assertEquals("lnbc1fakeinvoice", inv.paymentRequest)
+        assertEquals(pr, inv.paymentRequest)
         assertEquals("hello", inv.comment)
         val cb = calls.last().requestUrl!!
         assertEquals("21000", cb.queryParameter("amount"))
@@ -95,6 +98,16 @@ class LnurlFlowsTest {
         val inv = lnurl.requestInvoice(url("/p"), 21, "thanks")
         assertNull(inv.comment)
         assertNull(calls.last().requestUrl!!.queryParameter("comment"))
+    }
+
+    // regression: 82ce7ae fix(payments): check the invoice is for the confirmed amount
+    @Test fun regression_82ce7ae_refusesAnInvoiceForAnotherAmount() {
+        for ((commentAllowed, comment) in listOf(0 to null, 100 to "thanks")) for (sats in listOf(20L, 22L, 21_000L, 0L)) {
+            payService(commentAllowed, rejectComments = comment != null, invoice = FakeInstance.invoice(sats))
+            assertThrows("$sats sats", InvoiceAmountException::class.java) { runBlocking { lnurl.requestInvoice(url("/p"), 21, comment) } }
+        }
+        payService(0, false, invoice = "lnbc1garbage")
+        assertThrows(InvoiceAmountException::class.java) { runBlocking { lnurl.requestInvoice(url("/p"), 21) } }
     }
 
     @Test fun rejectsAmountsOutsideTheRecipientsBounds() {
