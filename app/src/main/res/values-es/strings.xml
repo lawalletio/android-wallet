@@ -11,6 +11,9 @@
     <string name="instance_current">Actual</string>
     <string name="instance_invalid">Eso no parece una instancia de LaWallet.</string>
     <string name="instance_switched">Cambiado a %1$s</string>
+    <string name="auth_origin_title">¿Iniciar sesión para otra dirección?</string>
+    <string name="auth_origin_body">%1$s quiere que tu inicio de sesión sea para %2$s. Quien administra %1$s podría usarlo para entrar a tu cuenta en %2$s. Continuá solo si sabés que ambos son de tu comunidad.</string>
+    <string name="auth_origin_trust">Confiar en %1$s</string>
     <string name="bg_listener_title">Notificaciones en segundo plano</string>
     <string name="diag_title">Diagnóstico</string>
     <string name="diag_crash_reports">Enviar reportes de errores</string>
@@ -179,6 +182,9 @@
     <string name="bunker_failed">No se pudo ingresar</string>
     <string name="bunker_hint_connect">Aprobá el pedido de conexión en tu firmante.</string>
     <string name="bunker_hint_approve">Tu firmante te pide firmar el ingreso. Aprobalo ahí.</string>
+    <string name="bunker_confirm_title">¿Es tu cuenta?</string>
+    <string name="bunker_confirm_body">Un firmante respondió con esta cuenta:\n\n%1$s\n\nTu firmante no confirma qué código escaneó, así que revisá que sea la tuya antes de ingresar.</string>
+    <string name="bunker_confirm_yes">Sí, es la mía</string>
     <plurals name="activity_group_count">
         <item quantity="one">%d pago</item>
         <item quantity="other">%d pagos</item>
@@ -566,7 +572,7 @@
     <string name="lock_unlock">Desbloquear</string>
     <string name="nfc_autopay_title">Pagar toques NFC automáticamente</string>
     <string name="nfc_autopay_max">Menos de (sats)</string>
-    <string name="nfc_autopay_body">Una factura tocada por NFC por menos de este monto se paga sin deslizar. El bloqueo de pagos igual pide confirmación cuando corresponde.</string>
+    <string name="nfc_autopay_body">Una factura tocada por NFC por menos de este monto se paga sin deslizar, hasta cinco veces el monto por día. El bloqueo de pagos igual pide confirmación cuando corresponde.</string>
     <string name="lock_locked_body">Usá tu huella, rostro o bloqueo de pantalla para continuar.</string>
     <string name="receipt_share_text">Compartir texto</string>
     <string name="receipt_share_image">Compartir imagen</string>

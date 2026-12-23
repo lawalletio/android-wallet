@@ -13,7 +13,8 @@ import javax.crypto.spec.GCMParameterSpec
 object SecretStore {
     private const val ALIAS = "lawallet-signer-key"
 
-    private fun key(): SecretKey {
+    /** One at a time: two first uses would each generate the key, and the second replaces the first. */
+    @Synchronized private fun key(): SecretKey {
         val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         (ks.getEntry(ALIAS, null) as? KeyStore.SecretKeyEntry)?.let { return it.secretKey }
         return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").apply {

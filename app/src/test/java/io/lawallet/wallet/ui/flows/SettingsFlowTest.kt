@@ -92,4 +92,18 @@ class SettingsFlowTest : FlowTest() {
         waitForTag("landing-create")
         assertEquals(null, c.prefs.signerSecretBlob)
     }
+
+    // regression: d5b19e0 fix(security): keep secrets out of screenshots and clipboard previews
+    @Test fun regression_d5b19e0_aRevealedWalletConnectionIsKeptOutOfScreenshots() {
+        fun secure() = c.activityBridge.activity!!.window.attributes.flags and android.view.WindowManager.LayoutParams.FLAG_SECURE != 0
+        launch()
+        waitForTag("home-root")
+        io.lawallet.wallet.ui.Intents.routes.trySend(io.lawallet.wallet.ui.R0.remoteWallet("w1"))
+        waitForText("Reveal")
+        org.junit.Assert.assertFalse(secure())
+        rule.onNode(androidx.compose.ui.test.hasText("Reveal")).performScrollTo().performClick()
+        waitUntil { secure() }
+        rule.onNode(androidx.compose.ui.test.hasText("Reveal")).performClick()
+        waitUntil { !secure() }
+    }
 }

@@ -71,10 +71,12 @@ import io.lawallet.wallet.core.auth.Nip46Client
 import io.lawallet.wallet.core.auth.Nip46Signer
 import io.lawallet.wallet.core.auth.NostrConnectUri
 import io.lawallet.wallet.core.nostr.Keys
+import io.lawallet.wallet.core.nostr.Nip19
 import io.lawallet.wallet.ui.LocalContainer
 import io.lawallet.wallet.ui.LocalNav
 import io.lawallet.wallet.ui.afterAuth
 import io.lawallet.wallet.ui.components.BtnVariant
+import io.lawallet.wallet.ui.components.ConfirmDialog
 import io.lawallet.wallet.ui.components.ErrorText
 import io.lawallet.wallet.ui.components.LwButton
 import io.lawallet.wallet.ui.components.LwIcon
@@ -88,6 +90,7 @@ import io.lawallet.wallet.ui.theme.GlassLevel
 import io.lawallet.wallet.ui.theme.Lw
 import io.lawallet.wallet.ui.theme.glass
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import com.composables.icons.lucide.R as L
@@ -115,6 +118,8 @@ fun BunkerLoginScreen() {
     var job by remember { mutableStateOf<Job?>(null) }
     var attempt by remember { mutableIntStateOf(0) }
     var connectUri by remember { mutableStateOf<String?>(null) }
+    // The account an older signer answered the QR with, waiting for the user to say it's theirs.
+    var confirming by remember { mutableStateOf<Pair<String, CompletableDeferred<Unit>>?>(null) }
     // Some signers (Amber) answer only on their own configured relays, so the QR's list is editable and remembered.
     var relays by remember { mutableStateOf(c.prefs.bunkerRelays ?: Nip46Client.DEFAULT_RELAYS) }
     var newRelay by rememberSaveable { mutableStateOf("") }
@@ -123,8 +128,9 @@ fun BunkerLoginScreen() {
     val invalid = stringResource(R.string.bunker_invalid)
 
     /** Runs [handshake], then get_public_key and the app login; closes the client unless the session took it. */
-    fun start(client: Nip46Client, handshake: suspend () -> Unit) {
+    fun start(client: Nip46Client, qr: Boolean = false, handshake: suspend () -> Unit) {
         job?.cancel()
+        confirming = null
         error = null; authOpened = false
         val open = client.onAuthUrl
         client.onAuthUrl = { open(it); authOpened = true }
@@ -140,7 +146,9 @@ fun BunkerLoginScreen() {
             try {
                 handshake()
                 step = BunkerStep.Key
-                c.session.loginWithBunker(Nip46Signer(client, client.getPublicKey()))
+                val pubkey = client.getPublicKey()
+                if (qr && !client.secretEchoed) CompletableDeferred<Unit>().let { confirming = pubkey to it; it.await() }
+                c.session.loginWithBunker(Nip46Signer(client, pubkey))
                 handedOff = true
                 step = BunkerStep.Done
                 delay(900) // let the success state land before leaving
@@ -168,22 +176,28 @@ fun BunkerLoginScreen() {
     /** Back to the form: stop whatever is running; the QR tab gets a fresh code. */
     fun reset() {
         job?.cancel(); job = null
-        step = null; error = null
+        step = null; error = null; confirming = null
         if (tab == 1) attempt++
     }
 
     // Show-QR tab: a fresh client key + secret per attempt, listening until a signer answers.
     LaunchedEffect(tab, attempt) {
         job?.cancel(); job = null
-        step = null; error = null
+        step = null; error = null; confirming = null
         if (tab != 1) return@LaunchedEffect
         val keys = Keys.generate()
         val secret = Nip46Client.newSecret()
         connectUri = NostrConnectUri(keys.pubkey, relays, secret, Nip46Client.PERMS, "LaWallet").toString()
         val client = c.session.newBunkerClient(relays, keys)
-        start(client) { client.awaitConnect(secret) }
+        start(client, qr = true) { client.awaitConnect(secret) }
     }
 
+    confirming?.let { (pubkey, answer) ->
+        ConfirmDialog(
+            stringResource(R.string.bunker_confirm_body, Nip19.npub(pubkey)), stringResource(R.string.bunker_confirm_yes),
+            { confirming = null; answer.complete(Unit) }, { reset() }, Modifier.testTag("bunker-confirm"), stringResource(R.string.bunker_confirm_title),
+        )
+    }
     androidx.activity.compose.BackHandler(step != null && step != BunkerStep.Done) { reset() }
     Column(Modifier.fillMaxSize()) {
         SettingsHeader(stringResource(R.string.bunker_title), { if (step != null && step != BunkerStep.Done) reset() else nav.popBackStack() })

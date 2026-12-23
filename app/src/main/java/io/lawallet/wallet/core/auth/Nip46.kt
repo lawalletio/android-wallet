@@ -101,6 +101,9 @@ class Nip46Client(
     private val pending = ConcurrentHashMap<String, CompletableDeferred<Response>>()
     /** nostrconnect handshake: waits for a `connect` reply carrying our secret, from a signer we don't know yet. */
     @Volatile private var handshake: Pair<String, CompletableDeferred<String>>? = null
+    /** The signer that answered the QR proved it read it (echoed our secret); false for an older one's bare "ack". */
+    @Volatile var secretEchoed = false
+        private set
     private var listener: Job? = null
 
     @Synchronized
@@ -127,12 +130,22 @@ class Nip46Client(
         handshake?.let { (secret, done) ->
             // Spec: the signer echoes our secret. Older signers (pre-2024 Amber, nsecBunker) answer "ack" instead; the
             // reply is still encrypted to our one-off key, which only the QR carried.
-            if (known == null && (res.result == secret || res.result == "ack")) { if (usedNip04) nip04 = true; done.complete(ev.pubkey); return }
+            if (known == null && (res.result == secret || res.result == "ack")) {
+                if (usedNip04) nip04 = true
+                // Only the first answer counts: a later one must not vouch for it.
+                synchronized(done) { if (!done.isCompleted) { secretEchoed = res.result == secret; done.complete(ev.pubkey) } }
+                return
+            }
             if (known == null) Trail.add("nip46", "handshake reply without our secret", error = true)
         }
         if (ev.pubkey != known) return
         if (usedNip04) nip04 = true
-        if (res.result == "auth_url" && res.error != null) { Trail.add("nip46", "auth_url"); onAuthUrl(res.error); return }
+        if (res.result == "auth_url" && res.error != null) {
+            val https = res.error.startsWith("https://", ignoreCase = true)
+            Trail.add("nip46", if (https) "auth_url" else "auth_url ignored: not https", error = !https)
+            if (https) onAuthUrl(res.error)
+            return
+        }
         pending[res.id]?.complete(res)
     }
 
@@ -189,7 +202,7 @@ class Nip46Client(
     }
 
     suspend fun getPublicKey(): String = request("get_public_key", emptyList()).also {
-        if (it.length != 64) throw Nip46Exception("The signer returned an invalid public key")
+        if (it.length != 64 || !it.all { c -> c in "0123456789abcdef" }) throw Nip46Exception("The signer returned an invalid public key")
     }
 
     fun close() {

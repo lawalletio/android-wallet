@@ -25,6 +25,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.os.PersistableBundle
 import android.graphics.Bitmap
 import androidx.core.content.FileProvider
 import java.io.File
@@ -483,8 +484,12 @@ fun ErrorText(text: String?, modifier: Modifier = Modifier) {
     if (!text.isNullOrBlank()) Txt(text, modifier, size = 13.sp, color = Lw.Danger, align = TextAlign.Center)
 }
 
-fun Context.copyToClipboard(text: String, toast: String? = null) {
-    getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("LaWallet", text))
+/** [sensitive]: a key, phrase or wallet connection; Android 13+ then hides it in the clipboard preview. */
+fun Context.copyToClipboard(text: String, toast: String? = null, sensitive: Boolean = false) {
+    val clip = ClipData.newPlainText("LaWallet", text)
+    // ClipDescription.EXTRA_IS_SENSITIVE, by value: the constant is API 33, and older versions ignore the extra.
+    if (sensitive) clip.description.extras = PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
+    getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
     if (toast != null) Toast.makeText(this, toast, Toast.LENGTH_SHORT).show()
 }
 
