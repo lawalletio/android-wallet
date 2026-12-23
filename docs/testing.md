@@ -31,6 +31,20 @@ Never paste a real nsec, NWC string or address into a test: the privacy rule in 
 Production code only bends for tests through defaults: `AppContainer(context, scope, http)`, `AppLock(…, auth)`, and
 the `internal` setter on `LaWalletApp.container`.
 
+## Coverage
+
+[Kover](https://github.com/Kotlin/kotlinx-kover) measures the JVM tests (not the on-device ones), without generated code
+(`org.payjoindevkit`, `org.shrincs`, serializers, `BuildConfig`, `R`).
+
+```bash
+./gradlew koverVerifyDebug        # fails below the floor in app/build.gradle.kts; CI runs it on every PR
+./gradlew koverHtmlReportDebug    # app/build/reports/kover/htmlDebug/index.html
+./gradlew koverXmlReportDebug     # the same, for scripts
+```
+
+The floor is 57% of lines, just under the 58% measured in December 2026 (it moves by a few tenths between runs). It is
+there so coverage doesn't drop: raise it when new tests lift the total, never lower it to get a PR through.
+
 ## Screenshots
 
 Flow tests call `captureRoboImage()` at key states, in English and Spanish. Plain `testDebugUnitTest` only writes the

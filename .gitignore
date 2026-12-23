@@ -20,3 +20,7 @@ keystore.properties
 
 # Rust build output of native/shrincs-ffi (scripts/build-shrincs-ffi.sh)
 /native/shrincs-ffi/target/
+
+# Local secrets (Sentry token, etc.)
+.env
+.env.*

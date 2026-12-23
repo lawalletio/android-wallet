@@ -1,5 +1,6 @@
 package io.lawallet.wallet.ui.flows
 
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import io.lawallet.wallet.core.api.BankAccount
@@ -50,6 +51,33 @@ class CashOutFlowTest : FlowTest() {
         waitForText("Pesos sent")
         assertTrue("pay_invoice" in instance.wallet.requests)
         assertTrue(instance.paths().contains("POST /api/wallet/swaps/${order.id}/paid"))
+    }
+
+    /** The paid order's review redraws while it slides away (its countdown, a new balance): the order must stay open. */
+    @Test fun regression_33f929d_paidReviewRedrawnWhileLeaving() {
+        lookUpTheAlias()
+        tag("bank-row").performClick()
+        waitForTag("cashout-amount-continue")
+        listOf("5", "0", "0", "0").forEach { tag("key-$it").performClick() }
+        waitForTagText("cashout-amount", "5,000")
+        tag("cashout-amount-continue").performClick()
+        waitForTag("provider-bullbitcoin")
+        tag("provider-bullbitcoin").performClick()
+        waitForTag("cashout-pay")
+        tag("cashout-pay").performClick()
+        // By hand, so the review redraws on every frame of the transition.
+        rule.mainClock.autoAdvance = false
+        var slide = false
+        waitUntil {
+            slide = !slide
+            c.prefs.setSlideToPay(slide)
+            rule.mainClock.advanceTimeByFrame()
+            rule.onAllNodes(hasTestTag("cashout-status"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() &&
+                rule.onAllNodes(hasTestTag("cashout-review-amount"), useUnmergedTree = true).fetchSemanticsNodes().isEmpty()
+        }
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+        waitForText("Pesos sent")
     }
 
     @Config(qualifiers = "+es")
