@@ -90,6 +90,19 @@ class RemoteWalletsFlowTest : FlowTest() {
         assertEquals(listOf("Main", "relay.wallet.example"), c.remoteWallets.cached!!.map { it.name })
     }
 
+    // regression: 3244c0f fix(wallets): don't make a new wallet the primary before the list is known
+    @Test fun regression_3244c0f_aWalletAddedBeforeTheListLoadsIsNotThePrimary() {
+        instance.answer = { if (it.method == "GET" && it.path == "/api/remote-wallets") instance.error(503, "Slow") else null }
+        importForm()
+        tag("wallet-nwc").performTextInput(uri)
+        tag("wallet-connect").performClick()
+        waitUntil { instance.remoteWallets.size == 2 }
+        waitUntil { !tagged("wallet-connect") }
+        assertEquals(listOf("w1"), instance.remoteWallets.filter { it.isDefault }.map { it.id })
+        // Nor does it pass for the only one, which would make the next wallet the primary.
+        assertEquals(null, c.remoteWallets.cached)
+    }
+
     @Test fun aNameAlreadyInUseGetsANumber() {
         importForm()
         tag("wallet-nwc").performTextInput(uri)

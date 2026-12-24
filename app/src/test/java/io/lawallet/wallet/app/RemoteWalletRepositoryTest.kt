@@ -47,6 +47,23 @@ class RemoteWalletRepositoryTest {
         assertFalse(needsPrimary(listOf(w("a"), w("b", default = true))))
     }
 
+    // regression: 3244c0f fix(wallets): don't make a new wallet the primary before the list is known
+    @Test fun regression_3244c0f_aWalletAddedBeforeTheListLoadsJoinsTheWholeOne() = onInstance { c ->
+        val made = RemoteWallet("made", "Coffee")
+        instance.remoteWallets = listOf(RemoteWallet("w1", "Main", isDefault = true), made)
+        c.remoteWallets.upsert(made)
+        assertEquals(listOf("w1" to true, "made" to false), c.remoteWallets.cached?.map { it.id to it.isDefault })
+    }
+
+    // regression: 3244c0f fix(wallets): don't make a new wallet the primary before the list is known
+    @Test fun regression_3244c0f_theFirstWalletEndsUpThePrimaryAnyway() = onInstance { c ->
+        val made = RemoteWallet("made", "Coffee")
+        instance.remoteWallets = listOf(made)
+        c.remoteWallets.upsert(made)
+        assertTrue(instance.remoteWallets.single().isDefault)
+        assertTrue(c.remoteWallets.cached!!.single().isDefault)
+    }
+
     // ---- nextPrimary: when the primary is paused or deleted, the last-selected wallet that's still active takes over ----
 
     @Test fun latestActivePastPrimaryWins() {
