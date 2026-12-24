@@ -128,11 +128,12 @@ class PluginRegistry(context: Context, http: OkHttpClient, private val scope: Co
         }
         val folder = File(dir, c.manifest.id).apply { mkdirs() }
         folder.resolve("index.js").writeBytes(bytes)
-        if (c.iconUrl == null) folder.resolve("icon").delete() else fetchIcon(c)
         unload(c.manifest.id)
         val p = InstalledPlugin(c, hash, enabled = old?.enabled ?: true)
         save(_installed.value.filter { it.id != p.id } + p)
         Trail.add("plugin", "installed ${p.id} ${p.manifest.version}")
+        // Last: until the record matches the new file, the plugin can't start.
+        if (c.iconUrl == null) folder.resolve("icon").delete() else fetchIcon(c)
         p
     }
 
