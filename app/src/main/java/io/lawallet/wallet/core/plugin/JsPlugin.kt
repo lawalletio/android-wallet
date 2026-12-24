@@ -293,7 +293,7 @@ class PluginHost(
         val method = init["method"]?.jsonPrimitive?.content?.uppercase() ?: "GET"
         val headers = (init["headers"] as? JsonObject).orEmpty().mapValues { it.value.jsonPrimitive.content }
         val body = init["body"]?.takeIf { it !is JsonNull }?.jsonPrimitive?.content
-            ?.toRequestBody(headers.entries.firstOrNull { it.key.equals("content-type", true) }?.value?.toMediaTypeOrNull())
+            ?.toByteArray()?.toRequestBody(headers.entries.firstOrNull { it.key.equals("content-type", true) }?.value?.toMediaTypeOrNull())
         val req = Request.Builder().url(url).headers(headers.toHeaders())
             .method(method, body ?: if (method in setOf("POST", "PUT", "PATCH")) ByteArray(0).toRequestBody() else null)
             .build()
