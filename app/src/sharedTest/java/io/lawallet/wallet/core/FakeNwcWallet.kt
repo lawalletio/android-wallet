@@ -39,6 +39,8 @@ class FakeNwcWallet(private val nip44: Boolean) : WebSocketListener() {
     @Volatile var payError: String? = null
     /** get_balance answers with an error once something has been paid. */
     @Volatile var hideBalanceAfterPaying = false
+    /** The provider removed the wallet: get_balance only answers with an error. */
+    @Volatile var gone = false
     /** How lookup_invoice describes a payment: a NIP-47 state, or null for NOT_FOUND. */
     @Volatile var lookupState: String? = "settled"
     /** Every invoice pay_invoice was asked to pay, in order. */
@@ -103,7 +105,7 @@ class FakeNwcWallet(private val nip44: Boolean) : WebSocketListener() {
         requests += method
         var error = "INSUFFICIENT_BALANCE"
         val result: JsonObject? = when (method) {
-            "get_balance" -> if (hideBalanceAfterPaying && payRequests.isNotEmpty()) null else buildJsonObject { put("balance", balanceMsat) }.also { balancesAnswered += balanceMsat / 1000 }
+            "get_balance" -> if (gone || hideBalanceAfterPaying && payRequests.isNotEmpty()) null else buildJsonObject { put("balance", balanceMsat) }.also { balancesAnswered += balanceMsat / 1000 }
             "make_invoice" -> params["amount"]!!.jsonPrimitive.long.let { msat ->
                 val invoice = invoiceExtraMsat?.let { io.lawallet.wallet.testing.FakeInstance.invoice((msat + it) / 1000) }
                 tx("incoming", msat, "hash-make").let { tx -> if (invoice == null) tx else JsonObject(tx + ("invoice" to JsonPrimitive(invoice))) }

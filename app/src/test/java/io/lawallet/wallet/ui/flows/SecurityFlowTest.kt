@@ -35,7 +35,6 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowBiometricManager
 import org.robolectric.shadows.ShadowBiometricPrompt
-import org.robolectric.shadows.ShadowToast
 import org.robolectric.util.ReflectionHelpers
 
 /** What the device lock guards, and Settings → Security: the key, passkeys, connected apps and deleting the account. */
@@ -60,7 +59,6 @@ class SecurityFlowTest : FlowTest() {
     private fun string(id: Int, vararg args: Any) = context.getString(id, *args)
     /** By its own click action: scrolled into view, a row can sit under the floating tab bar. */
     private fun press(tag: String) = tag(tag).performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
-    private fun toast(text: String) = waitUntil { ShadowToast.getTextOfLatestToast() == text }
 
     private var passkeys = listOf("""{"id":"pk-1","label":"Old phone"}""", """{"id":"pk-2","label":"Laptop","backedUp":true}""")
     private fun open(route: String = R0.SECURITY, answer: (FakeInstance.Req) -> MockResponse? = { null }) {

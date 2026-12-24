@@ -12,6 +12,7 @@ import androidx.test.core.app.ActivityScenario
 import android.content.ComponentName
 import org.robolectric.Shadows.shadowOf
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -124,6 +125,9 @@ abstract class FlowTest {
     /** The system back button. */
     protected fun back() { scenario!!.onActivity { it.onBackPressedDispatcher.onBackPressed() }; rule.waitForIdle() }
 
+    /** A dialog is a window of its own, which [back] doesn't reach: its close button. */
+    protected fun closeDialog() { tag("modal-close").performClick(); waitUntil { !tagged("modal-close") } }
+
     /** Android destroys the activity (the user left it): every screen and its scope are gone, the app's stay. */
     protected fun leaveApp() { scenario?.close(); scenario = null }
 
@@ -142,6 +146,18 @@ abstract class FlowTest {
 
     /** The node tagged [tag], looked up in the unmerged tree (clickable rows merge their children's tags away). */
     protected fun tag(tag: String): SemanticsNodeInteraction = rule.onNode(hasTestTag(tag), useUnmergedTree = true)
+
+    protected fun str(@androidx.annotation.StringRes id: Int, vararg args: Any): String = context.getString(id, *args)
+    protected fun tap(@androidx.annotation.StringRes text: Int) = rule.onNode(hasText(str(text)) and androidx.compose.ui.test.hasClickAction()).performClick()
+    protected fun waitForRes(@androidx.annotation.StringRes text: Int) = waitForText(str(text))
+    protected fun tagged(tag: String) = rule.onAllNodes(hasTestTag(tag), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+    /** The node tagged [tag] is there and takes taps (nothing it does is still under way). */
+    protected fun waitForEnabled(tag: String) = waitUntil { rule.onAllNodes(hasTestTag(tag) and androidx.compose.ui.test.isEnabled(), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+    protected fun toast(text: String) = waitUntil { org.robolectric.shadows.ShadowToast.getTextOfLatestToast() == text }
+    /** The requests [call] ("METHOD /path") got so far. */
+    protected fun sent(call: String) = instance.requests.filter { "${it.method} ${it.path}" == call }
+    /** Opens a route over Home, as a notification or a link does. */
+    protected fun go(route: String) { io.lawallet.wallet.ui.Intents.routes.trySend(route); rule.waitForIdle() }
 
     /** Waits until the node tagged [tag] shows exactly [text]. */
     protected fun waitForTagText(tag: String, text: String, timeoutMs: Long = 10_000) = await(timeoutMs) {
