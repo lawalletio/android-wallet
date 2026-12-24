@@ -82,6 +82,7 @@ class Session(
     /** Our full kind-0 from relays (about, banner…); null until a relay has answered. */
     private val _nostrProfile = MutableStateFlow<Kind0?>(null)
     val nostrProfile: StateFlow<Kind0?> = _nostrProfile
+    internal var profileRelays = Profiles.RELAYS // tests point it at a fake
 
     private val _auth = MutableStateFlow(if (prefs.loginMethod == null) AuthState.LoggedOut else AuthState.Loading)
     val auth: StateFlow<AuthState> = _auth
@@ -264,7 +265,7 @@ class Session(
     /** Fetches our kind-0 from relays. False when none answered: editing must wait, or a save would wipe the profile. */
     suspend fun loadNostrProfile(): Boolean {
         val pk = accountPubkey() ?: return false
-        val k = Profiles.fetch(http, pk) ?: return false
+        val k = Profiles.fetch(http, pk, profileRelays) ?: return false
         if (accountPubkey() != pk) return false
         if (k.createdAt >= (_nostrProfile.value?.createdAt ?: 0)) _nostrProfile.value = k
         // The newest we know (a relay may still lag behind our own save); also restarts the avatar's TTL.
@@ -281,7 +282,7 @@ class Session(
         val signer = _signer.value ?: error("Not signed in")
         check(signer.pubkey == accountPubkey()) { "This key can't sign the account's profile" }
         val base = _nostrProfile.value ?: error("Profile not loaded")
-        val saved = Kind0.of(Profiles.publish(http, signer, base.merged(patch)))
+        val saved = Kind0.of(Profiles.publish(http, signer, base.merged(patch), profileRelays))
         _nostrProfile.value = saved
         profiles.put(signer.pubkey, saved.picture)
     }
