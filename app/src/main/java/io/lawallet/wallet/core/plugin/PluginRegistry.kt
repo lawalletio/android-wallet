@@ -186,7 +186,7 @@ class PluginRegistry(context: Context, http: OkHttpClient, private val scope: Co
         val code = withContext(Dispatchers.IO) { load(p) } ?: return null
         synchronized(this) {
             wallets[id]?.takeIf { !it.first.dead }?.let { return it.second } // another caller loaded it meanwhile
-            if (get(id)?.sha256 != p.sha256) return null // removed or replaced while it was read
+            if (get(id)?.takeIf { it.enabled }?.sha256 != p.sha256) return null // removed, replaced or turned off while it was read
             unload(id)
             val plugin = JsPlugin(p.manifest, code, host, scope)
             return JsWallet(plugin) { signedOut(id) }.also { wallets[id] = plugin to it }
@@ -229,7 +229,7 @@ class PluginRegistry(context: Context, http: OkHttpClient, private val scope: Co
 
     /** Asks [id] who it's signed in as (Plugins screen, after a login). A plugin without `account()` shows nothing. */
     suspend fun refreshAccount(id: String) {
-        val sha = get(id)?.sha256
+        val sha = get(id)?.let { if (!it.enabled) return else it.sha256 } // turned off: its code doesn't run on its own
         // A bundle without `account()` is asked once per process: each ask may start a JS engine just to learn that.
         val a = if (sha in noAccount) null else runCatching { json.decodeFromString(PluginAccount.serializer(), call(id, "account", 10_000)) }
             .onFailure { if ((it as? io.lawallet.wallet.core.nwc.NwcException)?.code == "NOT_IMPLEMENTED" && sha != null) noAccount += sha }
