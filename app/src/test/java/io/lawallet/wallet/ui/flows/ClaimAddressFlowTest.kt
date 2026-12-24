@@ -7,13 +7,19 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import io.lawallet.wallet.R
+import io.lawallet.wallet.app.AuthState
 import io.lawallet.wallet.core.api.RegistrationInvoice
 import io.lawallet.wallet.testing.FakeInstance
+import io.lawallet.wallet.testing.TestContainer
 import io.lawallet.wallet.testing.loginThrowaway
 import io.lawallet.wallet.ui.Intents
 import io.lawallet.wallet.ui.R0
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -270,11 +276,111 @@ class ClaimAddressFlowTest : FlowTest() {
         buying()
         tag("claim-pay").performClick()
         waitUntil { wallet.payRequests.size == 1 }
-        val run = c.flow.addressPurchases.values.single().run
+        val run = runBlocking { c.addressPurchases.find("ana")!! }.run
         signIn(FakeInstance.throwawaySecret())
         wallet.releasePayments()
         waitUntil { !run.paying }
         assertTrue(claims().isEmpty())
+    }
+
+    /** The app dies and starts again, with whoever was signed in; the instance would sell another invoice. */
+    private fun restart() {
+        leaveApp()
+        instance.registration = RegistrationInvoice("inv2", FakeInstance.invoice(1_001), amountSats = 1_001, verify = instance.registration?.verify)
+        c.scope.cancel()
+        c = TestContainer.create(context, instance)
+        val signedIn = c.prefs.loginMethod != null
+        waitUntilStarted()
+        if (!signedIn) runBlocking { c.loginThrowaway(TEST_SECRET) }
+        launch(loggedIn = false)
+        waitForTag("home-root")
+    }
+    private fun waitUntilStarted() = eventually { c.session.auth.value != AuthState.Loading }
+
+    // regression: 1472a04 fix(claim): finish an address purchase after the app restarts
+    @Test fun regression_1472a04_anAddressPaidBeforeTheAppDiedIsClaimedNotSoldAgain() {
+        instance.answer = { if (it.path == "/api/invoices/inv1/claim") instance.error(500, "Try later") else null }
+        buying()
+        tag("claim-pay").performClick()
+        waitForText("Try later")
+        restart()
+        instance.answer = { null }
+        askAgain()
+        tag("claim-pay").performScrollTo().performClick()
+        waitForText("Address claimed!")
+        assertEquals(listOf(price), wallet.payRequests)
+        assertEquals("""{"preimage":"${"ff".repeat(32)}"}""", claims().last().body)
+        // Claimed: nothing of it stays.
+        waitUntil { runBlocking { c.addressPurchases.find("ana") } == null }
+    }
+
+    // Shown as a QR and paid from another app, which is when Android is likeliest to kill this one.
+    // regression: 1472a04 fix(claim): finish an address purchase after the app restarts
+    @Test fun regression_1472a04_anAddressPaidFromAnotherAppIsClaimedAfterARestart() {
+        var settled = false
+        instance.answer = { if (it.path == "/verify") instance.ok("""{"settled":$settled,"preimage":${if (settled) "\"${"ab".repeat(32)}\"" else "null"}}""") else null }
+        buying(verify = "${instance.url}/verify")
+        restart()
+        settled = true
+        Intents.routes.trySend("${R0.CLAIM}?from=addresses&bonus=0")
+        waitForTag("username-input")
+        tag("username-input").performTextInput("ana")
+        tag("claim-submit").performClick()
+        waitForText("Address claimed!")
+        assertTrue(claims().all { it.body == """{"preimage":"${"ab".repeat(32)}"}""" })
+        assertTrue(wallet.payRequests.isEmpty())
+        assertEquals(1, instance.requests.count { it.path == "/api/invoices" })
+    }
+
+    // Nobody paid the first one: a fresh invoice, not one about to expire.
+    @Test fun anUnpaidInvoiceIsNotKeptForAfterARestart() {
+        buying()
+        restart()
+        askAgain()
+        waitForText("1,001", substring = true)
+    }
+
+    // regression: 1472a04 fix(claim): finish an address purchase after the app restarts
+    @Test fun regression_1472a04_aLogoutLeavesNoPurchaseOnThePhone() {
+        instance.answer = { if (it.path == "/api/invoices/inv1/claim") instance.error(500, "Try later") else null }
+        buying()
+        tag("claim-pay").performClick()
+        waitForText("Try later")
+        val file = java.io.File(context.dataDir, "shared_prefs/lawallet.xml")
+        val stored = context.getSharedPreferences("lawallet", 0).all.values.joinToString()
+        assertTrue(stored, price !in stored && "inv1" !in stored && "ff".repeat(32) !in stored) // wrapped, never in the clear
+        assertTrue(!file.exists() || price !in file.readText())
+        assertNotNull(c.prefs.addressPurchases)
+        c.session.logout()
+        assertNull(c.prefs.addressPurchases)
+        val tries = claims().size
+        restart()
+        askAgain()
+        waitForText("1,001", substring = true)
+        assertEquals(tries, claims().size)
+    }
+
+    // The server stopped taking its payment: the user is told, no more sats go to it, and the name can be asked for again.
+    @Test fun anInvoiceTheServerNoLongerTakesIsNotPaid() {
+        buying()
+        instance.registration = RegistrationInvoice("inv2", price, amountSats = 1_000, expiresAt = "2020-01-01T00:00:00Z")
+        back()
+        waitForTag("username-input")
+        tag("claim-submit").performClick()
+        waitForTag("claim-pay")
+        tag("claim-pay").performClick()
+        waitForText(context.getString(R.string.claim_invoiceExpired))
+        assertTrue(wallet.payRequests.isEmpty())
+    }
+
+    @Test fun aPaymentThatCameTooLateSaysSoAndCanBeAskedForAgain() {
+        instance.answer = { if (it.path == "/api/invoices/inv1/claim") instance.error(400, "Invoice has expired") else null }
+        buying()
+        tag("claim-pay").performClick()
+        waitForText(context.getString(R.string.claim_invoiceExpired))
+        again(leave = false)
+        waitForText("1,001", substring = true)
+        assertEquals(1, wallet.payRequests.size)
     }
 
     @Test fun goingBackAfterARefusedPaymentAsksForANewInvoice() {

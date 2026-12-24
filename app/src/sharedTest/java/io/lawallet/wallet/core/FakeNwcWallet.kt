@@ -110,7 +110,9 @@ class FakeNwcWallet(private val nip44: Boolean) : WebSocketListener() {
             }
             "lookup_invoice" -> lookupState.let { state ->
                 if (state == null) { error = "NOT_FOUND"; null }
-                else JsonObject(tx("incoming", 5000, params["payment_hash"]!!.jsonPrimitive.content, settled = state == "settled") + ("state" to JsonPrimitive(state)))
+                else JsonObject(tx("incoming", 5000, params["payment_hash"]!!.jsonPrimitive.content, settled = state == "settled") + ("state" to JsonPrimitive(state)) +
+                    // Paid from here: a settled payment comes with its preimage, as NIP-47 says.
+                    if (state == "settled" && payRequests.isNotEmpty()) mapOf("preimage" to JsonPrimitive("ff".repeat(32))) else emptyMap())
             }
             "list_transactions" -> buildJsonObject { put("transactions", JsonArray(listOf(tx("incoming", 1000, "h1"), tx("outgoing", 2000, "h2")))) }
             "pay_invoice" -> if (balanceMsat < 1_000_000) null else {
