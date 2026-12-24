@@ -91,11 +91,13 @@ class TokenRepositoryTest {
     @Test fun comingBackToTheFrontSyncsAtOnce() {
         var lookups = 0
         chain.duringHistory = { lookups++ }
-        repo.start()
-        eventually { lookups == 1 && repo.state(w.id).synced }
-        repo.background = true
+        // Synced already: a wallet that isn't gets a sync of its own when it's added, on top of the poll's.
+        runBlocking { repo.refresh(w.id) }
         repo.start()
         eventually { lookups == 2 }
+        repo.background = true
+        repo.start()
+        eventually { lookups == 3 }
         repo.stop()
     }
 

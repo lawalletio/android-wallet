@@ -198,8 +198,9 @@ class SecurityFlowTest : FlowTest() {
         toast("Try later")
         fail = false
         tag("modal-action").performClick()
-        waitForText("New phone")
+        // The dialog's field says it too: closed first, then the list read again.
         waitUntil { !shown("modal-action") }
+        waitForText("New phone")
 
         rule.onNode(hasText("New phone")).performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
         waitForText(string(R.string.settings_passkeysScreen_delete))
