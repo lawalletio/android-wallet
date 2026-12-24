@@ -145,7 +145,7 @@ class PluginPayFlowTest : FlowTest() {
         assertEquals("987654", c.flow.send.result?.preimage)
     }
 
-    @Test fun regression_26e7edf_closingTheCodePromptIsNotAPaymentThatMayHaveGoneThrough() {
+    @Test fun closingTheCodePromptIsNotAPaymentThatMayHaveGoneThrough() {
         install(listOf("get_balance", "pay_invoice"))
         pay = { prompt(); error("closed") }
         payFromPlugin()
