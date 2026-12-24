@@ -5,6 +5,7 @@ import androidx.core.content.edit
 import com.whl.quickjs.android.QuickJSLoader
 import com.whl.quickjs.wrapper.JSCallFunction
 import com.whl.quickjs.wrapper.QuickJSContext
+import com.whl.quickjs.wrapper.QuickJSException
 import io.lawallet.wallet.core.diag.Perf
 import io.lawallet.wallet.core.diag.Trail
 import io.lawallet.wallet.core.nwc.NwcException
@@ -124,8 +125,13 @@ class JsPlugin(val manifest: PluginManifest, private val code: String, private v
     /** Whether the JS thread can still take work (a quick no-op round trip). Not `withContext`: it waits for its block even once cancelled. */
     private suspend fun jsIdle() = runCatching { withTimeout(1_000) { scope.async(js) { true }.await() } }.getOrDefault(false)
 
+    /** The engine with the plugin loaded in it. A bundle that doesn't load leaves none behind, so every call says so. */
     private fun start(): QuickJSContext = ctx ?: run { Engine.init; QuickJSContext.create() }.also { c ->
+        try { load(c) } catch (e: QuickJSException) { c.destroy(); throw NwcException("INTERNAL", e.message ?: "The plugin doesn't load") }
         ctx = c
+    }
+
+    private fun load(c: QuickJSContext) {
         c.setMemoryLimit(MEMORY_LIMIT)
         c.setMaxStackSize(STACK_LIMIT)
         val g = c.globalObject
