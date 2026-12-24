@@ -78,6 +78,18 @@ class DiagnosticsTest {
         assertTrue("error: java.lang.IllegalStateException at " in trail())
     }
 
+    // regression: c263379 fix(diag): log only the kind of error when the exit history can't be read
+    @Test fun regression_c263379_anUnreadableExitHistoryIsLoggedWithoutItsMessage() {
+        died(1_000, ApplicationExitInfo.REASON_CRASH)
+        app.getSharedPreferences("lawallet", 0).edit().putString("last-exit-ts", "not a time").commit()
+        ShadowLog.clear()
+        start()
+        eventually { "exit history" in logged() }
+        val log = logged()
+        assertTrue(log, "exit history java.lang.ClassCastException" in log)
+        assertFalse(log, "cannot be cast" in log)
+    }
+
     @Test fun aCrashIsWrittenDownWithoutItsMessageAndHandedOn() {
         var handed: Throwable? = null
         Thread.setDefaultUncaughtExceptionHandler { _, e -> handed = e }
