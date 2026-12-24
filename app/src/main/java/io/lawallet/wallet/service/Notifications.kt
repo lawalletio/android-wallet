@@ -13,6 +13,7 @@ import androidx.core.content.ContextCompat
 import io.lawallet.wallet.MainActivity
 import io.lawallet.wallet.R
 import io.lawallet.wallet.app.PaymentNotice
+import io.lawallet.wallet.core.convert.ConvertOrder
 import io.lawallet.wallet.core.fx.Currencies
 import io.lawallet.wallet.core.token.formatNative
 
@@ -114,5 +115,20 @@ object Notifications {
             .setColor(if (ok) 0xFF4ADE80.toInt() else 0xFFEF4444.toInt())
             .build()
         NotificationManagerCompat.from(context).notify("swap", swap.id.hashCode(), n)
+    }
+
+    /** A swap between the user's wallets landed, or stopped. Says which, never how much; opens its status screen. */
+    fun showConvert(context: Context, order: ConvertOrder) {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+        val ok = order.status == ConvertOrder.Status.DONE
+        val n = NotificationCompat.Builder(context, CHANNEL_PAYMENTS)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(context.getString(if (ok) R.string.convert_notifDone else R.string.convert_notifStopped))
+            .setContentText(context.getString(R.string.convert_notifOpen))
+            .setAutoCancel(true)
+            .setContentIntent(openAppIntent(context, "convert/order/${order.id}"))
+            .setColor(if (ok) 0xFF4ADE80.toInt() else 0xFFF59E0B.toInt())
+            .build()
+        NotificationManagerCompat.from(context).notify("convert", order.id.hashCode(), n)
     }
 }

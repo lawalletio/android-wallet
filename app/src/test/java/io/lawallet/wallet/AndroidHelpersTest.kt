@@ -140,7 +140,7 @@ class AndroidHelpersTest {
     // regression: 78eb3fc fix(nav): open only known routes from an intent
     @Test fun regression_78eb3fc_onlyTheRoutesNotificationsOpenAreTakenFromAnIntent() {
         val id = java.util.UUID.randomUUID().toString()
-        listOf(R0.activity("ab".repeat(32)), R0.onchainTx(id, "cd".repeat(32)), R0.usdtTx(id, "0x" + "ef".repeat(32)), R0.usdtWallet(id), R0.cashOutOrder("swap-1")).forEach {
+        listOf(R0.activity("ab".repeat(32)), R0.onchainTx(id, "cd".repeat(32)), R0.usdtTx(id, "0x" + "ef".repeat(32)), R0.usdtWallet(id), R0.cashOutOrder("swap-1"), R0.convertOrder("swap_1-a")).forEach {
             assertTrue(it, isEntryRoute(it, debug = false))
         }
         listOf("", "nope", R0.HOME, R0.PLUGINS, R0.pluginAdd("https://example.com/p"), "settings/security", "activity/", "activity/a/b", "activity/a?x=1", "usdt/wallet/../x", "x/activity/a", "activity/a\n").forEach {

@@ -4,6 +4,7 @@ package io.lawallet.wallet.ui.screens
 
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
+import io.lawallet.wallet.core.convert.Rail
 import io.lawallet.wallet.ui.components.BtnSize
 import io.lawallet.wallet.ui.theme.LocalTone
 import io.lawallet.wallet.ui.theme.LwShape
@@ -565,6 +566,7 @@ fun UsdtWalletScreen(id: String) {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     LwButton(stringResource(R.string.home_receive), { nav.navigate(R0.usdtReceive(id)) }, Modifier.weight(1f).testTag("usdt-detail-receive"), BtnVariant.Glass, size = BtnSize.Md, icon = L.drawable.lucide_ic_arrow_down_right)
                     LwButton(stringResource(R.string.home_send), { c.flow.usdtSend = null; nav.navigate(R0.usdtSend(id)) }, Modifier.weight(1f).testTag("usdt-detail-send"), BtnVariant.Glass, size = BtnSize.Md, icon = L.drawable.lucide_ic_arrow_up_right)
+                    if (convertAvailable()) LwButton(stringResource(R.string.convert_title), { nav.navigate(R0.convert(Rail.usdt(n).key, id)) }, Modifier.weight(1f).testTag("usdt-detail-swap"), BtnVariant.Glass, size = BtnSize.Md, icon = L.drawable.lucide_ic_repeat)
                 }
             }
             if (!w.backedUp) Callout(L.drawable.lucide_ic_shield_alert, stringResource(R.string.usdt_backup_warning), Lw.Warning, { nav.navigate(R0.usdtBackup(id)) }, Modifier.testTag("usdt-detail-backup"))

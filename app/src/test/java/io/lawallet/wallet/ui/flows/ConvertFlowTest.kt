@@ -1,0 +1,526 @@
+package io.lawallet.wallet.ui.flows
+
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import io.lawallet.wallet.app.TokenStore
+import io.lawallet.wallet.app.TokenWallet
+import io.lawallet.wallet.core.convert.ConvertOrder
+import io.lawallet.wallet.core.convert.ConvertOrder.Status
+import io.lawallet.wallet.core.convert.Rail
+import io.lawallet.wallet.core.convert.Trust
+import io.lawallet.wallet.core.ln.Bolt11
+import io.lawallet.wallet.core.token.NoAnswerException
+import io.lawallet.wallet.core.token.TokenException
+import io.lawallet.wallet.core.token.TokenNetwork
+import io.lawallet.wallet.testing.FakeConvertProvider
+import io.lawallet.wallet.testing.FakeTokenChain
+import io.lawallet.wallet.testing.TestContainer
+import io.lawallet.wallet.ui.Intents
+import io.lawallet.wallet.ui.R0
+import io.lawallet.wallet.ui.screens.HomePager
+import io.lawallet.wallet.ui.screens.USDT
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.robolectric.annotation.Config
+import java.math.BigInteger
+
+/**
+ * Swaps between the user's own wallets, on fake providers named after the real ones: the form, its review, and the
+ * order from the deposit to the funds landing, with what can go wrong on the way.
+ */
+class ConvertFlowTest : FlowTest() {
+    private val ff = FakeConvertProvider("fixedfloat", Trust.EXCHANGE)
+    /** A bridge: half the fee, no Lightning. */
+    private val near = FakeConvertProvider("nearintents", Trust.BRIDGE, fee = 0.005, lightning = false)
+    /** Two more exchanges without Lightning: one a little dearer, one that only gives a price that floats. */
+    private val changelly = FakeConvertProvider("changelly", Trust.EXCHANGE, fee = 0.012, lightning = false)
+    private val sideshift = FakeConvertProvider("sideshift", Trust.EXCHANGE, fee = 0.02, lightning = false).also { it.fixed = false }
+    private val tron get() = FakeTokenChain.of(TokenNetwork.TRON)
+    private val polygon get() = FakeTokenChain.of(TokenNetwork.POLYGON)
+    private val tronRail = Rail.usdt(TokenNetwork.TRON)
+    /** A review counts its price down: its screenshot may differ by those digits (a thousandth of the pixels). */
+    private val TICKING = 0.001f
+
+    /** Both providers on at $100,000 a bitcoin, then a fresh container: the first one already asked for the settings. */
+    private fun withSwaps(vararg providers: FakeConvertProvider = arrayOf(ff, near)) {
+        c.prefs.ratesJson = """{"USD":100000.0}"""
+        instance.settings = instance.settings + providers.map { "integration_${it.id}" to "true" }
+        c.scope.cancel()
+        c = TestContainer.create(context, instance)
+        c.convert.providers = providers.toList()
+        c.prefs.setSlideToPay(false)
+    }
+
+    /** A wallet from a fixed key (1) holding [usdt] dollars and [fee] of its network's coin. */
+    private fun wallet(network: TokenNetwork, usdt: Long, fee: BigInteger): TokenWallet {
+        FakeTokenChain.of(network).also { it.usdt = usdt * 1_000_000; it.native = fee }
+        val (name, address) = if (network == TokenNetwork.TRON) "Tron dollars" to "TPL66VK2gCXNCD7EJg9pgJRfqcRazjhUZY" else "Dollars" to "0x7E5F4552091A69125d5DfCb7b8C2659029395Bdf"
+        return c.tokens.add(TokenWallet(name = name, network = network, address = address, createdAt = 0), TokenStore.KEY + "00".repeat(31) + "01")
+            .also { runBlocking { c.tokenWallets.refresh(it.id) } }
+    }
+    private val trx = BigInteger.valueOf(20_000_000) // 20 TRX
+    private val pol = BigInteger.TEN.pow(18)
+
+    private fun started() {
+        launch()
+        waitUntil { c.session.settings.value?.convertOn("fixedfloat") == true }
+    }
+    private fun rows() = rule.onAllNodesWithTag("tx-row", useUnmergedTree = true).fetchSemanticsNodes().size
+    /** The providers of the offers on screen, top to bottom. */
+    private fun offers() = listOf(ff, near, changelly, sideshift).map { it.id }
+        .mapNotNull { id -> rule.onAllNodesWithTag("convert-offer-$id", useUnmergedTree = true).fetchSemanticsNodes().firstOrNull()?.let { id to it.positionInRoot.y } }
+        .sortedBy { it.second }.map { it.first }
+    private fun type(digits: String) = digits.forEach { tag("key-$it").performClick() }
+    private fun move(id: String, status: Status, by: FakeConvertProvider = ff) { by.statuses[id] = status; runBlocking { c.convert.refresh(id) } }
+    /** An order from the Tron wallet to Lightning, its 25 USDT sent. */
+    private fun paid(w: TokenWallet): ConvertOrder = runBlocking {
+        val o = c.convert.create(c.convert.quotes(tronRail, Rail.Lightning, 25_000_000).first().getOrThrow(), w.id, null)
+        c.convert.pay(o.id)
+        c.convert.order(o.id)!!
+    }
+
+    @Test fun swapSatsForDollars() {
+        withSwaps()
+        instance.wallet.paidHash = { Bolt11.decode(it).paymentHash!! }
+        val w = wallet(TokenNetwork.POLYGON, 12, pol)
+        started()
+        waitForTagText("balance", "21,000")
+        waitForTag("home-swap")
+        val (figure, swap) = listOf("balance-toggle", "home-swap").map { tag(it).fetchSemanticsNode().boundsInRoot }
+        assertTrue("under the balance, not in the header: $figure, $swap", swap.top >= figure.bottom)
+        shot("swap_home")
+
+        // From the page in front, to the other asset; the pair's limits before a single digit.
+        tag("home-swap").performClick()
+        waitForTag("convert-from")
+        waitForText("USDT · Polygon")
+        waitForText("Min 10,000 sats · Max 5,000,000 sats")
+        tag("convert-continue").assertIsNotEnabled()
+        type("20000")
+        waitForTagText("convert-amount", "20,000")
+        // 1% off, then 0.10 USDT for the payout. The bridge has no Lightning: only one price.
+        waitForText("You'll receive 19.70 USDT")
+        waitForText("via FixedFloat · about 5 min")
+        shot("swap_form")
+
+        tag("convert-continue").performClick()
+        waitForTag("convert-pay")
+        waitForTagText("convert-review-receive", "19.70")
+        waitForText("about 1.5%")
+        assertTrue("nothing is ordered before the user confirms", ff.created.isEmpty())
+        shot("swap_review", TICKING)
+        tag("convert-trust").performClick()
+        waitForText("FixedFloat holds your funds", substring = true)
+        shot("swap_trust", TICKING)
+        rule.onNodeWithText("OK").performClick()
+
+        tag("convert-pay").performClick()
+        waitForTag("convert-status")
+        val order = ff.created.single()
+        assertEquals(w.address, ff.payouts[order.id])
+        assertEquals(listOf(order.deposit), instance.wallet.payRequests.toList())
+        assertNull(c.flow.convertRun.error)
+        waitForText("Payment sent")
+        shot("swap_order_paid")
+
+        // Home pins it while it moves; the card opens the order again.
+        move(order.id, Status.EXCHANGING)
+        waitForText("Swapping")
+        tag("convert-done").performClick()
+        waitForTag("pending-convert")
+        // In place of the payment that funded it: that one joins the activity once the swap lands.
+        assertEquals(2, rows())
+        shot("swap_home_pending")
+        // It is on both pages it touches; the one in front is the first.
+        rule.onAllNodesWithTag("pending-convert", useUnmergedTree = true).onFirst().performClick()
+        waitForTag("convert-status")
+        move(order.id, Status.DONE)
+        waitForText("Swap complete")
+        waitForTagText("convert-order-receive", "19.70")
+        shot("swap_order_done")
+        tag("convert-done").performClick()
+        waitForTag("home-swap")
+        waitUntil { rule.onAllNodesWithTag("pending-convert", useUnmergedTree = true).fetchSemanticsNodes().isEmpty() }
+        waitUntil { rows() == 3 }
+    }
+
+    @Test fun swapDollarsForSatsFromTheWallet() {
+        withSwaps()
+        val w = wallet(TokenNetwork.TRON, 80, trx)
+        started()
+        Intents.routes.trySend(R0.usdtWallet(w.id))
+        waitForTag("usdt-detail-swap")
+        shot("swap_wallet_detail")
+        tag("usdt-detail-swap").performClick()
+        waitForTag("convert-from")
+        waitForText("USDT · Tron")
+        type("2500")
+        waitForText("You'll receive 24,750 sats")
+        tag("convert-continue").performClick()
+        waitForTag("convert-pay")
+        waitForTagText("convert-review-receive", "24,750")
+        shot("swap_review_usdt", TICKING)
+
+        tag("convert-pay").performClick()
+        waitForTag("convert-status")
+        val order = ff.created.single()
+        val sent = tron.sent.single()
+        assertEquals(FakeConvertProvider.TRON_DEPOSIT, sent.to)
+        assertEquals(25_000_000L, sent.amount)
+        assertEquals("a refund comes back to the wallet that paid", w.address, ff.refunds[order.id])
+        assertTrue("it lands on an invoice of the wallet in use", "make_invoice" in instance.wallet.requests)
+        assertEquals("fake-tx-1", c.convert.order(order.id)?.payin)
+        // The transfer in the wallet's activity opens its order.
+        assertEquals(order.id, c.convert.byPayin("fake-tx-1")?.id)
+    }
+
+    @Test fun everyOfferIsListedAndTheBestIsPicked() {
+        withSwaps(sideshift, ff, changelly, near)
+        val from = wallet(TokenNetwork.TRON, 80, trx)
+        wallet(TokenNetwork.POLYGON, 0, pol)
+        started()
+        Intents.routes.trySend(R0.convert(tronRail.key, from.id))
+        waitForTag("convert-from")
+        // Dollars default to bitcoin; the other dollars are one tap away.
+        tag("convert-to").performClick()
+        waitForTag("convert-side-usdt-polygon")
+        tag("convert-side-usdt-polygon").performClick()
+        waitForText("USDT · Polygon")
+        type("5000")
+        // The bridge takes 0.5%, the exchanges 1%, 1.2% and 2%; each keeps 0.10 for the payout. The form goes with the most received.
+        waitForText("You'll receive 49.65 USDT")
+        waitForText("Best of 4 offers · via NEAR Intents · about 5 min")
+        // Every offer is a tap away from the amount, and the form follows the one picked.
+        tag("convert-via").performClick()
+        waitForTag("convert-offer-fixedfloat")
+        // Most received first, whatever order the providers come in; a price that floats says so.
+        assertEquals(listOf("nearintents", "fixedfloat", "changelly", "sideshift"), offers())
+        waitForText("≈ 48.90 USDT")
+        shot("swap_form_offers")
+        tag("convert-offer-fixedfloat").performClick()
+        waitForText("You'll receive 49.40 USDT")
+        waitForText("via FixedFloat · about 5 min")
+        tag("convert-via").performClick()
+        waitForTag("convert-offer-nearintents")
+        tag("convert-offer-nearintents").performClick()
+        waitForText("You'll receive 49.65 USDT")
+        tag("convert-continue").performClick()
+        waitForTag("convert-pay")
+        // The review lists them again, best first, with the one in use checked.
+        waitForText("Bridge")
+        waitForTag("convert-offer-fixedfloat")
+        assertEquals(1, rule.onAllNodesWithTag("convert-offer-best", useUnmergedTree = true).fetchSemanticsNodes().size)
+        shot("swap_offers", TICKING)
+        tag("convert-offer-fixedfloat").performClick()
+        waitForTagText("convert-review-receive", "49.40")
+        waitForText("Exchange service")
+        tag("convert-pay").performClick()
+        waitForTag("convert-status")
+        assertTrue(near.created.isEmpty())
+        assertEquals(50_000_000L, ff.created.single().depositAmount)
+    }
+
+    @Test fun theFormSaysWhyItCannotGoOn() {
+        withSwaps(ff)
+        wallet(TokenNetwork.POLYGON, 12, pol)
+        started()
+        Intents.routes.trySend(R0.convert(Rail.Lightning.key))
+        waitForTag("convert-from")
+        // Under the minimum: the limits turn to a warning, no dead end behind Continue.
+        type("500")
+        waitForTagText("convert-amount", "500")
+        waitForTag("convert-limits")
+        tag("convert-continue").assertIsNotEnabled()
+        shot("swap_form_limits")
+        // More than the wallet holds.
+        type("00")
+        waitForText("Not enough balance")
+        tag("convert-continue").assertIsNotEnabled()
+        // The two sides trade places: dollars are typed with their cents, and have their own limits.
+        tag("convert-flip").performClick()
+        waitForText("Min 5.00 USDT · Max 10000.00 USDT")
+    }
+
+    @Test fun providersOutOfReachSaySo() {
+        withSwaps(ff)
+        val w = wallet(TokenNetwork.POLYGON, 12, pol)
+        ff.down = true
+        started()
+        Intents.routes.trySend(R0.convert(Rail.usdt(TokenNetwork.POLYGON).key, w.id))
+        waitForTag("convert-from")
+        type("1000")
+        waitForText("Couldn't reach the swap providers. Check your connection.")
+        tag("convert-continue").assertIsNotEnabled()
+        shot("swap_form_offline")
+    }
+
+    @Test fun withoutTheFeeCoinNothingIsOrdered() {
+        withSwaps()
+        val w = wallet(TokenNetwork.TRON, 80, BigInteger.ZERO)
+        started()
+        Intents.routes.trySend(R0.convert(tronRail.key, w.id))
+        waitForTag("convert-from")
+        type("2500")
+        waitForText("You'll receive 24,750 sats")
+        tag("convert-continue").performClick()
+        waitForTag("convert-nofee")
+        waitForTag("convert-topup")
+        tag("convert-pay").assertIsNotEnabled()
+        shot("swap_review_nogas", TICKING)
+        assertTrue(ff.created.isEmpty())
+        assertTrue(tron.sent.isEmpty())
+    }
+
+    @Test fun aPriceThatRanOutIsAskedAgain() {
+        withSwaps()
+        val w = wallet(TokenNetwork.TRON, 80, trx)
+        ff.quoteMs = 2_500
+        started()
+        Intents.routes.trySend(R0.convert(tronRail.key, w.id))
+        waitForTag("convert-from")
+        type("2500")
+        waitForText("You'll receive 24,750 sats")
+        tag("convert-continue").performClick()
+        waitForTag("convert-requote", 15_000)
+        tag("convert-pay").assertDoesNotExist() // the new price takes its place, in sight whatever is listed above
+        shot("swap_review_expired")
+        ff.quoteMs = 60_000
+        tag("convert-requote").performClick()
+        waitForTag("convert-countdown")
+        tag("convert-requote").assertDoesNotExist()
+        tag("convert-pay").performClick()
+        waitForTag("convert-status")
+        assertEquals(1, tron.sent.size)
+    }
+
+    @Test fun aRefusedPaymentKeepsItsOrderForTheNextTry() {
+        withSwaps()
+        val w = wallet(TokenNetwork.TRON, 80, trx)
+        started()
+        Intents.routes.trySend(R0.convert(tronRail.key, w.id))
+        waitForTag("convert-from")
+        type("2500")
+        waitForText("You'll receive 24,750 sats")
+        tag("convert-continue").performClick()
+        waitForTag("convert-pay")
+        tron.duringSend = { throw TokenException(TokenException.Reason.REJECTED) }
+        tag("convert-pay").performClick()
+        waitUntil { c.flow.convertRun.error != null }
+        val order = c.convert.orders.value.single()
+        assertTrue(order.unpaid)
+        // Android recreates the screen: the same review, the same order.
+        recreate()
+        waitForTag("convert-pay")
+        tron.duringSend = {}
+        tag("convert-pay").performClick()
+        waitForTag("convert-status")
+        assertEquals("the order made on the first try is the one paid", listOf(order.id), ff.created.map { it.id })
+        assertEquals(1, tron.sent.size)
+    }
+
+    @Test fun backingOutOfAnUnpaidOrderDropsIt() {
+        withSwaps()
+        val w = wallet(TokenNetwork.TRON, 80, trx)
+        started()
+        Intents.routes.trySend(R0.convert(tronRail.key, w.id))
+        waitForTag("convert-from")
+        type("2500")
+        waitForText("You'll receive 24,750 sats")
+        tag("convert-continue").performClick()
+        waitForTag("convert-pay")
+        tron.duringSend = { throw TokenException(TokenException.Reason.REJECTED) }
+        tag("convert-pay").performClick()
+        waitUntil { c.flow.convertRun.error != null }
+        assertEquals(1, c.convert.orders.value.size)
+        back()
+        waitForTag("convert-from")
+        assertTrue(c.convert.orders.value.isEmpty())
+    }
+
+    @Test fun aPaymentNobodyConfirmedIsNotOfferedAgain() {
+        withSwaps()
+        val w = wallet(TokenNetwork.TRON, 80, trx)
+        started()
+        Intents.routes.trySend(R0.convert(tronRail.key, w.id))
+        waitForTag("convert-from")
+        type("2500")
+        waitForText("You'll receive 24,750 sats")
+        tag("convert-continue").performClick()
+        waitForTag("convert-pay")
+        tron.duringSend = { throw NoAnswerException("the node went quiet") }
+        tag("convert-pay").performClick()
+        // Straight to the order: it says so, and has no way to pay a second time.
+        waitForTag("convert-maybe")
+        waitForText("Payment not confirmed")
+        tag("convert-pay-now").assertDoesNotExist()
+        shot("swap_order_unconfirmed")
+        val order = c.convert.orders.value.single()
+        assertTrue(order.maybePaid)
+        // It did go out: the provider's word moves the order on.
+        move(order.id, Status.CONFIRMING)
+        waitForText("Confirming your payment")
+        tag("convert-maybe").assertDoesNotExist()
+    }
+
+    @Test fun aStoppedSwapAsksWhatToDo() {
+        withSwaps()
+        val w = wallet(TokenNetwork.TRON, 80, trx)
+        started()
+        val order = paid(w)
+        move(order.id, Status.EMERGENCY)
+        Intents.routes.trySend(R0.convertOrder(order.id))
+        waitForTag("convert-emergency")
+        waitForText("Needs your answer")
+        shot("swap_order_emergency")
+        tag("convert-refund").performClick()
+        waitForText("Refunded")
+        assertEquals(listOf(order.id to w.address), ff.resolved.toList())
+        tag("convert-emergency").assertDoesNotExist()
+        tag("convert-again").assertExists()
+    }
+
+    @Test fun aSwapHeldOrSentBackSaysSoAndAsksNothing() {
+        withSwaps()
+        val w = wallet(TokenNetwork.TRON, 80, trx)
+        started()
+        val order = paid(w)
+        move(order.id, Status.REVIEW)
+        Intents.routes.trySend(R0.convertOrder(order.id))
+        waitForText("Under review")
+        waitForText("FixedFloat is checking this swap by hand. They will complete it or send your funds back: there's nothing you need to do. Contact them with the order ID below if it takes long.")
+        shot("swap_order_review")
+        tag("convert-emergency").assertDoesNotExist()
+        move(order.id, Status.REFUNDING)
+        waitForText("Refund on its way")
+        tag("convert-again").assertDoesNotExist()
+        move(order.id, Status.REFUNDED)
+        waitForText("Refunded")
+        tag("convert-again").assertExists()
+    }
+
+    @Test fun aPaidOrderClosedUnseenDoesNotSayNothingWasSent() {
+        withSwaps()
+        val w = wallet(TokenNetwork.TRON, 80, trx)
+        started()
+        val order = paid(w)
+        move(order.id, Status.EXPIRED)
+        Intents.routes.trySend(R0.convertOrder(order.id))
+        waitForText("Order expired")
+        waitForText("FixedFloat didn't see your payment in time. If it gets there, they send it back to the wallet it came from. Contact them with the order ID below if it doesn't show up.")
+    }
+
+    @Test fun aPriceWithItsFeesInsideShowsNoParts() {
+        // One figure and nothing else, as SideShift gives it: here the better of two offers.
+        withSwaps(ff, FakeConvertProvider("sideshift", fee = 0.0))
+        val w = wallet(TokenNetwork.TRON, 80, trx)
+        started()
+        Intents.routes.trySend(R0.usdtWallet(w.id))
+        waitForTag("usdt-detail-swap")
+        tag("usdt-detail-swap").performClick()
+        waitForTag("convert-from")
+        type("2500")
+        waitForText("You'll receive 25,000 sats")
+        tag("convert-continue").performClick()
+        waitForTag("convert-pay")
+        tag("convert-cost").performScrollTo().performClick()
+        waitForText("SideShift's fees are already in the price.")
+        tag("convert-fees-included").assertExists()
+    }
+
+    @Test fun anOrderLeftUnpaidIsPaidFromItsScreen() {
+        withSwaps()
+        val w = wallet(TokenNetwork.TRON, 80, trx)
+        started()
+        // The app closed on the review: the order is saved, nothing was sent.
+        val order = runBlocking { c.convert.create(c.convert.quotes(tronRail, Rail.Lightning, 25_000_000).first().getOrThrow(), w.id, null) }
+        Intents.routes.trySend(R0.convertOrder(order.id))
+        waitForText("Waiting for your payment")
+        tag("convert-pay-now").performScrollTo().performClick()
+        waitForTag("convert-pay")
+        tag("convert-pay").performClick()
+        waitForText("Payment sent")
+        assertEquals(1, ff.created.size)
+        assertEquals(order.id, c.convert.byPayin("fake-tx-1")?.id)
+    }
+
+    /** Every Home page has the button on the same spot; it starts from that page's wallet. */
+    @Test fun theUsdtPageSwapsFromItsWallet() {
+        c.prefs.ratesJson = """{"USD":100000.0}"""
+        withSwaps()
+        wallet(TokenNetwork.TRON, 80, trx)
+        HomePager.show(USDT)
+        started()
+        waitForText("80,000")
+        waitForTag("home-swap")
+        shot("swap_home_usdt")
+        tag("home-swap").performClick()
+        waitForTag("convert-from")
+        tag("convert-from").assert(hasAnyDescendant(hasText("USDT · Tron")))
+    }
+
+    @Test fun noProviderNoSwap() {
+        // The instance has them on, this build has none: the app as it ships today.
+        withSwaps()
+        c.convert.providers = emptyList()
+        wallet(TokenNetwork.TRON, 80, trx)
+        started()
+        waitForTagText("balance", "21,000")
+        tag("home-swap").assertDoesNotExist()
+    }
+
+    /** The longest labels the list has: an exchange with the best price, in Spanish. Its mark moves to a line of its own; nothing is cut. */
+    @Test
+    @Config(qualifiers = "+es")
+    fun lasOfertasEnEspanol() {
+        withSwaps(ff, changelly)
+        val from = wallet(TokenNetwork.TRON, 80, trx)
+        wallet(TokenNetwork.POLYGON, 0, pol)
+        started()
+        Intents.routes.trySend(R0.convert(tronRail.key, from.id))
+        waitForTag("convert-from")
+        tag("convert-to").performClick()
+        waitForTag("convert-side-usdt-polygon")
+        tag("convert-side-usdt-polygon").performClick()
+        waitForText("USDT · Polygon")
+        type("5000")
+        waitForText("La mejor de 2 ofertas · vía FixedFloat · unos 5 min")
+        tag("convert-continue").performClick()
+        waitForTag("convert-pay")
+        waitForText("Mejor precio")
+        assertEquals(listOf("fixedfloat", "changelly"), offers())
+        shot("swap_offers", TICKING)
+    }
+
+    @Test
+    @Config(qualifiers = "+es")
+    fun enEspanol() {
+        withSwaps()
+        val w = wallet(TokenNetwork.POLYGON, 12, pol)
+        started()
+        Intents.routes.trySend(R0.convert(Rail.Lightning.key))
+        waitForTag("convert-from")
+        type("20000")
+        waitForText("Recibís 19.70 USDT")
+        shot("swap_form")
+        tag("convert-continue").performClick()
+        waitForTag("convert-pay")
+        shot("swap_review", TICKING)
+        tag("convert-pay").performClick()
+        waitForTag("convert-status")
+        move(ff.created.single().id, Status.EXCHANGING)
+        waitForText("Haciendo el swap")
+        shot("swap_order_exchanging")
+        assertEquals(w.address, ff.payouts.values.single())
+    }
+}

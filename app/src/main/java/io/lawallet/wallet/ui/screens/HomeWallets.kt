@@ -2,6 +2,9 @@ package io.lawallet.wallet.ui.screens
 
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
+import io.lawallet.wallet.core.convert.Rail
+import io.lawallet.wallet.ui.LocalNav
+import io.lawallet.wallet.ui.R0
 import io.lawallet.wallet.ui.theme.LwShape
 import io.lawallet.wallet.ui.theme.LwType
 import io.lawallet.wallet.ui.theme.LocalTone
@@ -1090,6 +1093,11 @@ private fun WalletActionsSheet(w: RemoteWallet, balance: String?, canSweep: Bool
         if (onTransfer != null) SheetAction(L.drawable.lucide_ic_arrow_down_right, stringResource(R.string.transfer_menu), tone.light, "home-wallet-menu-transfer") { then(onTransfer) }
         if (onWithdraw != null) SheetAction(L.drawable.lucide_ic_arrow_up_right, stringResource(R.string.withdraw_to_active_menu), tone.light, "home-wallet-menu-withdraw") { then(onWithdraw) }
         if (canSweep) SheetAction(L.drawable.lucide_ic_arrow_left_right, stringResource(R.string.sweep_menu), tone.light, "home-wallet-menu-sweep") { then(onSweep) }
+        // Lightning swaps run on the wallet in use.
+        if (w.isDefault && w.isActive && convertAvailable()) {
+            val nav = LocalNav.current
+            SheetAction(L.drawable.lucide_ic_repeat, stringResource(R.string.convert_title), tone.light, "home-wallet-menu-swap") { then { nav.navigate(R0.convert(Rail.Lightning.key)) } }
+        }
         SheetAction(L.drawable.lucide_ic_trash_2, stringResource(R.string.rw_delete), Lw.Danger, "home-wallet-menu-delete", Lw.Danger) { then(onDelete) }
         Spacer(Modifier.height(16.dp).navigationBarsPadding())
     }

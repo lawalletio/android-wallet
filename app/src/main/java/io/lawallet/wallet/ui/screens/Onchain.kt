@@ -2,6 +2,7 @@
 
 package io.lawallet.wallet.ui.screens
 
+import io.lawallet.wallet.core.convert.Rail
 import io.lawallet.wallet.ui.components.clipboardText
 import androidx.compose.runtime.setValue
 import io.lawallet.wallet.ui.components.BtnSize
@@ -825,6 +826,7 @@ fun OnchainWalletDetailScreen(id: String) {
                         c.flow.onchainSend = null
                         nav.navigate(R0.onchainSend(id))
                     }, Modifier.weight(1f).testTag("onchain-detail-send"), BtnVariant.Glass, size = BtnSize.Md, icon = L.drawable.lucide_ic_arrow_up_right)
+                    if (w.paysSwaps && convertAvailable()) LwButton(stringResource(R.string.convert_title), { nav.navigate(R0.convert(Rail.Onchain.key, id)) }, Modifier.weight(1f).testTag("onchain-detail-swap"), BtnVariant.Glass, size = BtnSize.Md, icon = L.drawable.lucide_ic_repeat)
                 }
             }
             if (!w.backedUp) Callout(

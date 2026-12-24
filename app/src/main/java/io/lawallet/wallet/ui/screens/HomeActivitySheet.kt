@@ -2,6 +2,9 @@ package io.lawallet.wallet.ui.screens
 
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
+import io.lawallet.wallet.core.convert.Rail
+import io.lawallet.wallet.ui.LocalNav
+import io.lawallet.wallet.ui.R0
 import io.lawallet.wallet.ui.theme.LwShape
 import io.lawallet.wallet.ui.theme.Motion
 import androidx.activity.compose.BackHandler
@@ -239,12 +242,14 @@ internal fun SheetTitle(sheet: ActivitySheet, pin: Modifier) {
 internal fun ActivitySheetContent(sheet: ActivitySheet, all: List<Tx>, hasNwc: Boolean, current: Boolean, pin: Modifier, onOpen: (Tx) -> Unit) {
     // Cash-outs still on their way are pinned on top; their Lightning payment joins the list once the pesos land.
     val c = io.lawallet.wallet.ui.LocalContainer.current
-    val nav = io.lawallet.wallet.ui.LocalNav.current
+    val nav = LocalNav.current
     val swaps by c.swaps.swaps.collectAsState()
     // Onchain and USDT cash-outs pin on their own page's activity instead.
     val pinned = remember(swaps) { swaps.filter { it.status == "PENDING" && it.paidAt != null && it.network == "lightning" } }
-    val recent = remember(all, swaps) {
-        val hidden = pinned.mapNotNull { it.paymentHash }.toSet()
+    // A swap still moving is pinned the same way, in place of the payment that funded it.
+    val converts = pendingConverts(Rail.Kind.LIGHTNING, null)
+    val recent = remember(all, swaps, converts) {
+        val hidden = (pinned.mapNotNull { it.paymentHash } + converts.mapNotNull { it.payin }).toSet()
         // A delivered cash-out sits at the time the pesos landed, not when its Lightning payment went out.
         val delivered = swaps.mapNotNull { sw -> sw.paymentHash?.let { h -> io.lawallet.wallet.core.ln.BankDestination.deliveredMs(sw)?.let { h to it } } }.toMap()
         if (hidden.isEmpty() && delivered.isEmpty()) all
@@ -281,7 +286,8 @@ internal fun ActivitySheetContent(sheet: ActivitySheet, all: List<Tx>, hasNwc: B
         // Grabber and title stay put while the Home pages swipe ([pin]); the rows slide.
         Box(Modifier.align(Alignment.CenterHorizontally).then(pin).size(36.dp, 4.dp).graphicsLayer { alpha = 0.16f + 0.24f * sheet.progress }.background(Color.White, CircleShape))
         SheetTitle(sheet, pin)
-        pinned.forEach { swap -> PendingSwapCard(swap) { nav.navigate(io.lawallet.wallet.ui.R0.cashOutOrder(swap.id)) } }
+        pinned.forEach { swap -> PendingSwapCard(swap) { nav.navigate(R0.cashOutOrder(swap.id)) } }
+        converts.forEach { o -> PendingConvertCard(o) { nav.navigate(R0.convertOrder(o.id)) } }
         val empty = when {
             !hasNwc -> stringResource(R.string.home_list_activity_connect)
             recent.isEmpty() && !s.active -> stringResource(R.string.home_list_activity_empty)

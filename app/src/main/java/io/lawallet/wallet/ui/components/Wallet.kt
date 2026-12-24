@@ -347,7 +347,11 @@ fun TransactionRow(tx: Tx, onClick: () -> Unit) {
     }
 }
 
-fun providerName(id: String) = when (id) { "bullbitcoin" -> "Bull Bitcoin"; "wapu" -> "Wapu"; else -> id }
+fun providerName(id: String) = when (id) {
+    "bullbitcoin" -> "Bull Bitcoin"; "wapu" -> "Wapu"
+    "fixedfloat" -> "FixedFloat"; "nearintents" -> "NEAR Intents"; "sideshift" -> "SideShift"; "changelly" -> "Changelly"
+    else -> id
+}
 
 /** A cash-out exchange's mark: Bull Bitcoin's bull on glass, Wapu's white squares on its black tile with a pink edge. */
 @Composable
