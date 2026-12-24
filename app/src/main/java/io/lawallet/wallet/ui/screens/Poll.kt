@@ -128,7 +128,8 @@ fun PollScreen(slug: String) {
     fun apply(s: PollState) {
         state = s
         c.prefs.setCached(pollCacheKey(slug), ser, s)
-        if (!dirty) { choices = initialChoices(s); picked = s.response?.choices?.firstOrNull(); text = picked?.removePrefix(CUSTOM).orEmpty() }
+        // Edits the user hasn't sent stay, unless it can't be answered any more: then what shows is what was saved.
+        if (!dirty || s.locked || !s.poll.open) { choices = initialChoices(s); picked = s.response?.choices?.firstOrNull(); text = picked?.removePrefix(CUSTOM).orEmpty() }
     }
     LaunchedEffect(slug) {
         nav.awaitSettled()
@@ -272,7 +273,7 @@ fun PollScreen(slug: String) {
                     }
                 }
                 Column(Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(start = 16.dp, end = 16.dp, bottom = 12.dp, top = 4.dp)) {
-                    AnimatedVisibility(locked, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
+                    AnimatedVisibility(locked && s.response != null, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
                         SavedBanner(locked, s.poll.updatable)
                     }
                     ErrorText(error, Modifier.padding(bottom = 8.dp))
