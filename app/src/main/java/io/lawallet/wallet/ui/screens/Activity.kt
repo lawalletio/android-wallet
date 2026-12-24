@@ -326,6 +326,7 @@ fun ActivityDetailScreen(hash: String) {
     val destinations by c.prefs.paymentDestinations.collectAsState()
     val scope = rememberCoroutineScope()
     var opening by remember { mutableStateOf(false) }
+    var notFound by remember { mutableStateOf(false) }
     // Tapping the recipient starts a fresh send to the same address.
     fun payAgain(address: String) {
         opening = true
@@ -339,7 +340,8 @@ fun ActivityDetailScreen(hash: String) {
         nav.awaitSettled() // the answer repaints the receipt: not mid-slide
         // Refreshes the row's state. A payment between two addresses on one wallet has both sides under this hash:
         // a lookup that answers with the other side never turns the tapped "received" into "sent" (or back).
-        val looked = runCatching { c.wallet.client.value?.lookupInvoice(hash) }.getOrNull()?.let(Tx::from) ?: return@LaunchedEffect
+        val looked = runCatching { c.wallet.client.value?.lookupInvoice(hash) }.getOrNull()?.let(Tx::from)
+        if (looked == null) { notFound = true; return@LaunchedEffect }
         val shown = tx
         if (shown == null) tx = looked
         else if (looked.type == shown.type) tx = looked.copy(description = looked.description ?: shown.description)
@@ -347,7 +349,8 @@ fun ActivityDetailScreen(hash: String) {
     Column(Modifier.fillMaxSize()) {
         ScreenHeader(null, { nav.popBackStack() }, close = true)
         val t = tx
-        if (t == null) LoadingBox(Modifier.weight(1f))
+        if (t == null && notFound) MutedText(stringResource(R.string.activity_detail_notFound), Modifier.fillMaxWidth().padding(24.dp), align = TextAlign.Center)
+        else if (t == null) LoadingBox(Modifier.weight(1f))
         else {
             val title = stringResource(when { t.state == "pending" -> R.string.activity_detail_pending; t.state == "failed" -> R.string.activity_detail_failed; t.incoming -> R.string.activity_detail_received; else -> R.string.activity_detail_sent })
             val dest = if (t.incoming) null else destinations[t.paymentHash]
