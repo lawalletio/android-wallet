@@ -278,7 +278,10 @@ class SwapRepository(
     private fun remove(id: String) = save(_swaps.value.filter { it.id != id })
 
     private fun save(list: List<Swap>) {
-        val sorted = list.sortedByDescending { it.createdAt ?: "" }.take(100)
+        // An answer asked for before the order ended can land after: a finished order never goes back to pending.
+        val known = _swaps.value.associateBy { it.id }
+        val latest = list.map { s -> known[s.id]?.takeIf { s.status == "PENDING" && it.status in DONE } ?: s }
+        val sorted = latest.sortedByDescending { it.createdAt ?: "" }.take(100)
         _swaps.value = sorted
         prefs.setCached(SWAPS, SWAP_LIST, sorted)
     }
