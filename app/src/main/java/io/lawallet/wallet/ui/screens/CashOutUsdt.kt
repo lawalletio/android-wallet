@@ -106,11 +106,12 @@ internal fun UsdtCashOutReview(f: FlowStore.CashOut, order: Swap, account: BankA
     val expired = leftMs != null && leftMs <= 0
     // Backing out of an unpaid order releases it; a paid one is the status screen's.
     fun leave() {
-        if (!done) c.scope.launch { c.swaps.cancel(order.id) }
+        if (run.paying) return // asked of the run, not of what was last drawn: back can come right after the tap
+        if (!run.done) c.scope.launch { c.swaps.cancel(order.id) }
         c.flow.cashOut = f.copy(order = null)
         nav.popBackStack()
     }
-    BackHandler { if (!paying && !done) leave() }
+    BackHandler { if (!run.done) leave() }
     fun pay() {
         val qq = q?.takeIf { it.enough && !mismatch } ?: return
         // The lock's threshold is in sats: USDT counts at the going rate, and always asks when there's none.
@@ -120,7 +121,7 @@ internal fun UsdtCashOutReview(f: FlowStore.CashOut, order: Swap, account: BankA
     }
     LaunchedEffect(done) { if (done) paidCashOut(c, nav, order) }
     Column(Modifier.fillMaxSize()) {
-        ScreenHeader(stringResource(R.string.swap_reviewTitle), { if (!paying) leave() })
+        ScreenHeader(stringResource(R.string.swap_reviewTitle), ::leave)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             OrderCard(order, account, leftMs, active = !done, usdt = n) {
                 MutedText("${stringResource(R.string.cashOut_youPay)} ${Usdt.format(micro)} USDT", modifier = Modifier.testTag("cashout-review-usdt"))

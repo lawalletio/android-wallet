@@ -610,15 +610,16 @@ fun CashOutReviewScreen() {
     val short = balance?.let { order.amountSats > it } == true && !paying && !done
     // Backing out of an unpaid order releases it; a paid one (or one that may be) is the status screen's.
     fun leave() {
-        if (!done && run.error !is PaymentUnconfirmedException) c.scope.launch { c.swaps.cancel(order.id) }
+        if (run.paying) return // asked of the run, not of what was last drawn: back can come right after the tap
+        if (!run.done && run.error !is PaymentUnconfirmedException) c.scope.launch { c.swaps.cancel(order.id) }
         c.flow.cashOut = f.copy(order = null)
         nav.popBackStack()
     }
-    BackHandler { if (!paying && !done) leave() }
+    BackHandler { if (!run.done) leave() }
     fun pay() = run.start(scope, c.scope, { paymentGate(order.amountSats) }) { c.swaps.pay(order) }
     LaunchedEffect(done) { if (done) paidCashOut(c, nav, order) }
     Column(Modifier.fillMaxSize()) {
-        ScreenHeader(stringResource(R.string.swap_reviewTitle), { if (!paying) leave() })
+        ScreenHeader(stringResource(R.string.swap_reviewTitle), ::leave)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             OrderCard(order, account, leftMs, active = !done) {
                 MutedText("${stringResource(R.string.cashOut_youPay)} ${stringResource(R.string.common_sats, Currencies.formatSats(order.amountSats))}")
@@ -687,11 +688,12 @@ private fun OnchainCashOutReview(f: FlowStore.CashOut, order: Swap, account: Ban
     // other coins and pay it twice. The run keeps its error for as long as the order, also when the screen is recreated.
     val maybeSent = run.error != null && run.error !is OnchainException
     fun leave() {
-        if (!done && !maybeSent) c.scope.launch { c.swaps.cancel(order.id) }
+        if (run.paying) return // asked of the run, not of what was last drawn: back can come right after the tap
+        if (!run.done && (run.error == null || run.error is OnchainException)) c.scope.launch { c.swaps.cancel(order.id) }
         c.flow.cashOut = f.copy(order = null)
         nav.popBackStack()
     }
-    BackHandler { if (!paying && !done) leave() }
+    BackHandler { if (!run.done) leave() }
     fun pay() {
         val dr = d?.takeIf { !mismatch && !maybeSent } ?: return
         run.start(scope, c.scope, { paymentGate(order.amountSats) }) {
@@ -713,7 +715,7 @@ private fun OnchainCashOutReview(f: FlowStore.CashOut, order: Swap, account: Ban
         } else paidCashOut(c, nav, order)
     }
     Column(Modifier.fillMaxSize()) {
-        ScreenHeader(stringResource(R.string.swap_reviewTitle), { if (!paying) leave() })
+        ScreenHeader(stringResource(R.string.swap_reviewTitle), ::leave)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             OrderCard(order, account, leftMs, active = !done, onchain = true) {
                 MutedText("${stringResource(R.string.cashOut_youPay)} ${stringResource(R.string.common_sats, Currencies.formatSats(order.amountSats))}")
