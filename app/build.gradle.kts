@@ -205,7 +205,7 @@ kover {
             )
         }
         // A floor, not a goal: raise it as coverage grows. Whole numbers only.
-        variant("debug") { verify.rule("line coverage") { minBound(73) } }
+        variant("debug") { verify.rule("line coverage") { minBound(86) } }
     }
 }
 
