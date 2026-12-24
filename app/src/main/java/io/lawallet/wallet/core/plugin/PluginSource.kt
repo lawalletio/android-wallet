@@ -28,6 +28,8 @@ sealed interface PluginSource {
             val url = text.toHttpUrlOrNull() ?: return null
             val segs = url.pathSegments.filter { it.isNotEmpty() }
             if (url.host.lowercase().removePrefix("www.") == "github.com") {
+                // Escaped in the pasted text, these would point the API calls below at another repository.
+                if (segs.any { s -> s.any { it in "/\\?#%" } }) return null
                 if (segs.size < 2) return null
                 val repo = segs[1].removeSuffix(".git")
                 return when {

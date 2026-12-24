@@ -65,7 +65,7 @@ app needs the wallet ──▶ PluginRegistry.wallet(id) ──▶ hash check �
 | `description` | string | `""` | Shown in the install sheet. |
 | `version` | string | required | Not blank. Compared as text: any change counts as an update. |
 | `api` | number | `1` | Must be `1`, or the plugin isn't offered. |
-| `main` | string | `"index.js"` | A path inside the plugin's folder: no scheme, no leading `/`, no `..`. |
+| `main` | string | `"index.js"` | A path inside the plugin's folder: letters, digits and `._@+-`, with `/` between folders. No leading `/`, no `..`. |
 | `icon` | string | none | Same path rule. Kept on the device at install. |
 | `provides` | string[] | `[]` | `"wallet"` is the only capability today. |
 | `wallet.methods` | string[] | `[]` | The [wallet methods](#wallet-methods) the plugin answers. A plugin is a wallet only with both `provides: ["wallet"]` and this object. |

@@ -45,8 +45,12 @@ data class PluginManifest(
             permissions.webLogin?.url?.toHttpUrlOrNull()?.isHttps != false
 }
 
-/** A path inside the plugin's own folder: no scheme, no absolute path, no `..`. */
-internal fun relativePath(p: String) = p.isNotBlank() && !p.startsWith("/") && "://" !in p && p.split('/').none { it == ".." }
+/**
+ * A path inside the plugin's own folder. Plain names only: a URL parser also leaves the folder on `\`, `%2e%2e`, a
+ * scheme or a leading space.
+ */
+internal fun relativePath(p: String) = PATH.matches(p) && p.split('/').none { it == ".." }
+private val PATH = Regex("[A-Za-z0-9._@+-]+(/[A-Za-z0-9._@+-]+)*")
 
 /**
  * Whether a plugin may call [url]: its host must be listed in the manifest, over HTTPS. [allowHttp] (debug builds)
