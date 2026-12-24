@@ -25,6 +25,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.SharingStarted
@@ -383,9 +384,11 @@ class Session(
         profiles.clear()
         if (_signer.value != null) {
             _auth.value = AuthState.Loading
-            runCatching { _api.value.login(); refreshMe() }
-                .onSuccess { _auth.value = AuthState.LoggedIn }
-                .onFailure { _auth.value = AuthState.LoggedIn }
+            // Loading takes the screen that asked away, and its scope with it: the sign-in must still finish.
+            withContext(NonCancellable) {
+                runCatching { _api.value.login(); refreshMe() }
+                _auth.value = AuthState.LoggedIn
+            }
         }
         return url
     }
