@@ -533,6 +533,9 @@ private fun PluginLogin(r: WebLoginRequest, cancel: () -> Unit) {
             WebStorage.getInstance().deleteAllData()
         }
     }
+    // The site's own domain (panel.example.com → example.com): its login may hop between subdomains. Anything else is blocked.
+    val site = r.url.toHttpUrlOrNull()?.topPrivateDomain()
+    fun allowed(u: android.net.Uri) = u.scheme == "https" && u.host?.let { h -> h == host || (site != null && (h == site || h.endsWith(".$site"))) } == true
     var web by remember { mutableStateOf<WebView?>(null) }
     // Polls rather than waiting for a page load: single-page logins finish without one (and a 2FA or new-device step
     // keeps the page on screen until the site stores the full session, which is what the extract script waits for).
@@ -540,7 +543,8 @@ private fun PluginLogin(r: WebLoginRequest, cancel: () -> Unit) {
         val w = web ?: return@LaunchedEffect
         var waiting = false
         while (!r.result.isCompleted) {
-            w.evaluateJavascript("(function(){ try { return (${r.extractJs}); } catch (e) { return null; } })()") { out ->
+            // Never on another site's page: a form can post its way to one without asking (shouldOverrideUrlLoading).
+            if (w.url?.toUri()?.let(::allowed) == true) w.evaluateJavascript("(function(){ try { return (${r.extractJs}); } catch (e) { return null; } })()") { out ->
                 val value = runCatching { (Json.parseToJsonElement(out) as? JsonPrimitive)?.takeIf { it.isString }?.content }.getOrNull()
                 if (value != null) { loginStep("session found, handing it to the plugin"); r.result.complete(value) }
                 else if (!waiting) { waiting = true; loginStep("waiting for the session (sign in, then any 2FA / device code)") }
@@ -548,9 +552,6 @@ private fun PluginLogin(r: WebLoginRequest, cancel: () -> Unit) {
             delay(1_000)
         }
     }
-    // The site's own domain (panel.example.com → example.com): its login may hop between subdomains. Anything else is blocked.
-    val site = r.url.toHttpUrlOrNull()?.topPrivateDomain()
-    fun allowed(u: android.net.Uri) = u.scheme == "https" && u.host?.let { h -> h == host || (site != null && (h == site || h.endsWith(".$site"))) } == true
     Column(Modifier.fillMaxSize().background(Lw.Night).systemBarsPadding().imePadding()) {
         SettingsHeader(stringResource(R.string.plugins_login_title, r.pluginName), cancel)
         MutedText(stringResource(R.string.plugins_login_host, host), Modifier.padding(horizontal = 16.dp, vertical = 4.dp), size = 12.sp)
@@ -576,7 +577,11 @@ private fun PluginLogin(r: WebLoginRequest, cancel: () -> Unit) {
                             loginStep("blocked navigation to ${req.url.safe()}")
                             return true
                         }
-                        override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) = loginStep("loading ${url.toUri().safe()}")
+                        override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
+                            if (allowed(url.toUri())) return loginStep("loading ${url.toUri().safe()}")
+                            loginStep("blocked page ${url.toUri().safe()}")
+                            view.stopLoading()
+                        }
                         override fun onPageFinished(view: WebView, url: String) = loginStep("loaded ${url.toUri().safe()}")
                         // Single-page apps change routes without a load: the login's steps (2FA, device code) show here.
                         override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) = loginStep("at ${url.toUri().safe()}")

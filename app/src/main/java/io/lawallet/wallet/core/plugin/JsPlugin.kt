@@ -272,7 +272,7 @@ class PluginHost(
             "webLogin" -> {
                 val url = a[0].jsonPrimitive.content
                 val allowed = m.permissions.webLogin?.url?.toHttpUrlOrNull()?.host
-                if (allowed == null || url.toHttpUrlOrNull()?.host != allowed) throw SecurityException("web login not granted for this origin")
+                if (allowed == null || url.toHttpUrlOrNull()?.takeIf { it.isHttps }?.host != allowed) throw SecurityException("web login not granted for this origin")
                 jsonStr(webLogin(m, url, a[1].jsonPrimitive.content) ?: throw NwcException("CANCELLED", "Login cancelled"))
             }
             "prompt" -> {
