@@ -605,7 +605,7 @@ fun RemoteWalletDetailScreen(id: String) {
                 }
             }
             if (!w.isDefault && w.isActive) SettingsGroup {
-                SettingsRow(stringResource(R.string.remoteWallets_list_setPrimary), { scope.launch { runCatching { c.remoteWallets.setPrimary(id) }; load() } }, icon = L.drawable.lucide_ic_check)
+                SettingsRow(stringResource(R.string.remoteWallets_list_setPrimary), { scope.launch { runCatching { c.remoteWallets.setPrimary(id) }.onFailure { context.toastError(it) }; load() } }, icon = L.drawable.lucide_ic_check)
             }
             connection?.let { cs ->
                 if (showConn) SecureWindow()
@@ -658,7 +658,7 @@ fun RemoteWalletDetailScreen(id: String) {
                 if (notifications.isEmpty()) MutedText(stringResource(R.string.notifications_empty), Modifier.padding(16.dp), size = 13.sp)
                 notifications.forEachIndexed { i, n ->
                     if (i > 0) GroupDivider()
-                    SettingsSwitchRow(n.name.ifBlank { n.channel }, n.enabled, { on -> scope.launch { runCatching { c.session.api.value.setNotificationEnabled(id, n.id, on) }; load() } }, value = n.channel)
+                    SettingsSwitchRow(n.name.ifBlank { n.channel }, n.enabled, { on -> scope.launch { runCatching { c.session.api.value.setNotificationEnabled(id, n.id, on) }.onFailure { context.toastError(it) }; load() } }, value = n.channel)
                 }
                 GroupDivider()
                 SettingsRow(stringResource(R.string.notifications_add_webhook), { addingHook = true }, icon = L.drawable.lucide_ic_plus)
