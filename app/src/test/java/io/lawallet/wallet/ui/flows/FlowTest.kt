@@ -42,6 +42,8 @@ import java.util.TimeZone
 abstract class FlowTest {
     @get:Rule val rule = createEmptyComposeRule()
     private var scenario: ActivityScenario<FragmentActivity>? = null
+    private var main = false
+    protected fun onActivity(block: (FragmentActivity) -> Unit) { scenario!!.onActivity(block); rule.waitForIdle() }
     protected val context: Context = ApplicationProvider.getApplicationContext()
     protected lateinit var instance: FakeInstance
     protected lateinit var c: AppContainer
@@ -68,8 +70,11 @@ abstract class FlowTest {
         instance.close()
     }
 
-    /** Shows the app; [loggedIn] first logs in with a fixed throwaway key (the same avatar in every screenshot). */
-    protected fun launch(loggedIn: Boolean = true) {
+    /**
+     * Shows the app; [loggedIn] first logs in with a fixed throwaway key (the same avatar in every screenshot).
+     * [activity]: the app's own activity, started with this intent (it shows the content itself), instead of a bare one.
+     */
+    protected fun launch(loggedIn: Boolean = true, activity: android.content.Intent? = null) {
         if (loggedIn) runBlocking { c.loginThrowaway(TEST_SECRET) }
         // In the foreground, as LaWalletApp's process observer sets it: balance polling runs.
         c.wallet.active.value = true
@@ -77,6 +82,7 @@ abstract class FlowTest {
         c.scope.launch(kotlinx.coroutines.Dispatchers.Unconfined) { c.wallet.balance.collect { balances += it } }
         io.lawallet.wallet.core.diag.Trail.open(java.nio.file.Files.createTempDirectory("trail").toFile(), "flow test")
         // Screens prompt for the device lock through a FragmentActivity, as MainActivity is.
+        if (activity != null) { main = true; scenario = ActivityScenario.launch(activity); return }
         shadowOf(context.packageManager).addActivityIfNotPresent(ComponentName(context, FragmentActivity::class.java))
         scenario = ActivityScenario.launch(FragmentActivity::class.java).onActivity(::show)
     }
@@ -89,7 +95,7 @@ abstract class FlowTest {
 
     /** Android recreates the activity (font size, language, dark mode): screens come back from their saved state. */
     protected fun recreate() {
-        scenario!!.recreate().onActivity(::show)
+        scenario!!.recreate().let { if (!main) it.onActivity(::show) }
         rule.waitForIdle()
     }
 
