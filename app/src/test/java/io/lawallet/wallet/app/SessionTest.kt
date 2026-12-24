@@ -9,6 +9,8 @@ import io.lawallet.wallet.core.nostr.Keys
 import io.lawallet.wallet.testing.FakeInstance
 import io.lawallet.wallet.testing.TestContainer
 import io.lawallet.wallet.testing.loginThrowaway
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -29,6 +31,8 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
+import kotlin.coroutines.CoroutineContext
+import java.util.concurrent.CopyOnWriteArrayList
 
 @RunWith(AndroidJUnit4::class)
 @Config(application = Application::class)
@@ -334,6 +338,24 @@ class SessionTest {
         meAnsweredAfter(c) { c.session.switchInstance(other.url) }
         assertEquals("other@${other.server.hostName}", c.session.me.value?.lightningAddress)
         assertTrue(c.prefs.secretCached("me")!!.contains("other@"))
+    }
+
+    // regression: e38ba52 fix(session): create what the start uses before starting it
+    @Test fun regression_e38ba52_theKeyRestoredWhileTheSessionIsStillBeingBuiltLoadsItsProfile() = runBlocking<Unit> {
+        container().loginThrowaway()
+        val main = Thread.currentThread()
+        // Whatever the constructor launches gets time to finish before the constructor goes on.
+        val slowStart = object : CoroutineDispatcher() {
+            override fun dispatch(context: CoroutineContext, block: Runnable) {
+                Dispatchers.Default.dispatch(context, block)
+                if (Thread.currentThread() === main) Thread.sleep(200)
+            }
+        }
+        val escaped = CopyOnWriteArrayList<Throwable>()
+        val scope = CoroutineScope(SupervisorJob() + slowStart + CoroutineExceptionHandler { _, e -> escaped += e }).also { scopes += it }
+        val c = TestContainer.create(context, instance, scope)
+        withTimeout(5_000) { c.session.accountPubkey.first { it != null } }
+        assertEquals(emptyList<Throwable>(), escaped)
     }
 
     private companion object {
