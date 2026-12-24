@@ -158,7 +158,7 @@ object Diagnostics {
     }
 
     fun nonFatal(e: Throwable) {
-        Log.e(TAG, "non-fatal", e)
+        Log.e(TAG, "non-fatal ${e.javaClass.name}\n${Trail.frames(e)}") // never its message
         Trail.add("error", "${e.javaClass.name} at ${e.stackTrace.firstOrNull()}", error = true)
         if (sentryOn) Sentry.captureException(e)
     }

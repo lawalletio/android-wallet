@@ -44,21 +44,23 @@ object Trail {
     /** The process is about to die: written synchronously. Class names and frames only — messages can carry payloads. */
     fun crash(thread: Thread, t: Throwable) {
         val f = dir?.let { File(it, CURRENT) } ?: return
-        val text = buildString {
-            append("${LocalDateTime.now().format(stamp)} E crash: ${t.javaClass.name} on ${Scrubber.redact(thread.name)}\n")
-            var cause: Throwable? = t
-            var depth = 0
-            while (cause != null && depth < 4) {
-                if (depth > 0) append("  caused by ${cause.javaClass.name}\n")
-                cause.stackTrace.take(if (depth == 0) 15 else 6).forEach { append("    at $it\n") }
-                cause = cause.cause?.takeIf { it !== cause }
-                depth++
-            }
-        }
+        val text = "${LocalDateTime.now().format(stamp)} E crash: ${t.javaClass.name} on ${Scrubber.redact(thread.name)}\n" + frames(t)
         // Lines still queued (the header, the breadcrumbs leading up to this) go first, or the crash lands
         // above them. Bounded: a dying process must not hang, and on the trail thread itself this just times out.
         runCatching { writer.submit {}.get(300, TimeUnit.MILLISECONDS) }
         append(f, text)
+    }
+
+    /** [t]'s frames and causes, by class name: a message can carry a payload (a JSON error quotes its input). */
+    fun frames(t: Throwable) = buildString {
+        var cause: Throwable? = t
+        var depth = 0
+        while (cause != null && depth < 4) {
+            if (depth > 0) append("  caused by ${cause.javaClass.name}\n")
+            cause.stackTrace.take(if (depth == 0) 15 else 6).forEach { append("    at $it\n") }
+            cause = cause.cause?.takeIf { it !== cause }
+            depth++
+        }
     }
 
     /** Waits for queued lines to reach the file (tests). */
