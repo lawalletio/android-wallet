@@ -11,7 +11,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -57,7 +56,7 @@ internal class RepoHarness {
     val instance = StubInstance()
     val context: Context = ApplicationProvider.getApplicationContext()
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    val http = OkHttpClient()
+    val http = io.lawallet.wallet.testing.TestContainer.localOnlyHttp()
     val prefs = Prefs(context).apply { instanceUrl = instance.url }
     val session: Session
 

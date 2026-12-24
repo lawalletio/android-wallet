@@ -8,6 +8,7 @@ import io.lawallet.wallet.core.store.Prefs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import okhttp3.Dns
 import okhttp3.OkHttpClient
 import java.io.IOException
 import java.security.Key
@@ -52,6 +53,9 @@ object TestContainer {
     fun localOnlyHttp(): OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(5, TimeUnit.SECONDS)
         .readTimeout(10, TimeUnit.SECONDS)
+        // The fakes listen on 127.0.0.1 only. Trying ::1 first, about one connect in 20,000 got its own port as the
+        // source and was connected to itself: no answer ever came, and some test timed out.
+        .dns { host -> Dns.SYSTEM.lookup(host).let { all -> all.filterIsInstance<java.net.Inet4Address>().ifEmpty { all } } }
         .addInterceptor { chain ->
             val host = chain.request().url.host
             if (host != "localhost" && host != "127.0.0.1" && host != "10.0.2.2") throw IOException("tests only reach localhost")
