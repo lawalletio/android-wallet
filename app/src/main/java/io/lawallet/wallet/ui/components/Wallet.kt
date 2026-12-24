@@ -1,5 +1,9 @@
 package io.lawallet.wallet.ui.components
 
+import androidx.annotation.StringRes
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.derivedStateOf
@@ -491,7 +495,12 @@ fun SwipeButton(label: String, onConfirm: () -> Unit, loading: Boolean, done: Bo
     LaunchedEffect(loading, done) { if (!loading && !done && offset.value > 0f) offset.animateTo(0f, spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMediumLow)) }
     BoxWithConstraints(
         modifier.fillMaxWidth().height(72.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.35f))
-            .glass(CircleShape, GlassLevel.Thin, tint = if (done) Lw.Success.copy(alpha = 0.25f) else null).testTag("swipe"),
+            .glass(CircleShape, GlassLevel.Thin, tint = if (done) Lw.Success.copy(alpha = 0.25f) else null).testTag("swipe")
+            // TalkBack can't drag the knob: to it this is a button, and its double tap is the swipe (the payment lock still asks).
+            .semantics(mergeDescendants = true) {
+                role = Role.Button
+                if (enabled && !loading && !done) onClick { onConfirm(); true } else disabled()
+            },
     ) {
         trackPx = constraints.maxWidth.toFloat()
         // The tone trails the knob: fades in with progress, darker at the bottom with a lit top edge so it reads as recessed.
@@ -553,6 +562,36 @@ fun SwipeButton(label: String, onConfirm: () -> Unit, loading: Boolean, done: Bo
         }
     }
 }
+
+/**
+ * The end of a payment's review, as Settings → Payments has it: swipe to pay, or Cancel and a button that pays.
+ * [size]: the middle one where the button carries the amount, so it is never cut.
+ */
+@Composable
+fun PayBar(
+    swipeLabel: String, payLabel: String, onPay: () -> Unit, onCancel: () -> Unit, enabled: Boolean, paying: Boolean, done: Boolean,
+    modifier: Modifier = Modifier, size: BtnSize = BtnSize.Md, tag: String = "cashout-pay",
+) {
+    val swipe by LocalContainer.current.prefs.slideToPay.collectAsState()
+    if (swipe) SwipeButton(swipeLabel, onPay, loading = paying, done = done, modifier = modifier.padding(16.dp), enabled = enabled)
+    else Row(modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        LwButton(stringResource(R.string.common_cancel), onCancel, Modifier.testTag("pay-cancel"), BtnVariant.Glass, enabled = !paying && !done, size = size)
+        LwButton(payLabel, onPay, Modifier.weight(1f).testTag(tag), BtnVariant.Primary, enabled = enabled && !done, loading = paying, size = size)
+    }
+}
+
+/** Milliseconds until [deadline] (epoch), told every second; null without one. */
+@Composable
+fun rememberTimeLeft(deadline: Long?): Long? {
+    val now by produceState(System.currentTimeMillis(), deadline) { while (deadline != null) { delay(1000); value = System.currentTimeMillis() } }
+    return deadline?.minus(now)
+}
+
+/** "[text] m:ss", amber in its last minute, then [expired]. */
+@Composable
+fun Countdown(leftMs: Long, @StringRes text: Int, @StringRes expired: Int, tag: String) =
+    if (leftMs <= 0) Txt(stringResource(expired), size = 13.sp, color = Lw.Danger)
+    else Txt(stringResource(text, "%d:%02d".format(leftMs / 60_000, leftMs / 1000 % 60)), size = 13.sp, color = if (leftMs < 60_000) Lw.Warning else Lw.Text3, modifier = Modifier.testTag(tag))
 
 /** payment-receipt.tsx */
 @Composable

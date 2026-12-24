@@ -385,7 +385,7 @@ fun AddRemoteWalletScreen(initialStep: String? = null) {
                         FieldCaption(stringResource(R.string.rw_connection))
                         LwField(conn, { conn = it.trim(); error = null }, Modifier.fillMaxWidth().testTag("wallet-nwc"), enabled = !busy, placeholder = { Txt(stringResource(R.string.rw_connection_hint), color = Lw.Text3) },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), maxLines = 3,
-                            trailingIcon = { Box(Modifier.size(40.dp).clickable(enabled = !busy) { scanning = !scanning; error = null }.testTag("wallet-scan"), contentAlignment = Alignment.Center) { LwIcon(if (scanning) L.drawable.lucide_ic_x else L.drawable.lucide_ic_scan_qr_code, size = 20.dp, tint = Lw.Text2, contentDescription = stringResource(R.string.shared_nav_scan)) } }, label = stringResource(R.string.rw_connection))
+                            trailingIcon = { Box(Modifier.size(48.dp).clickable(enabled = !busy) { scanning = !scanning; error = null }.testTag("wallet-scan"), contentAlignment = Alignment.Center) { LwIcon(if (scanning) L.drawable.lucide_ic_x else L.drawable.lucide_ic_scan_qr_code, size = 20.dp, tint = Lw.Text2, contentDescription = stringResource(R.string.shared_nav_scan)) } }, label = stringResource(R.string.rw_connection))
                     }
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         FieldCaption(stringResource(R.string.rw_name_optional))
@@ -720,7 +720,7 @@ private fun ForwardPlanDialog(current: ReceiveAction?, onDismiss: () -> Unit, on
                             FieldCaption(stringResource(R.string.rw_forward_split))
                             LwField(pct, { rows[i] = addr to it.filter { ch -> ch.isDigit() || ch == '.' }.take(6) }, Modifier.fillMaxWidth(), singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), label = stringResource(R.string.rw_forward_split))
                         }
-                        if (rows.size > 1) Box(Modifier.padding(bottom = 11.dp).size(28.dp).clickable { rows.removeAt(i) }, contentAlignment = Alignment.Center) { LwIcon(L.drawable.lucide_ic_x, size = 16.dp, tint = Lw.Text2) }
+                        if (rows.size > 1) Box(Modifier.padding(bottom = 4.dp).size(48.dp).clickable { rows.removeAt(i) }, contentAlignment = Alignment.Center) { LwIcon(L.drawable.lucide_ic_x, size = 16.dp, tint = Lw.Text2, contentDescription = stringResource(R.string.remoteWallets_forwarding_removeDestination)) }
                     }
                 }
                 if (rows.size < 20) LwButton(stringResource(R.string.remoteWallets_forwarding_addDestination), { rows.add("" to "0") }, variant = BtnVariant.Text, size = BtnSize.Sm)

@@ -139,7 +139,7 @@ fun SecretKeyReveal(nsec: String, confirmed: Boolean?, onConfirmed: ((Boolean) -
     var revealed by remember { mutableStateOf(false) }
     var copied by remember { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(Modifier.fillMaxWidth().glass(LwShape.Control).padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().glass(LwShape.Control).padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Txt(
                 nsec,
                 Modifier.weight(1f)
@@ -147,8 +147,8 @@ fun SecretKeyReveal(nsec: String, confirmed: Boolean?, onConfirmed: ((Boolean) -
                     .then(if (revealed) Modifier else if (Build.VERSION.SDK_INT >= 31) Modifier.blur(4.dp) else Modifier.alpha(0f)).testTag("nsec"),
                 size = 12.sp, mono = true,
             )
-            Box(Modifier.size(32.dp).clickable { revealed = !revealed }, contentAlignment = Alignment.Center) {
-                LwIcon(if (revealed) L.drawable.lucide_ic_eye_off else L.drawable.lucide_ic_eye, size = 16.dp, tint = Lw.Text2)
+            Box(Modifier.size(48.dp).clickable { revealed = !revealed }, contentAlignment = Alignment.Center) {
+                LwIcon(if (revealed) L.drawable.lucide_ic_eye_off else L.drawable.lucide_ic_eye, size = 16.dp, tint = Lw.Text2, contentDescription = stringResource(R.string.auth_toggleKeyVisibility))
             }
         }
         LwButton(
@@ -343,7 +343,7 @@ fun NostrLoginScreen() {
                     singleLine = true,
                     visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                    trailingIcon = { Box(Modifier.size(40.dp).clickable { visible = !visible }, contentAlignment = Alignment.Center) { LwIcon(if (visible) L.drawable.lucide_ic_eye_off else L.drawable.lucide_ic_eye, size = 18.dp, tint = Lw.Text2) } },
+                    trailingIcon = { Box(Modifier.size(48.dp).clickable { visible = !visible }, contentAlignment = Alignment.Center) { LwIcon(if (visible) L.drawable.lucide_ic_eye_off else L.drawable.lucide_ic_eye, size = 18.dp, tint = Lw.Text2, contentDescription = stringResource(R.string.auth_toggleKeyVisibility)) } },
                     label = stringResource(R.string.auth_privateKeyTab),
                 )
             }

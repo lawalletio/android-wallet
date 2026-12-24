@@ -173,6 +173,8 @@ class OnchainRepository(context: Context, private val store: OnchainStore, priva
         @Volatile var job: Job? = null
         var shown: UInt? = null
         var synced = false
+        /** When the last transaction sent from here was, in seconds. */
+        var seenAt = 0L
     }
 
     private val handles = ConcurrentHashMap<String, Handle>()
@@ -224,6 +226,12 @@ class OnchainRepository(context: Context, private val store: OnchainStore, priva
         running = true
         store.wallets.value.map { it.chain }.distinct().forEach { electrum(it).start() }
         silent.start()
+    }
+
+    /** The network came back. */
+    fun reconnectNow() {
+        electrums.values.forEach { it.reconnectNow() }
+        silent.reconnectNow()
     }
 
     fun stop() {
@@ -724,7 +732,9 @@ class OnchainRepository(context: Context, private val store: OnchainStore, priva
             if (!electrum(h.w.chain).also { if (!running) it.start() }.knows(txid)) throw e
         }
         // Shown at once as pending; the subscription confirms it.
-        bdk.applyUnconfirmedTxs(listOf(UnconfirmedTx(tx, (System.currentTimeMillis() / 1000).toULong())))
+        // BDK takes the one seen last, in whole seconds, over what it replaces: this one is always later.
+        h.seenAt = maxOf(System.currentTimeMillis() / 1000, h.seenAt) + 1
+        bdk.applyUnconfirmedTxs(listOf(UnconfirmedTx(tx, h.seenAt.toULong())))
         bdk.persist(h.persister!!)
         publish(h)
         Trail.add("onchain", "broadcast ok")

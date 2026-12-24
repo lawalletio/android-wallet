@@ -107,6 +107,8 @@ internal class SilentRepository(
         handles.values.map { it.w.chain }.distinct().forEach { server(it)?.start() }
     }
 
+    fun reconnectNow() = servers.values.forEach { it.reconnectNow() }
+
     fun stop() {
         running = false
         servers.values.forEach { it.stop() }
@@ -337,7 +339,7 @@ internal class SilentRepository(
             val dust = dust(recipientLen)
             if (sats != null && sats < dust) throw OnchainException(OnchainException.Reason.DUST)
             val chosen = mutableListOf<Coin>()
-            var withChange = true
+            var withChange = sats != null
             if (sats == null) chosen += coins else {
                 for (c in coins) {
                     chosen += c

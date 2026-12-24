@@ -237,9 +237,9 @@ internal fun LightningPage(current: Boolean, intro: Boolean, anchors: HomePages)
         pluginsInstalled.filter { it.enabled && it.manifest.isWallet }.forEach { launch { c.plugins.refreshAccount(it.id) } }
         fetchRemoteWallets(c, { wallets = it }, walletBalances)
         // Live while showing: every wallet is polled (failures keep the last figure). Only while the app is visible: a
-        // LaunchedEffect outlives onStop, and the field log had 93% of plugin balance reads in background, every 10 s.
+        // LaunchedEffect outlives onStop, and the field log had 93% of plugin balance reads in background.
         while (true) {
-            delay(10_000)
+            delay(30_000)
             c.wallet.active.first { it }
             // One round at a time: a slow wallet (reads time out at 20–45 s) mustn't pile up reads, each holding a thread.
             kotlinx.coroutines.coroutineScope {
@@ -378,8 +378,8 @@ internal fun LightningPage(current: Boolean, intro: Boolean, anchors: HomePages)
 
     LaunchedEffect(Unit) {
         nav.awaitSettled() // their answers repaint Home: not while it slides in (enter max was 536 ms)
-        runCatching { c.session.refreshMe() }
-        c.wallet.refreshActivity()
+        runCatching { c.session.refreshMeIfOld() }
+        c.wallet.refreshActivityIfOld()
         c.session.refreshProfile()
     }
 
@@ -524,7 +524,7 @@ internal fun LightningPage(current: Boolean, intro: Boolean, anchors: HomePages)
                 Row(Modifier.fillMaxWidth().revealAside(reveal).padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.Top) {
                     Txt(stringResource(R.string.home_bonusNote, Currencies.formatSats(b)), size = 12.sp, color = Lw.Text3)
                     Spacer(Modifier.width(6.dp))
-                    Box(Modifier.size(16.dp).clickable { c.prefs.bonusSats = 0; bonus = null }) { LwIcon(L.drawable.lucide_ic_x, size = 14.dp, tint = Lw.Text3) }
+                    Box(Modifier.size(16.dp).clickable { c.prefs.bonusSats = 0; bonus = null }) { LwIcon(L.drawable.lucide_ic_x, size = 14.dp, tint = Lw.Text3, contentDescription = stringResource(R.string.common_close)) }
                 }
             }
             if (me != null && me?.lightningAddress == null) Callout(

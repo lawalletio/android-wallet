@@ -20,10 +20,12 @@ import org.robolectric.annotation.Config
 class PrefsTest {
     private val context: Context = ApplicationProvider.getApplicationContext()
     private val sp get() = context.getSharedPreferences("lawallet", Context.MODE_PRIVATE)
+    private val cache get() = context.getSharedPreferences("lawallet-cache", Context.MODE_PRIVATE)
     private lateinit var prefs: Prefs
 
     @Before fun setUp() {
         sp.edit().clear().commit()
+        cache.edit().clear().commit()
         prefs = Prefs(context)
     }
 
@@ -64,6 +66,7 @@ class PrefsTest {
             setOf("instance", "payment-sound", "currencies", "bg-listener", "slide-to-pay", "lncurl-provider", "crash-prompt-declined", "last-exit-ts", "exit-log", "last-anr-trace"),
             sp.all.keys,
         )
+        assertEquals(emptySet<String>(), cache.all.keys)
         // The in-memory flows go with the disk.
         assertEquals(LockPrefs(), prefs.lock.value)
         assertEquals(NfcAutoPay(), prefs.nfcAutoPay.value)
@@ -82,6 +85,7 @@ class PrefsTest {
             ),
             sp.all.keys,
         )
+        assertEquals(emptySet<String>(), cache.all.keys)
         assertEquals(LockPrefs(onStartup = true), prefs.lock.value)
         assertEquals(emptyMap<String, PaymentDestination>(), prefs.paymentDestinations.value)
         assertNull(prefs.jwt)
@@ -122,6 +126,41 @@ class PrefsTest {
         prefs.bonusSats = 1
         prefs.selectedAddress = "alias"
         prefs.ratesJson = "{}"
+        prefs.setNwcEncryption("wallet-pubkey", "NIP44")
+    }
+
+    /** An install from before the caches had their own file, updated. */
+    @Test fun theCachesMoveToTheirOwnFileAndNothingIsLost() {
+        val old = mapOf(
+            "rates" to "{}", "profile-cache" to """{"pk":{"picture":"pic","fetchedAt":7}}""", "activity:k" to "[]", "cache:addresses" to """["a"]""",
+            "payment-destinations" to """{"hash":{"address":"bob@example.com","savedAt":1}}""",
+        )
+        sp.edit().apply { old.forEach { (k, v) -> putString(k, v) } }.putLong("balance:k", 5).putLong("last-seen:k", 9).putString("jwt", "jwt").commit()
+        val updated = Prefs(context)
+        assertEquals("{}", updated.ratesJson)
+        assertEquals("pic", updated.profileCache["pk"]?.picture)
+        assertEquals("[]", updated.activityCache("k"))
+        assertEquals(listOf("a"), updated.cached("addresses", ListSerializer(String.serializer())))
+        assertEquals("bob@example.com", updated.paymentDestinations.value["hash"]?.address)
+        assertEquals(5L, updated.cachedBalance("k"))
+        assertEquals(setOf("last-seen:k", "jwt"), sp.all.keys) // the login and what was notified stay
+        updated.clearSession()
+        assertEquals(emptySet<String>(), cache.all.keys)
+    }
+
+    /** Killed after the copy and before the old keys went: what was written since wins. */
+    @Test fun aMoveThatRunsTwiceKeepsTheNewerValue() {
+        prefs.setCachedBalance("k", 8)
+        sp.edit().putLong("balance:k", 5).commit()
+        assertEquals(8L, Prefs(context).cachedBalance("k"))
+    }
+
+    @Test fun aWalletsEncryptionIsKeptUnderAHashOfItsKey() {
+        prefs.setNwcEncryption("wallet-pubkey", "NIP44")
+        assertEquals("NIP44", Prefs(context).nwcEncryption("wallet-pubkey"))
+        assertTrue(cache.all.keys.none { "wallet-pubkey" in it })
+        prefs.setNwcEncryption("wallet-pubkey", null)
+        assertNull(prefs.nwcEncryption("wallet-pubkey"))
     }
 
     // regression: 800c65b fix(nfc): treat a payment as a tap only when a tag was read

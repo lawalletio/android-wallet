@@ -44,7 +44,7 @@ object RelayPool {
     // ponytail: the first caller's OkHttpClient wins; there is one per process anyway.
     fun get(url: String, http: OkHttpClient): Relay = relays.getOrPut(url.trimEnd('/')) { Relay(url, http, scope) }
 
-    /** App came back: reconnect dropped relays now instead of waiting out their backoff. */
+    /** The app or the network came back: reconnect dropped relays now instead of waiting out their backoff. */
     fun foreground() = relays.values.forEach { it.reconnectNow() }
 
     /** App left: drop sockets nobody listens on (a wallet's notification stream keeps its relay up). */

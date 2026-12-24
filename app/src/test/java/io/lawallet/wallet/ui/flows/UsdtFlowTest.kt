@@ -208,6 +208,7 @@ class UsdtFlowTest : FlowTest() {
 
         tag("usdt-send-topup").performClick()
         waitForTag("usdt-topup-sheet")
+        waitForTag("qr-image") // drawn off the main thread: too early a shot catches the spinner
         shot("usdt_topup")
 
         // The top-up lands: the fee is quoted again and the warning goes.
@@ -281,6 +282,13 @@ class UsdtFlowTest : FlowTest() {
         swipe("usdt-withdraw-swipe")
         settle()
         assertTrue(tron.sent.isEmpty())
+    }
+
+    // regression: cc11bad fix(usdt): show the whole recipient on the send review
+    // Only its ends were shown: an address made to look alike couldn't be told apart.
+    @Test fun regression_cc11bad_theReviewShowsTheWholeRecipient() {
+        review()
+        waitForTagText("usdt-recipient", TokenNetwork.TRON.contract.chunked(4).joinToString(" "))
     }
 
     // regression: 31c765c fix(send): finish onchain and USDT sends on the app's scope and keep their result

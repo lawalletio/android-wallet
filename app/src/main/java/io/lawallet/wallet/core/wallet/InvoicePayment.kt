@@ -47,6 +47,9 @@ class InvoicePayment(val bolt11: String, private val amountMsat: Long? = null, v
     /** True when a retry must reuse this invoice: a try is unresolved and it can still be paid. */
     val reusable get() = asked != null && !expired
 
+    /** It was paid, or nobody could say it wasn't. */
+    val maybePaid get() = paid != null || asked != null
+
     suspend fun pay(wallet: Wallet): PayResult {
         check()?.let { return it }
         try {

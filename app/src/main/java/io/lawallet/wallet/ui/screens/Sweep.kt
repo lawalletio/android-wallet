@@ -69,6 +69,8 @@ import io.lawallet.wallet.core.ln.Bolt11
 import io.lawallet.wallet.core.nwc.NwcClient
 import io.lawallet.wallet.core.nwc.NwcException
 import io.lawallet.wallet.core.nwc.NwcUri
+import io.lawallet.wallet.core.wallet.InvoicePayment
+import io.lawallet.wallet.core.wallet.PaymentUnconfirmedException
 import io.lawallet.wallet.ui.LocalContainer
 import io.lawallet.wallet.ui.LocalNav
 import io.lawallet.wallet.ui.R0
@@ -153,16 +155,19 @@ internal class SweepRun(val from: RemoteWallet, val to: RemoteWallet) {
                 var stepDown = 1L
                 while (!paid && tries < MAX_TRIES && amt >= 1) {
                     val invoice = step(Step.Invoice(n, amt)) {
-                        (d.makeInvoice(amt * 1000, "Sweep from ${from.name}").invoice ?: error("No invoice from ${to.name}")).also { Bolt11.requireAmount(it, amt * 1000) }
+                        val made = d.makeInvoice(amt * 1000, "Sweep from ${from.name}").invoice ?: error("No invoice from ${to.name}")
+                        Bolt11.requireAmount(made, amt * 1000).raw
                     }
                     try {
-                        step(Step.Pay(n)) { s.payInvoice(invoice) }
+                        step(Step.Pay(n)) { InvoicePayment(invoice).pay(s) }
                         paid = true
                     } catch (e: Exception) {
                         if (e is CancellationException) throw e
-                        // A timeout may still have paid: trust the balance, not the error.
-                        val now = runCatching { s.getBalanceMsat() / 1000 }.getOrDefault(bal)
-                        if (now <= bal - amt) { paid = true; break }
+                        // An unclear error may still have paid. The balance can say it did, never that it didn't: without
+                        // that, another invoice could pay twice, so the sweep ends here.
+                        val now = runCatching { s.getBalanceMsat() / 1000 }.getOrNull()
+                        if (now != null && now <= bal - amt) { paid = true; break }
+                        if (e is PaymentUnconfirmedException) throw e
                         tries++
                         if (e !is NwcException && tries >= MAX_TRIES) throw e
                         if (tries >= MAX_TRIES) break
@@ -209,7 +214,7 @@ internal object Sweeps {
     var current: SweepRun? = null
     /** "Delete" on a wallet with funds sweeps it first; this is that wallet, until the sweep ends. */
     var deleteAfter: String? = null
-    /** Set when that sweep has finished: Home asks to delete the wallet on return. */
+    /** Set when that sweep has moved everything it could: Home asks to delete the wallet on return. */
     var deletePrompt: String? = null
 }
 
@@ -230,7 +235,11 @@ fun SweepScreen(fromId: String, toId: String) {
     // Sweeps start from Home's wallet list: going back reopens it there.
     val back = {
         if (run?.phase != SweepRun.Phase.Running) Sweeps.current = null
-        run?.takeIf { it.finished && it.from.id == Sweeps.deleteAfter }?.let { Sweeps.deletePrompt = it.from.id; Sweeps.deleteAfter = null }
+        run?.takeIf { it.finished && it.from.id == Sweeps.deleteAfter }?.let {
+            // Stopped or failed, the funds are still there.
+            if (it.phase == SweepRun.Phase.Done) Sweeps.deletePrompt = it.from.id
+            Sweeps.deleteAfter = null
+        }
         c.flow.revealWallets = true
         // Back to Home, not "back one": the auto-return and a Done tap can both fire, and a second plain pop
         // would pop Home itself and leave a blank screen.
@@ -388,6 +397,10 @@ private fun StepRow(r: SweepRun, s: SweepRun.StepState) {
 }
 
 @Composable
+private fun sweepError(e: Throwable?) =
+    if (e is PaymentUnconfirmedException) stringResource(R.string.pay_maybeSent) else payError(e, stringResource(R.string.sweep_failed))
+
+@Composable
 private fun Outcome(r: SweepRun) {
     val tone = LocalTone.current
     val ok = r.phase == SweepRun.Phase.Done && r.moved > 0
@@ -406,7 +419,7 @@ private fun Outcome(r: SweepRun) {
             ),
             style = LwType.Title,
         )
-        val sub = payError(r.error, stringResource(R.string.send_preview_paymentFailed)) ?: if (r.left > 0) stringResource(R.string.sweep_done_left, Currencies.formatSats(r.left)) else null
+        val sub = sweepError(r.error) ?: if (r.left > 0) stringResource(R.string.sweep_done_left, Currencies.formatSats(r.left)) else null
         if (sub != null) { Spacer(Modifier.height(4.dp)); MutedText(sub, align = TextAlign.Center, size = 13.sp) }
     }
 }

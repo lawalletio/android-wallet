@@ -7,6 +7,7 @@ import io.lawallet.wallet.core.nostr.Nip44
 import io.lawallet.wallet.core.nostr.NostrEvent
 import io.lawallet.wallet.core.nostr.randomBytes
 import io.lawallet.wallet.core.nostr.toHex
+import io.lawallet.wallet.core.store.Prefs
 import io.lawallet.wallet.core.wallet.Wallet
 import io.sentry.Sentry
 import io.sentry.SpanStatus
@@ -53,7 +54,8 @@ class NwcClient(val uri: NwcUri, http: OkHttpClient, private val infoTimeoutMs: 
     val clientPubkey: String get() = keys.pubkey
 
     private enum class Enc { NIP04, NIP44 }
-    private val infoLock = Mutex()
+    /** One lookup at a time per wallet and relay: whoever asks meanwhile (another client of this wallet too) gets its answer. */
+    private val infoLock = infoLocks.getOrPut(relay.url + uri.walletPubkey) { Mutex() }
     private val conversationKey by lazy { Nip44.conversationKey(keys, uri.walletPubkey) }
     private val nip04Secret by lazy { keys.sharedX(uri.walletPubkey) }
 
@@ -164,6 +166,7 @@ class NwcClient(val uri: NwcUri, http: OkHttpClient, private val infoTimeoutMs: 
                         if (!confirmed) throw RelayNoOkException() // the relay's silence, not (known to be) the wallet's
                         // A wallet that ignores us may be one we're speaking the wrong encryption to: ask again next time.
                         encryptionCache.remove(uri.walletPubkey)
+                        prefs?.setNwcEncryption(uri.walletPubkey, null)
                         throw NwcException("TIMEOUT", "The wallet did not answer in time")
                     }
                 val reply = json.decodeFromString(Response.serializer(), decrypt(ev.content, null))
@@ -181,10 +184,11 @@ class NwcClient(val uri: NwcUri, http: OkHttpClient, private val infoTimeoutMs: 
      * Reads the wallet's kind-13194 info event: nip44 when it advertises `nip44_v2`, else nip04. Only an answer is
      * cached (the event, or the relay's EOSE without one). No answer (relay down or flapping) guesses nip04 for this
      * request only: cached, that guess would talk nip04 to a nip44-only wallet for the rest of the process, and every
-     * request to it would go unanswered.
+     * request to it would go unanswered. What the event says also outlives the process ([prefs]).
      */
     private suspend fun encryption(): Enc = infoLock.withLock {
         encryptionCache[uri.walletPubkey]?.let { return it }
+        prefs?.nwcEncryption(uri.walletPubkey)?.let { saved -> Enc.entries.find { it.name == saved } }?.let { encryptionCache[uri.walletPubkey] = it; return it }
         val subId = "info-" + randomBytes(6).toHex()
         val msg = kotlinx.coroutines.coroutineScope {
             val first = async(start = CoroutineStart.UNDISPATCHED) {
@@ -204,7 +208,11 @@ class NwcClient(val uri: NwcUri, http: OkHttpClient, private val infoTimeoutMs: 
             }
         } ?: return Enc.NIP04.also { Trail.add("nwc", "info lookup unanswered, nip04 for now", error = true) }
         val tag = (msg as? Relay.Msg.Event)?.event?.tag("encryption")
-        (if (tag != null && tag.split(' ').contains("nip44_v2")) Enc.NIP44 else Enc.NIP04).also { encryptionCache[uri.walletPubkey] = it }
+        (if (tag != null && tag.split(' ').contains("nip44_v2")) Enc.NIP44 else Enc.NIP04).also {
+            encryptionCache[uri.walletPubkey] = it
+            // A relay without the event isn't the wallet's word: ask again in the next process.
+            if (msg is Relay.Msg.Event) prefs?.setNwcEncryption(uri.walletPubkey, it.name)
+        }
     }
 
     private fun encrypt(plain: String, enc: Enc) =
@@ -219,6 +227,11 @@ class NwcClient(val uri: NwcUri, http: OkHttpClient, private val infoTimeoutMs: 
     companion object {
         /** Per wallet pubkey: switching back to a wallet skips its kind-13194 lookup. */
         private val encryptionCache = java.util.concurrent.ConcurrentHashMap<String, Enc>()
+        private val infoLocks = java.util.concurrent.ConcurrentHashMap<String, Mutex>()
+        /** Where the negotiated encryption is kept between processes; set once by AppContainer. */
+        @Volatile internal var prefs: Prefs? = null
+        /** Tests: as a new process would start. */
+        internal fun forgetEncryptions() = encryptionCache.clear()
         val json = io.lawallet.wallet.core.apiJson
     }
 

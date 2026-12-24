@@ -2,6 +2,7 @@ package io.lawallet.wallet.ui.flows
 
 import io.lawallet.wallet.ui.Payload
 import io.lawallet.wallet.ui.Intents
+import io.lawallet.wallet.core.store.LockPrefs
 import io.lawallet.wallet.core.store.NfcAutoPay
 import io.lawallet.wallet.app.OnchainWallet
 import io.lawallet.wallet.core.btc.Chain
@@ -11,7 +12,9 @@ import io.lawallet.wallet.core.btc.WatchKind
 import io.lawallet.wallet.ui.screens.PayNetwork
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeRight
@@ -53,6 +56,28 @@ class SendFlowTest : FlowTest() {
         tag("swipe").performTouchInput { swipeRight(startX = left + 30f, endX = right - 5f) }
         waitForText("Payment sent")
         assertEquals(1, instance.wallet.requests.count { it == "pay_invoice" })
+    }
+
+    // TalkBack can't drag: its double tap is the button's click action.
+    @Test fun aScreenReaderConfirmsThePayment() {
+        launch()
+        sendTo(FakeInstance.invoice(1_000, "Coffee"))
+        waitForTag("swipe")
+        tag("swipe").performSemanticsAction(SemanticsActions.OnClick)
+        waitForText("Payment sent")
+        assertEquals(1, instance.wallet.requests.count { it == "pay_invoice" })
+    }
+
+    @Test fun aScreenReadersConfirmationStillAsksForThePaymentLock() {
+        c.prefs.setLock(LockPrefs(payments = true))
+        launch()
+        sendTo(FakeInstance.invoice(1_000, "Coffee"))
+        waitForTag("swipe")
+        tag("swipe").performSemanticsAction(SemanticsActions.OnClick)
+        val end = System.currentTimeMillis() + 1_500
+        waitUntil { System.currentTimeMillis() > end }
+        assertTrue("pay_invoice" !in instance.wallet.requests)
+        tag("swipe").assertExists()
     }
 
     @Test fun anInvoiceOverTheBalanceCannotBePaid() {

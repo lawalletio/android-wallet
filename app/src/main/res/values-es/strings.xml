@@ -145,6 +145,7 @@
     <string name="send_preview_description">Descripción</string>
     <string name="send_preview_expiresIn">Vence en %1$s</string>
     <string name="send_preview_expired">Esta factura venció. Pedí una nueva.</string>
+    <string name="receive_invoiceExpired">Esta factura venció sin que la pagaran.</string>
     <string name="send_preview_notEnoughBalance">Saldo insuficiente</string>
     <string name="send_amount_max">Máx</string>
     <string name="nfc_tap_wake_service">Abrir LaWallet para pagar facturas por NFC</string>
@@ -152,6 +153,7 @@
     <string name="slide_to_pay_title">Deslizar para pagar</string>
     <string name="slide_to_pay_body">Deslizá para confirmar un pago. Desactivalo para usar los botones Confirmar y Cancelar.</string>
     <string name="pay_unconfirmed">Puede que este pago se haya realizado, pero tu billetera todavía no lo confirmó. Revisá tu actividad. Si volvés a intentar, la app le pregunta primero a tu billetera para no pagarlo dos veces.</string>
+    <string name="pay_maybeSent">Puede que este pago se haya enviado, pero nadie lo confirmó. Revisá tu actividad antes de volver a pagar.</string>
     <string name="pay_wrongAmount">La factura no coincide con el monto que confirmaste, así que no se pagó.</string>
     <string name="send_preview_confirm">Confirmar pago</string>
     <string name="welcome_headline">Bienvenido a</string>
@@ -514,6 +516,7 @@
     <string name="usdt_settings_body">Cada red se consulta a través de un nodo. Ve tus direcciones, nunca tus claves.</string>
     <string name="usdt_settings_node">Nodo</string>
     <string name="usdt_settings_apiKey">API key</string>
+    <string name="usdt_settings_apiKey_clear">Quitar API key</string>
     <string name="usdt_settings_apiKey_body">Opcional. Una key de TronGrid sube su límite de pedidos.</string>
     <string name="usdt_settings_none">Ninguna</string>
     <string name="usdt_settings_invalid">Usá una URL https://</string>
@@ -823,6 +826,7 @@
     <string name="onchain_pj_head_done">Payjoin enviado</string>
     <string name="onchain_pj_head_fallback">Enviado como una transacción común</string>
     <string name="onchain_pj_head_error">No se pudo enviar</string>
+    <string name="onchain_pj_head_unclear">Puede que se haya enviado</string>
     <string name="onchain_pj_running_body">Vos y el receptor arman una sola transacción juntos, así la blockchain no puede mostrar quién le pagó a quién.</string>
     <string name="onchain_pj_done_body">Tus monedas y las del receptor salieron en una sola transacción: quien mire no puede saber quién le pagó a quién ni cuánto.</string>
     <string name="onchain_pj_fallback_body">Tu pago salió como una transacción común. %1$s</string>
@@ -910,6 +914,9 @@
     <string name="onchain_ms_cosigners">Cofirmantes</string>
     <string name="onchain_ms_cosignerN">Cofirmante %1$d</string>
     <string name="onchain_ms_addKey">Agregar clave de cofirmante</string>
+    <string name="onchain_ms_removeKey">Quitar clave de cofirmante</string>
+    <string name="onchain_ms_fewer">Menos firmas</string>
+    <string name="onchain_ms_more">Más firmas</string>
     <string name="onchain_ms_keyBody">Pegá o escaneá la clave que un firmante exporta para multisig (P2WSH, BIP-48), con su huella y ruta.</string>
     <string name="onchain_ms_keyField">[huella/48\'/0\'/0\'/2\']xpub…</string>
     <string name="onchain_ms_keyInvalid">Eso no es una clave de cofirmante</string>

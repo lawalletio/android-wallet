@@ -2,6 +2,7 @@
 
 package io.lawallet.wallet.ui.screens
 
+import io.lawallet.wallet.ui.components.clipboardText
 import androidx.compose.runtime.setValue
 import io.lawallet.wallet.ui.components.BtnSize
 import io.lawallet.wallet.ui.theme.LwShape
@@ -20,7 +21,6 @@ import io.lawallet.wallet.ui.components.LwField
 import io.lawallet.wallet.ui.components.Callout
 import io.lawallet.wallet.ui.components.IconDisc
 import io.lawallet.wallet.ui.components.SettingsSwitchRow
-import android.content.ClipboardManager
 import android.os.Build
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
@@ -585,7 +585,7 @@ fun ImportOnchainWalletScreen() {
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 LwButton(stringResource(R.string.onchain_import_paste), {
-                    context.getSystemService(ClipboardManager::class.java).primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()?.trim()?.let {
+                    context.clipboardText()?.let {
                         text = TextFieldValue(it, TextRange(it.length))
                     }
                 }, Modifier.weight(1f).testTag("onchain-paste"), BtnVariant.Glass, size = BtnSize.Md, icon = L.drawable.lucide_ic_clipboard_paste)

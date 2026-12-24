@@ -143,6 +143,7 @@
     <string name="send_preview_description">Description</string>
     <string name="send_preview_expiresIn">Expires in %1$s</string>
     <string name="send_preview_expired">This invoice expired. Ask for a new one.</string>
+    <string name="receive_invoiceExpired">This invoice expired before it was paid.</string>
     <string name="send_preview_notEnoughBalance">Not enough balance</string>
     <string name="send_amount_max">Max</string>
     <string name="nfc_tap_wake_service">Open LaWallet to pay tapped invoices</string>
@@ -150,6 +151,7 @@
     <string name="slide_to_pay_title">Slide to pay</string>
     <string name="slide_to_pay_body">Swipe to confirm a payment. Turn it off to use Confirm and Cancel buttons instead.</string>
     <string name="pay_unconfirmed">This payment may have gone through, but your wallet hasn\'t confirmed it. Check your activity. If you try again, the app asks your wallet first so it isn\'t paid twice.</string>
+    <string name="pay_maybeSent">This payment may have gone out, but nobody confirmed it. Check your activity before you pay again.</string>
     <string name="pay_wrongAmount">The invoice doesn\'t match the amount you confirmed, so it wasn\'t paid.</string>
     <string name="send_preview_confirm">Confirm payment</string>
     <string name="welcome_headline">Welcome to</string>
@@ -510,6 +512,7 @@
     <string name="usdt_settings_body">Each network is reached through a node. It sees your addresses, never your keys.</string>
     <string name="usdt_settings_node">Node</string>
     <string name="usdt_settings_apiKey">API key</string>
+    <string name="usdt_settings_apiKey_clear">Remove API key</string>
     <string name="usdt_settings_apiKey_body">Optional. A TronGrid key raises its rate limit.</string>
     <string name="usdt_settings_none">None</string>
     <string name="usdt_settings_invalid">Use an https:// URL</string>
@@ -821,6 +824,7 @@
     <string name="onchain_pj_head_done">Payjoin sent</string>
     <string name="onchain_pj_head_fallback">Sent as a regular transaction</string>
     <string name="onchain_pj_head_error">Couldn\'t send</string>
+    <string name="onchain_pj_head_unclear">It may have been sent</string>
     <string name="onchain_pj_running_body">You and the receiver are building one transaction together, so the blockchain can\'t show who paid whom.</string>
     <string name="onchain_pj_done_body">Your coins and the receiver\'s went out in one transaction: anyone watching can\'t tell who paid whom, or how much.</string>
     <string name="onchain_pj_fallback_body">Your payment went out as a regular transaction. %1$s</string>
@@ -907,6 +911,9 @@
     <string name="onchain_ms_cosigners">Cosigners</string>
     <string name="onchain_ms_cosignerN">Cosigner %1$d</string>
     <string name="onchain_ms_addKey">Add cosigner key</string>
+    <string name="onchain_ms_removeKey">Remove cosigner key</string>
+    <string name="onchain_ms_fewer">Fewer signatures</string>
+    <string name="onchain_ms_more">More signatures</string>
     <string name="onchain_ms_keyBody">Paste or scan the key a signer exports for multisig (P2WSH, BIP-48), with its fingerprint and path.</string>
     <string name="onchain_ms_keyField">[fingerprint/48\'/0\'/0\'/2\']xpub…</string>
     <string name="onchain_ms_keyInvalid">That isn\'t a cosigner key</string>

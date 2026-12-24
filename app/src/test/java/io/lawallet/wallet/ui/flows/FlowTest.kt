@@ -76,10 +76,19 @@ abstract class FlowTest {
         io.lawallet.wallet.core.diag.Trail.open(java.nio.file.Files.createTempDirectory("trail").toFile(), "flow test")
         // Screens prompt for the device lock through a FragmentActivity, as MainActivity is.
         shadowOf(context.packageManager).addActivityIfNotPresent(ComponentName(context, FragmentActivity::class.java))
-        scenario = ActivityScenario.launch(FragmentActivity::class.java).onActivity {
-            c.activityBridge.activity = it
-            it.setContent { LaWalletRoot(c) }
-        }
+        scenario = ActivityScenario.launch(FragmentActivity::class.java).onActivity(::show)
+    }
+
+    // One call site for both: saved state is keyed by where in the code it's composed.
+    private fun show(activity: FragmentActivity) {
+        c.activityBridge.activity = activity
+        activity.setContent { LaWalletRoot(c) }
+    }
+
+    /** Android recreates the activity (font size, language, dark mode): screens come back from their saved state. */
+    protected fun recreate() {
+        scenario!!.recreate().onActivity(::show)
+        rule.waitForIdle()
     }
 
     /**

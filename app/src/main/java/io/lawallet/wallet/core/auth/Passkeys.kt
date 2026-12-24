@@ -40,7 +40,12 @@ class PasskeyException(val kind: String, message: String) : Exception(message)
  * Passkeys via Credential Manager with the WebAuthn PRF extension — the same derivation as the
  * web (passkey-prf.ts), so a passkey made on the web logs in here to the same account.
  */
-class Passkeys(private val api: () -> LaWalletApi, private val rpId: () -> String) {
+class Passkeys(
+    private val api: () -> LaWalletApi,
+    private val rpId: () -> String,
+    /** The system's passkeys; tests pass a fake provider. */
+    private val manager: (Activity) -> CredentialManager = { CredentialManager.create(it) },
+) {
     data class Identity(val secretHex: String, val credentialId: String)
 
     private val b64u = Base64.getUrlEncoder().withoutPadding()
@@ -61,7 +66,7 @@ class Passkeys(private val api: () -> LaWalletApi, private val rpId: () -> Strin
             }
         }.toString()
         val result = try {
-            CredentialManager.create(activity).getCredential(activity, GetCredentialRequest(listOf(GetPublicKeyCredentialOption(request))))
+            manager(activity).getCredential(activity, GetCredentialRequest(listOf(GetPublicKeyCredentialOption(request))))
         } catch (e: Exception) {
             throw translate(e)
         }
@@ -89,7 +94,7 @@ class Passkeys(private val api: () -> LaWalletApi, private val rpId: () -> Strin
             putJsonObject("prf") { putJsonObject("eval") { put("first", b64u.encodeToString(PasskeyPrf.salt())) } }
         }))
         val created = try {
-            CredentialManager.create(activity).createCredential(activity, CreatePublicKeyCredentialRequest(withPrf.toString())) as CreatePublicKeyCredentialResponse
+            manager(activity).createCredential(activity, CreatePublicKeyCredentialRequest(withPrf.toString())) as CreatePublicKeyCredentialResponse
         } catch (e: Exception) {
             throw translate(e)
         }

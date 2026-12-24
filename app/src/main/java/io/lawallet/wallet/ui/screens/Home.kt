@@ -564,7 +564,7 @@ private fun RowScope.OdometerWheel(digit: Int, index: Int, size: TextUnit, lette
 fun RelayBadge(hasCached: Boolean, error: String, onRetry: () -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box(Modifier.clickable { open = true }.testTag("relay-badge")) {
-        if (hasCached) LwIcon(L.drawable.lucide_ic_wifi_off, size = 14.dp, tint = Lw.Danger)
+        if (hasCached) LwIcon(L.drawable.lucide_ic_wifi_off, size = 14.dp, tint = Lw.Danger, contentDescription = stringResource(R.string.shared_relay_offline))
         else Box(Modifier.glass(CircleShape, GlassLevel.Thin, tint = Lw.Danger.copy(alpha = 0.18f)).padding(horizontal = 8.dp, vertical = 2.dp)) { Txt(stringResource(R.string.shared_relay_offline), size = 11.sp, color = Lw.Danger) }
     }
     if (open) LwAlertDialog(

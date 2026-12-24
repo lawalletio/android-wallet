@@ -216,6 +216,18 @@ class WalletRepositoryTest {
         assertEquals(20_000L, h.wallet.balance.value)
     }
 
+    /** Opening Home right after the wallet connected doesn't read the list a second time; after a payment it does. */
+    @Test fun openingHomeSharesTheListTheConnectionJustRead() = runBlocking {
+        val (f, _) = fakeWallet()
+        listening(f)
+        fun lists() = f.requests.count { it == "list_transactions" }
+        eventually { lists() == 2 } // the activity, and the catch-up of missed payments
+        h.wallet.refreshActivityIfOld()
+        assertEquals(2, lists())
+        h.wallet.refreshActivity()
+        assertEquals(3, lists())
+    }
+
     // regression: 1a9e469 fix(relay): subscribe again when the relay closes a subscription
     @Test fun regression_1a9e469_notificationsComeBackAfterTheRelayClosesThem() {
         val (f, _) = fakeWallet()

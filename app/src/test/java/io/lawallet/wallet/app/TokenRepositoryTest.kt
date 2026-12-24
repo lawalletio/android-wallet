@@ -73,6 +73,44 @@ class TokenRepositoryTest {
         assertTrue(topUp.inferred)
     }
 
+    @Test fun inBackgroundOnlyAChangedBalanceReadsTheActivity() = runBlocking {
+        var lookups = 0
+        chain.duringHistory = { lookups++ }
+        repo.refresh(w.id)
+        repo.background = true
+        repo.refresh(w.id)
+        assertEquals(1, lookups)
+        assertTrue(!repo.state(w.id).syncing)
+        chain.txs += incoming("new", 1_000_000)
+        chain.usdt += 1_000_000
+        repo.refresh(w.id)
+        assertEquals(2, lookups)
+        assertEquals("new", repo.state(w.id).txs.single().txid)
+    }
+
+    @Test fun comingBackToTheFrontSyncsAtOnce() {
+        var lookups = 0
+        chain.duringHistory = { lookups++ }
+        // Synced already: a wallet that isn't gets a sync of its own when it's added, on top of the poll's.
+        runBlocking { repo.refresh(w.id) }
+        repo.start()
+        eventually { lookups == 2 }
+        repo.background = true
+        repo.start()
+        eventually { lookups == 3 }
+        repo.stop()
+    }
+
+    @Test fun aNetworksClientIsKeptUntilItsNodeChanges() {
+        var made = 0
+        repo.chainFactory = { _, _, _ -> made++; chain }
+        repeat(3) { repo.chain(TokenNetwork.TRON) }
+        assertEquals(1, made)
+        store.setRpc(TokenNetwork.TRON, "https://node.example")
+        repo.chain(TokenNetwork.TRON)
+        assertEquals(2, made)
+    }
+
     @Test fun aSendShowsPendingThenSettles() = runBlocking {
         chain.usdt = 10_000_000
         chain.native = BigInteger.valueOf(10_000_000)

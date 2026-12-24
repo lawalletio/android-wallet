@@ -9,6 +9,8 @@ import io.lawallet.wallet.core.nostr.Keys
 import io.lawallet.wallet.testing.FakeInstance
 import io.lawallet.wallet.testing.TestContainer
 import io.lawallet.wallet.testing.loginThrowaway
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -29,6 +31,8 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
+import kotlin.coroutines.CoroutineContext
+import java.util.concurrent.CopyOnWriteArrayList
 
 @RunWith(AndroidJUnit4::class)
 @Config(application = Application::class)
@@ -63,6 +67,76 @@ class SessionTest {
         withTimeout(5_000) { restarted.session.auth.first { it == AuthState.LoggedIn } }
         withTimeout(5_000) { restarted.session.signer.first { it != null } }
         assertEquals(keys.pubkey, restarted.session.signer.value?.pubkey)
+    }
+
+    private fun meAnswers(status: Int) { instance.answer = { if (it.path == "/api/users/me" || it.path == "/api/jwt") instance.error(status, "no") else null } }
+
+    // The key is wiped only when the instance says this account is no longer welcome, not when it is down.
+    @Test fun aRestartSignsOutOnlyWhenTheInstanceRefusesTheAccount() = runBlocking<Unit> {
+        fun asked() = instance.requests.count { it.path == "/api/users/me" }
+        val keys = container().loginThrowaway()
+        val before = asked()
+        meAnswers(500)
+        val down = container()
+        withTimeout(5_000) { while (asked() == before) delay(10) } // the start's own check
+        repeat(3) { assertTrue(runCatching { down.session.refreshMe() }.isFailure) } // answered after it, so it's been dealt with
+        assertEquals(AuthState.LoggedIn, down.session.auth.value)
+        assertEquals(keys.secretHex, down.session.secretHex())
+
+        meAnswers(403)
+        val refused = container()
+        withTimeout(5_000) { while (refused.prefs.signerSecretBlob != null) delay(10) }
+        withTimeout(5_000) { refused.session.auth.first { it == AuthState.LoggedOut } }
+        assertNull(refused.session.secretHex())
+        assertNull(refused.prefs.loginMethod)
+    }
+
+    // A Keystore that can't open the key right now: ask to sign in, but don't throw the wrapped key away.
+    @Test fun aKeyThatCannotBeOpenedIsNotWiped() = runBlocking<Unit> {
+        val c = container()
+        c.loginThrowaway()
+        c.prefs.signerSecretBlob = "damaged"
+        val restarted = container()
+        withTimeout(5_000) { restarted.session.auth.first { it == AuthState.LoggedOut } }
+        assertNull(restarted.session.signer.value)
+        assertEquals("damaged", restarted.prefs.signerSecretBlob)
+    }
+
+    @Test fun aRefusedLoginLeavesTheAccountThatWasThere() = runBlocking<Unit> {
+        val c = container()
+        val keys = c.loginThrowaway()
+        val stored = c.prefs.signerSecretBlob
+        meAnswers(403)
+        assertTrue(runCatching { c.session.loginWithSecret(FakeInstance.throwawaySecret(), "passkey") }.isFailure)
+        assertEquals(keys.secretHex, c.session.secretHex())
+        assertEquals(stored to "nsec", c.prefs.signerSecretBlob to c.prefs.loginMethod)
+    }
+
+    // Saved blind, it would replace a profile nobody has read with only what was edited, or sign another account's.
+    @Test fun aProfileIsNotPublishedUnreadNorByAnotherKey() = runBlocking<Unit> {
+        val c = container()
+        assertEquals("Not signed in", runCatching { c.session.saveProfile(mapOf("name" to "Ana")) }.exceptionOrNull()?.message)
+        c.loginThrowaway()
+        assertEquals("Profile not loaded", runCatching { c.session.saveProfile(mapOf("name" to "Ana")) }.exceptionOrNull()?.message)
+        c.session.logout()
+        instance.accountPubkey = Keys.generate().pubkey
+        c.loginThrowaway()
+        assertEquals("This key can't sign the account's profile", runCatching { c.session.saveProfile(mapOf("name" to "Ana")) }.exceptionOrNull()?.message)
+    }
+
+    @Test fun openingHomeDoesNotAskForTheAccountTheStartJustRead() = runBlocking<Unit> {
+        fun asked() = instance.requests.count { it.path == "/api/users/me" }
+        val c = container()
+        c.loginThrowaway()
+        val before = asked()
+        c.session.refreshMeIfOld()
+        assertEquals(before, asked())
+        c.session.refreshMe()
+        assertEquals(before + 1, asked())
+        // A failed read doesn't count.
+        instance.close()
+        assertTrue(runCatching { c.session.refreshMe() }.isFailure)
+        assertTrue(runCatching { c.session.refreshMeIfOld() }.isFailure)
     }
 
     @Test fun logoutClearsTheKeyAndTheSession() = runBlocking<Unit> {
@@ -264,6 +338,24 @@ class SessionTest {
         meAnsweredAfter(c) { c.session.switchInstance(other.url) }
         assertEquals("other@${other.server.hostName}", c.session.me.value?.lightningAddress)
         assertTrue(c.prefs.secretCached("me")!!.contains("other@"))
+    }
+
+    // regression: e38ba52 fix(session): create what the start uses before starting it
+    @Test fun regression_e38ba52_theKeyRestoredWhileTheSessionIsStillBeingBuiltLoadsItsProfile() = runBlocking<Unit> {
+        container().loginThrowaway()
+        val main = Thread.currentThread()
+        // Whatever the constructor launches gets time to finish before the constructor goes on.
+        val slowStart = object : CoroutineDispatcher() {
+            override fun dispatch(context: CoroutineContext, block: Runnable) {
+                Dispatchers.Default.dispatch(context, block)
+                if (Thread.currentThread() === main) Thread.sleep(200)
+            }
+        }
+        val escaped = CopyOnWriteArrayList<Throwable>()
+        val scope = CoroutineScope(SupervisorJob() + slowStart + CoroutineExceptionHandler { _, e -> escaped += e }).also { scopes += it }
+        val c = TestContainer.create(context, instance, scope)
+        withTimeout(5_000) { c.session.accountPubkey.first { it != null } }
+        assertEquals(emptyList<Throwable>(), escaped)
     }
 
     private companion object {

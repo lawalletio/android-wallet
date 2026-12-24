@@ -65,7 +65,13 @@ class TokenRepository(context: Context, private val store: TokenStore, private v
 
     /** How a network's client is made; tests swap in a fake. */
     var chainFactory: (TokenNetwork, String, String?) -> TokenChain = { n, rpc, key -> n.chain(rpc, key, http) }
-    fun chain(n: TokenNetwork): TokenChain = chainFactory(n, store.rpc(n).value, store.apiKey(n).value)
+    private val chains = java.util.concurrent.ConcurrentHashMap<TokenNetwork, Pair<List<String?>, TokenChain>>()
+    /** [n]'s client, kept (with what it has cached) until its node or key changes. */
+    fun chain(n: TokenNetwork): TokenChain {
+        val rpc = store.rpc(n).value
+        val key = store.apiKey(n).value
+        return chains.compute(n) { _, now -> now?.takeIf { it.first == listOf(rpc, key) } ?: (listOf(rpc, key) to chainFactory(n, rpc, key)) }!!.second
+    }
 
     private val _states = MutableStateFlow(store.wallets.value.associate { it.id to load(it.id) })
     val states: StateFlow<Map<String, TokenState>> = _states
@@ -113,8 +119,11 @@ class TokenRepository(context: Context, private val store: TokenStore, private v
     }
 
     fun start() {
+        // Back in front: sync now, not when the slow poll comes round.
+        val resumed = background
         background = false
-        if (loop?.isActive == true) return
+        if (loop?.isActive == true && !resumed) return
+        loop?.cancel()
         loop = scope.launch {
             while (true) {
                 refreshAll()
@@ -136,6 +145,12 @@ class TokenRepository(context: Context, private val store: TokenStore, private v
             try {
                 val chain = chain(w.network)
                 val bal = chain.balances(w.address)
+                // In background the balance tells whether there's anything to look up.
+                // ponytail: money in and out between two polls that adds up to nothing waits for the app to open.
+                if (background && before.synced && bal.usdt == before.usdt && bal.native == before.native && before.txs.none { it.state == TxState.PENDING }) {
+                    set(id) { it.copy(syncing = false, error = null) }
+                    return
+                }
                 val fees = runCatching { chain.feeModel(w.address) }.getOrElse { if (it is CancellationException) throw it; before.fees }
                 val hist = chain.history(w.address, before.cursor)
                 val pending = before.txs.filter { it.state == TxState.PENDING }.associate { tx ->
