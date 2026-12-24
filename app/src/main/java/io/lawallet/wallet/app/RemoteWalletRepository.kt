@@ -35,12 +35,14 @@ class RemoteWalletRepository(
     fun cache(list: List<RemoteWallet>) = prefs.setCached(KEY, listSer, list)
 
     /**
-     * [created] into the cached list (the old primary steps down when it takes over). With no list yet the whole one is
-     * read: on its own it would pass for the account's only wallet.
+     * [created] into the cached list (the old primary steps down when it takes over), and as it stands there. With no
+     * list yet the whole one is read: on its own it would pass for the account's only wallet. So it is when none is the
+     * primary, for [fetch] to pick one.
      */
-    suspend fun upsert(created: RemoteWallet) {
-        val others = (cached ?: run { fetch(); return }).filter { it.id != created.id }
-        cache(others.map { if (created.isDefault) it.copy(isDefault = false) else it } + created)
+    suspend fun upsert(created: RemoteWallet): RemoteWallet {
+        val list = cached?.filter { it.id != created.id }?.map { if (created.isDefault) it.copy(isDefault = false) else it }?.plus(created)?.also(::cache)
+        val now = if (list == null || needsPrimary(list)) fetch() else list
+        return now?.find { it.id == created.id } ?: created
     }
 
     /** Re-reads the list, fixes the primary and caches it; null when LaWallet can't be reached. */

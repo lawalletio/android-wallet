@@ -304,8 +304,7 @@ internal fun addWalletOptimistic(c: AppContainer, appContext: android.content.Co
         runCatching { create(isDefault) }.onSuccess { made ->
             // Named while it was being set up: the card keeps that name (local first) and LaWallet gets it after.
             val wanted = c.flow.pendingWallet.value?.takeIf { it.key == pending.key && it.renamed }?.name
-            val created = if (wanted != null) made.copy(name = wanted) else made
-            c.remoteWallets.upsert(created)
+            val created = c.remoteWallets.upsert(if (wanted != null) made.copy(name = wanted) else made).let { if (wanted != null) it.copy(name = wanted) else it }
             // Routed before the card turns real, so it never flickers unselected in between.
             if (link != null) runCatching { c.session.api.value.routeAddressToWallet(link, created.id) }.onSuccess { c.wallet.refreshAddresses() }
             c.flow.pendingWallet.update { p -> if (p?.key == pending.key) p.copy(created = created) else p }
