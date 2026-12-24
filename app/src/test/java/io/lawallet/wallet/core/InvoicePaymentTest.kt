@@ -109,6 +109,29 @@ class InvoicePaymentTest {
         assertSame(failed, assertThrows(NwcException::class.java) { payment().go(Scripted(failed, nwc("NOT_FOUND"))) })
     }
 
+    // regression: 26e7edf fix(payments): only take a payment as not made when the wallet says it has none
+    @Test fun regression_26e7edf_aLookupThatFailsDoesNotSayThePaymentWasNotMade() {
+        for (pay in listOf("NETWORK", "INTERNAL", "OTHER")) for (lookup in listOf("NOT_IMPLEMENTED", "NETWORK", "INTERNAL")) {
+            val w = Scripted(nwc(pay), nwc(lookup))
+            val p = payment()
+            assertThrows("$pay, $lookup", PaymentUnconfirmedException::class.java) { p.go(w) }
+            assertTrue("a retry pays the same invoice, never a new one", p.reusable)
+        }
+        val e = nwc("INTERNAL")
+        val p = payment()
+        assertSame("its own word that there is none", e, assertThrows(NwcException::class.java) { p.go(Scripted(e, nwc("NOT_FOUND"))) })
+        assertFalse(p.maybePaid)
+    }
+
+    @Test fun regression_26e7edf_closingAPluginsCodePromptIsNotAPayment() {
+        val e = nwc("CANCELLED")
+        val w = Scripted(e, nwc("NOT_IMPLEMENTED"))
+        val p = payment()
+        assertSame(e, assertThrows(NwcException::class.java) { p.go(w) })
+        assertFalse(p.maybePaid)
+        assertEquals(listOf("pay_invoice"), w.calls)
+    }
+
     @Test fun anExpiredInvoiceIsReplacedOnlyOnceTheWalletSaysItNeverPaidIt() = runBlocking {
         val w = Scripted(nwc("TIMEOUT"), nwc("NOT_IMPLEMENTED"))
         val p = payment(expiry = 0)
