@@ -87,7 +87,7 @@ class RemoteWalletsFlowTest : FlowTest() {
         assertEquals("relay.wallet.example", instance.remoteWallets.last().name)
         assertEquals(uri, instance.connections[instance.remoteWallets.last().id])
         assertTrue(wallet("w1")!!.isDefault)
-        assertEquals(listOf("Main", "relay.wallet.example"), c.remoteWallets.cached!!.map { it.name })
+        waitUntil { c.remoteWallets.cached?.map { it.name } == listOf("Main", "relay.wallet.example") }
     }
 
     // regression: 3244c0f fix(wallets): don't make a new wallet the primary before the list is known

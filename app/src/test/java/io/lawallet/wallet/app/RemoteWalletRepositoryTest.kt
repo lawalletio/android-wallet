@@ -64,6 +64,15 @@ class RemoteWalletRepositoryTest {
         assertTrue(c.remoteWallets.cached!!.single().isDefault)
     }
 
+    // regression: d2a5ba0 fix(wallets): make the first wallet the primary even when the list lands while it's being made
+    @Test fun regression_d2a5ba0_theFirstWalletOfAnEmptyListIsThePrimary() = onInstance { c ->
+        val made = RemoteWallet("made", "Coffee")
+        c.remoteWallets.cache(emptyList())
+        instance.remoteWallets = listOf(made)
+        assertTrue(c.remoteWallets.upsert(made).isDefault)
+        assertTrue(instance.remoteWallets.single().isDefault)
+    }
+
     // ---- nextPrimary: when the primary is paused or deleted, the last-selected wallet that's still active takes over ----
 
     @Test fun latestActivePastPrimaryWins() {
