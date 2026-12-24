@@ -1,5 +1,6 @@
 package io.lawallet.wallet.ui.flows
 
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import io.lawallet.wallet.app.FlowStore
@@ -105,6 +106,39 @@ class PaymentRunFlowTest : FlowTest() {
         chain.hold!!.complete(Unit)
         eventually { c.swaps.payins.value["s1"]?.txid == "fake-tx-1" }
         assertEquals(1, chain.sent.size)
+    }
+
+    /** Pay, then back before the screen was drawn again: the order stays, and so does its payment. */
+    private fun backRightAfterPaying() {
+        waitUntil { runCatching { tag("cashout-pay").assertIsEnabled() }.isSuccess }
+        rule.mainClock.autoAdvance = false
+        tag("cashout-pay").performClick()
+        back()
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+        tag("cashout-pay").assertExists()
+        assertTrue("POST /api/wallet/swaps/s1/cancel" !in instance.paths())
+    }
+
+    // regression: a4bf17b fix(cashout): don't cancel an order that was just paid
+    @Test fun regression_a4bf17b_backRightAfterPayingKeepsTheOrder() {
+        wallet.holdPayments = true
+        c.flow.cashOut = FlowStore.CashOut(account, 1_000.0, order = order(FakeInstance.invoice(1_000)))
+        open(R0.CASHOUT_REVIEW)
+        waitForTag("cashout-pay")
+        backRightAfterPaying()
+    }
+
+    // regression: a4bf17b fix(cashout): don't cancel an order that was just paid
+    @Test fun regression_a4bf17b_backRightAfterPayingInUsdtKeepsTheOrder() {
+        val chain = FakeTokenChain.of(TokenNetwork.POLYGON).apply { usdt = 50_000_000; native = BigInteger.TEN.pow(18); hold = CompletableDeferred() }
+        val w = c.tokens.add(TokenWallet(name = "Dollars", network = TokenNetwork.POLYGON, address = "0x7E5F4552091A69125d5DfCb7b8C2659029395Bdf", createdAt = 0), TokenStore.KEY + "00".repeat(31) + "01")
+        runBlocking { c.tokenWallets.refresh(w.id) }
+        c.flow.cashOut = FlowStore.CashOut(account, 1_000.0, order = order(network = "polygon"), usdtWallet = w.id)
+        open(R0.CASHOUT_REVIEW)
+        waitForTag("cashout-pay")
+        backRightAfterPaying()
+        waitUntil { chain.sent.isNotEmpty() }
     }
 
     @Test fun regression_d625af8_aWithdrawIsAskedOnce() {
