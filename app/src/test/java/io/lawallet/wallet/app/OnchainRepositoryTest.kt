@@ -121,6 +121,18 @@ class OnchainRepositoryTest {
         assertTrue(repo.state(w.id)!!.txs.none { !it.incoming })
     }
 
+    // regression: c62c6b5 fix(onchain): try a failed sync again instead of waiting for the wallet to change
+    // The server refused the first scan of a wallet nobody has paid yet: no status change would ever come for it.
+    @Test fun regression_c62c6b5_aFailedSyncIsTriedAgain() = runBlocking {
+        server.genesis()
+        server.failing += "blockchain.scripthash.get_history"
+        val w = store.add(OnchainWallet(name = "Savings", script = ScriptType.P2WPKH, words = 12), words.joinToString(" "))
+        val repo = repo()
+        until("failed") { repo.state(w.id)?.error != null }
+        server.failing.clear()
+        until("synced") { repo.state(w.id)?.let { it.balance?.total == 0L && it.error == null && !it.syncing } == true }
+    }
+
     // regression: e7cc309 fix(onchain): date a watched address's transactions by their block
     // Every transaction of a watched address was dated when it was last synced.
     @Test fun regression_e7cc309_aWatchedAddressDatesItsTransactionsByTheirBlock() = runBlocking {
