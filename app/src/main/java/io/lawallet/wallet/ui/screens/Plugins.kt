@@ -454,13 +454,14 @@ fun PluginAddScreen(url: String) {
     confirm?.let { p ->
         InstallSheet(p, installing, { confirm = null }) {
             installing = true
+            val update = installed.any { it.id == p.manifest.id && it.candidate.source == p.source } // it keeps its session
             c.scope.launch {
                 runCatching { c.plugins.install(p) }
                     .onSuccess {
                         confirm = null
                         nav.popBackStack(R0.PLUGINS, inclusive = false)
                         // Signing in opens over the list (AppNav shows the request).
-                        if (it.manifest.permissions.webLogin != null && it.enabled) signIn(c, context, it.manifest)
+                        if (!update && it.manifest.permissions.webLogin != null && it.enabled) signIn(c, context, it.manifest)
                     }
                     .onFailure { e -> context.toastError(e, failed) }
                 installing = false
