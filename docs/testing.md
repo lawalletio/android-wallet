@@ -61,7 +61,7 @@ own `MainActivity` with an intent, and `go(route)` opens a screen over Home. Wai
 ./gradlew koverXmlReportDebug     # the same, for scripts
 ```
 
-The floor is 85% of lines, a point under the 86.3% measured in December 2026 (it moves by a few tenths between runs). It is
+The floor is 89% of lines, over a point under the 90.5% measured in December 2026 (it moves by a few tenths between runs). It is
 there so coverage doesn't drop: raise it when new tests lift the total, never lower it to get a PR through.
 
 ## Screenshots
