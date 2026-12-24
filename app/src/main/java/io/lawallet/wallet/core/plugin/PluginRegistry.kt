@@ -229,10 +229,10 @@ class PluginRegistry(context: Context, http: OkHttpClient, private val scope: Co
 
     /** Asks [id] who it's signed in as (Plugins screen, after a login). A plugin without `account()` shows nothing. */
     suspend fun refreshAccount(id: String) {
-        val sha = get(id)?.let { if (!it.enabled) return else it.sha256 } // turned off: its code doesn't run on its own
+        val sha = get(id)?.takeIf { it.enabled }?.sha256 ?: return // removed, or turned off: its code doesn't run on its own
         // A bundle without `account()` is asked once per process: each ask may start a JS engine just to learn that.
         val a = if (sha in noAccount) null else runCatching { json.decodeFromString(PluginAccount.serializer(), call(id, "account", 10_000)) }
-            .onFailure { if ((it as? io.lawallet.wallet.core.nwc.NwcException)?.code == "NOT_IMPLEMENTED" && sha != null) noAccount += sha }
+            .onFailure { if ((it as? io.lawallet.wallet.core.nwc.NwcException)?.code == "NOT_IMPLEMENTED") noAccount += sha }
             .getOrNull()
         if (get(id)?.sha256 != sha) return // removed or replaced while it answered
         // No answer keeps a known sign-out (only a login clears it); otherwise unknown.
