@@ -111,16 +111,28 @@ class PluginRegistry(context: Context, http: OkHttpClient, private val scope: Co
     /**
      * Downloads [c]'s bundle and installs it. An update from the same source keeps what the plugin stored (its login);
      * the same id from a *different* source starts clean, so a look-alike plugin can never read another's session.
+     * One removed while its update downloads stays removed.
      */
-    suspend fun install(c: PluginCandidate): InstalledPlugin = withContext(Dispatchers.IO) {
+    suspend fun install(c: PluginCandidate): InstalledPlugin {
+        val update = get(c.manifest.id) != null // before leaving the caller's thread: a removal from here on counts
+        return withContext(Dispatchers.IO) { download(c).let { store(c, it, update) }.also { if (c.iconUrl != null) fetchIcon(c) } }
+    }
+
+    private fun download(c: PluginCandidate): ByteArray {
         val url = c.mainUrl.toHttpUrlOrNull() ?: throw PluginSourceException("Bad bundle URL")
         if (!url.isHttps && !allowHttp) throw PluginSourceException("Plugins must be served over HTTPS")
-        val bytes = http.newCall(Request.Builder().url(url).build()).execute().use { r ->
+        return http.newCall(Request.Builder().url(url).build()).execute().use { r ->
             if (!r.isSuccessful) throw PluginSourceException("HTTP ${r.code}")
             r.bytesUpTo(MAX_BUNDLE) ?: throw PluginSourceException("Plugin is too large")
         }
+    }
+
+    /** Whole, or not at all: a removal or an off switch comes before or after it, never in between. */
+    @Synchronized
+    private fun store(c: PluginCandidate, bytes: ByteArray, update: Boolean): InstalledPlugin {
         val hash = sha256(bytes).toHex()
         val old = get(c.manifest.id)
+        if (update && old == null) throw PluginSourceException("${c.manifest.name} was removed")
         // Also when none is installed: whatever an earlier one under this id may have left isn't this one's to read.
         if (old?.candidate?.source != c.source) {
             wipe(c.manifest.id)
@@ -132,9 +144,8 @@ class PluginRegistry(context: Context, http: OkHttpClient, private val scope: Co
         val p = InstalledPlugin(c, hash, enabled = old?.enabled ?: true)
         save(_installed.value.filter { it.id != p.id } + p)
         Trail.add("plugin", "installed ${p.id} ${p.manifest.version}")
-        // Last: until the record matches the new file, the plugin can't start.
-        if (c.iconUrl == null) folder.resolve("icon").delete() else fetchIcon(c)
-        p
+        if (c.iconUrl == null) folder.resolve("icon").delete()
+        return p
     }
 
     /** Uninstalls [id] and wipes everything it stored (session, tokens, caches). */
@@ -144,6 +155,7 @@ class PluginRegistry(context: Context, http: OkHttpClient, private val scope: Co
     }
 
     /** Out of the list first, so nothing starts it again; then stopped, so nothing it still runs writes after the wipe. */
+    @Synchronized
     private fun wipe(id: String) {
         save(_installed.value.filter { it.id != id })
         unload(id)
@@ -170,6 +182,7 @@ class PluginRegistry(context: Context, http: OkHttpClient, private val scope: Co
         }
     }
 
+    @Synchronized
     fun setEnabled(id: String, on: Boolean) {
         if (!on) unload(id)
         save(_installed.value.map { if (it.id == id) it.copy(enabled = on) else it })

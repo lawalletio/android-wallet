@@ -248,11 +248,12 @@ private fun PluginActions(p: InstalledPlugin, onDismiss: () -> Unit) {
     }
     /** In the app's scope: closing the dialog doesn't stop it. */
     fun update(next: PluginCandidate) {
+        if (c.plugins.get(p.id) == null) return // removed while it was looked up
         busy = true
         c.scope.launch {
             runCatching { c.plugins.install(next) }
                 .onSuccess { context.toast(updated.format(it.manifest.name, it.manifest.version)); review = null }
-                .onFailure { context.toast(failed) }
+                .onFailure { if (c.plugins.get(p.id) != null) context.toast(failed) } // removed meanwhile: nothing failed
             busy = false
         }
     }
