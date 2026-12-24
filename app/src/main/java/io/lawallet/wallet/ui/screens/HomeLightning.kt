@@ -290,7 +290,7 @@ internal fun LightningPage(current: Boolean, intro: Boolean, anchors: HomePages)
     val forwardTo = picked?.takeIf { routed == null && (it.mode == "ALIAS" || it.mode == "PROXY_ALIAS") }?.redirect
     LaunchedEffect(picked?.remoteWalletId, picked?.mode) { if (routed != null && picked?.mode == "CUSTOM_NWC" && picked.remoteWalletId == routed) routed = null }
     val shownWallet = routed ?: picked?.takeIf { it.mode == "CUSTOM_NWC" && forwardTo == null }?.remoteWalletId
-    val unlinked = routed == null && picked != null && wallets != null && addressKind(picked, wallets) == AddressKind.IDLE
+    val unlinked = routed == null && picked != null && addressKind(picked, wallets) == AddressKind.IDLE
     val detached = forwardTo != null || unlinked
     // The wallet in use, shown as a pill in the balance label's place (none for a free or alias address): tap opens
     // the list, hold its menu; opening the list morphs it into that wallet's card.
