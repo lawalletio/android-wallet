@@ -120,13 +120,14 @@ class JsPluginTest {
     }
 
     // regression: 8ff823e fix(plugins): give up on a plugin stuck in a loop instead of waiting for it
-    @Test(timeout = 60_000) fun regression_8ff823e_aHungCallTimesOutAndABusyLoopStopsThePlugin() {
+    @Test fun regression_8ff823e_aHungCallTimesOutAndABusyLoopStopsThePlugin() {
         val stuck = CountDownLatch(1)
-        val p = plugin("hang" to { suspendCancellableCoroutine<Unit> { }; null }, "spin" to { stuck.await(); null }, "ok" to { null })
+        val p = plugin("hang" to { suspendCancellableCoroutine<Unit> { }; null }, "spin" to { stuck.await(10, TimeUnit.SECONDS); stuck.countDown(); null }, "ok" to { null })
         assertEquals("TIMEOUT", code { p.call("hang", JsonArray(emptyList()), 300) })
         assertFalse("only waiting: its thread is free", p.dead)
         assertEquals("null", p.go("ok"))
         assertEquals("TIMEOUT", code { p.call("spin", JsonArray(emptyList()), 300) })
+        assertEquals("the call gave up, the plugin didn't", 1L, stuck.count)
         assertTrue(p.dead)
         assertEquals("INTERNAL", code { p.call("ok", JsonArray(emptyList()), 300) })
         stuck.countDown()
