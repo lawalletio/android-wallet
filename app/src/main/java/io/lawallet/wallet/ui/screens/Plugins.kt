@@ -233,6 +233,7 @@ private fun PluginActions(p: InstalledPlugin, onDismiss: () -> Unit) {
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     var confirmRemove by remember { mutableStateOf(false) }
+    var review by remember { mutableStateOf<PluginCandidate?>(null) } // an update that asks for more than the user agreed to
     val upToDate = stringResource(R.string.plugins_up_to_date, p.manifest.name)
     val updated = stringResource(R.string.plugins_updated)
     val failed = stringResource(R.string.plugins_install_failed)
@@ -245,6 +246,17 @@ private fun PluginActions(p: InstalledPlugin, onDismiss: () -> Unit) {
         )
         return
     }
+    /** In the app's scope: closing the dialog doesn't stop it. */
+    fun update(next: PluginCandidate) {
+        busy = true
+        c.scope.launch {
+            runCatching { c.plugins.install(next) }
+                .onSuccess { context.toast(updated.format(it.manifest.name, it.manifest.version)); review = null }
+                .onFailure { context.toast(failed) }
+            busy = false
+        }
+    }
+    review?.let { next -> InstallSheet(next, busy, { review = null }) { update(next) }; return }
     // Asked again on open: the session can change while the screen sits (a login elsewhere, a token that expired).
     LaunchedEffect(p.id) { c.plugins.refreshAccount(p.id) }
     LwAlertDialog(
@@ -289,11 +301,15 @@ private fun PluginActions(p: InstalledPlugin, onDismiss: () -> Unit) {
                     scope.launch {
                         runCatching {
                             val src = PluginSource.parse(p.candidate.source) ?: error("bad source")
-                            val next = c.plugins.resolver.resolve(src).find { it.manifest.id == p.id } ?: error("gone")
-                            if (next.manifest.version == p.manifest.version && next.ref == p.candidate.ref) null else c.plugins.install(next)
-                        }.onSuccess { context.toast(it?.let { n -> updated.format(n.manifest.name, n.manifest.version) } ?: upToDate) }
-                            .onFailure { context.toast(failed) }
-                        busy = false
+                            c.plugins.resolver.resolve(src).find { it.manifest.id == p.id } ?: error("gone")
+                        }.onSuccess { next ->
+                            busy = false
+                            when {
+                                next.manifest.version == p.manifest.version && next.ref == p.candidate.ref -> context.toast(upToDate)
+                                next.manifest.asksMoreThan(p.manifest) -> review = next
+                                else -> update(next)
+                            }
+                        }.onFailure { busy = false; if (it !is kotlinx.coroutines.CancellationException) context.toast(failed) }
                     }
                 }, Modifier.fillMaxWidth(), BtnVariant.Glass, loading = busy)
                 LwButton(stringResource(R.string.plugins_remove), { confirmRemove = true }, Modifier.fillMaxWidth().testTag("plugin-remove"), BtnVariant.Text)
@@ -436,30 +452,32 @@ fun PluginAddScreen(url: String) {
         }
     }
     confirm?.let { p ->
-        LwAlertDialog(
-            onDismissRequest = { if (!installing) confirm = null },
-            icon = { PluginIcon(null, url = p.iconUrl) },
-            title = { DialogTitle(stringResource(R.string.plugins_install_title, p.manifest.name)) },
-            text = { Permissions(p.manifest) },
-            confirmButton = {
-                ModalAction(stringResource(R.string.plugins_install), {
-                    installing = true
-                    c.scope.launch {
-                        runCatching { c.plugins.install(p) }
-                            .onSuccess {
-                                confirm = null
-                                nav.popBackStack(R0.PLUGINS, inclusive = false)
-                                // Signing in opens over the list (AppNav shows the request).
-                                if (it.manifest.permissions.webLogin != null && it.enabled) signIn(c, context, it.manifest)
-                            }
-                            .onFailure { e -> context.toastError(e, failed) }
-                        installing = false
+        InstallSheet(p, installing, { confirm = null }) {
+            installing = true
+            c.scope.launch {
+                runCatching { c.plugins.install(p) }
+                    .onSuccess {
+                        confirm = null
+                        nav.popBackStack(R0.PLUGINS, inclusive = false)
+                        // Signing in opens over the list (AppNav shows the request).
+                        if (it.manifest.permissions.webLogin != null && it.enabled) signIn(c, context, it.manifest)
                     }
-                }, Modifier.testTag("plugin-install"), loading = installing)
-            },
-        )
+                    .onFailure { e -> context.toastError(e, failed) }
+                installing = false
+            }
+        }
     }
 }
+
+/** What [p] may do, before it is installed or an update gives it more. */
+@Composable
+private fun InstallSheet(p: PluginCandidate, installing: Boolean, onDismiss: () -> Unit, onInstall: () -> Unit) = LwAlertDialog(
+    onDismissRequest = { if (!installing) onDismiss() },
+    icon = { PluginIcon(null, url = p.iconUrl) },
+    title = { DialogTitle(stringResource(R.string.plugins_install_title, p.manifest.name)) },
+    text = { Permissions(p.manifest) },
+    confirmButton = { ModalAction(stringResource(R.string.plugins_install), onInstall, Modifier.testTag("plugin-install"), loading = installing) },
+)
 
 @Composable
 private fun CandidateRow(p: PluginCandidate, action: String?, onClick: () -> Unit) {

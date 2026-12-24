@@ -28,6 +28,14 @@ data class PluginManifest(
     /** Seconds between background polls; 0 = none. Floored so a plugin can't keep the radio awake. */
     val pollSec get() = background?.pollSec?.takeIf { it > 0 }?.coerceAtLeast(MIN_POLL_SEC) ?: 0
 
+    /** Whether installing this over [old] gives it more than the user agreed to: they are asked again. */
+    fun asksMoreThan(old: PluginManifest): Boolean {
+        val had = old.permissions
+        return !had.hosts.map { it.lowercase() }.containsAll(permissions.hosts.map { it.lowercase() }) ||
+            permissions.secrets && !had.secrets || permissions.webLogin != null && permissions.webLogin != had.webLogin ||
+            pollSec > 0 && (old.pollSec == 0 || pollSec < old.pollSec) || isWallet && !old.isWallet
+    }
+
     companion object {
         const val API = 1
         const val MIN_POLL_SEC = 15

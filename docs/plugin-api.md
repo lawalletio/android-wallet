@@ -33,7 +33,9 @@ app needs the wallet ──▶ PluginRegistry.wallet(id) ──▶ hash check �
 4. **Call.** The app calls the module's functions (below) and waits for their promises. One context serves every call
    until the plugin is updated, disabled, removed or stopped for being stuck.
 5. **Update.** **Check for updates** resolves the same source again and reinstalls when the version or commit changed.
-   The plugin's stored data is kept. The same `id` from a *different* source wipes it first.
+   When the new manifest asks for more than the installed one (a host, secrets, another web login, more polling, being a
+   wallet), the user sees the permissions again and nothing changes until they accept. The plugin's stored data is kept.
+   The same `id` from a *different* source wipes it first.
 6. **Remove.** Deletes the bundle, the icon, everything in `store` and `secrets`, and the cached account.
 
 ## manifest.json
