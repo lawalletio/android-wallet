@@ -117,7 +117,7 @@ class PluginRegistry(context: Context, http: OkHttpClient, private val scope: Co
         if (!url.isHttps && !allowHttp) throw PluginSourceException("Plugins must be served over HTTPS")
         val bytes = http.newCall(Request.Builder().url(url).build()).execute().use { r ->
             if (!r.isSuccessful) throw PluginSourceException("HTTP ${r.code}")
-            r.body.bytes().also { if (it.size > MAX_BUNDLE) throw PluginSourceException("Plugin is too large") }
+            r.bytesUpTo(MAX_BUNDLE) ?: throw PluginSourceException("Plugin is too large")
         }
         val hash = sha256(bytes).toHex()
         val old = get(c.manifest.id)
@@ -165,7 +165,7 @@ class PluginRegistry(context: Context, http: OkHttpClient, private val scope: Co
         val folder = File(dir, c.manifest.id).takeIf { it.isDirectory } ?: return
         runCatching {
             http.newCall(Request.Builder().url(url).build()).execute().use { r ->
-                if (r.isSuccessful) r.body.bytes().takeIf { it.size <= MAX_ICON }?.let { folder.resolve("icon").writeBytes(it); _iconVersion.update { v -> v + 1 } }
+                if (r.isSuccessful) r.bytesUpTo(MAX_ICON)?.let { folder.resolve("icon").writeBytes(it); _iconVersion.update { v -> v + 1 } }
             }
         }
     }
@@ -279,6 +279,9 @@ class PluginRegistry(context: Context, http: OkHttpClient, private val scope: Co
         }
         return String(bytes)
     }
+
+    /** The body, or null past [max]: read no further than that, whatever the server sends. */
+    private fun okhttp3.Response.bytesUpTo(max: Int) = peekBody(max + 1L).bytes().takeIf { it.size <= max }
 
     private companion object {
         const val MAX_BUNDLE = 2 * 1024 * 1024

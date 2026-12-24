@@ -126,7 +126,7 @@ class PluginResolver(
         val req = Request.Builder().url(url).header("Accept", "application/vnd.github+json").build()
         http.newCall(req).execute().use { r ->
             when {
-                r.isSuccessful -> r.body.string()
+                r.isSuccessful -> r.peekBody(MAX_JSON).string() // cut, it doesn't parse
                 r.code == 404 || r.code == 422 -> null
                 r.code == 403 || r.code == 429 -> throw PluginSourceException("GitHub rate limit reached, try again later")
                 else -> throw PluginSourceException("HTTP ${r.code}")
@@ -135,6 +135,9 @@ class PluginResolver(
     }
 
     companion object {
+        /** A manifest or a GitHub answer (its trees stop at 7 MB). */
+        private const val MAX_JSON = 8L * 1024 * 1024
+
         /** `<dir or plugins>/<name>/manifest.json`, or `<dir>/manifest.json` when the URL points at one plugin. */
         fun manifestPaths(paths: List<String>, dir: String?): List<String> {
             val base = dir?.trim('/') ?: "plugins"
