@@ -41,6 +41,12 @@ class FakeNwcWallet(private val nip44: Boolean) : WebSocketListener() {
     @Volatile var hideBalanceAfterPaying = false
     /** How lookup_invoice describes a payment: a NIP-47 state, or null for NOT_FOUND. */
     @Volatile var lookupState: String? = "settled"
+    /** The payment hash a paid invoice is recorded under: a fixed one, unless a test needs the invoice's own. */
+    @Volatile var paidHash: (invoice: String) -> String = { "paid-hash" }
+    /** What a paid invoice takes from the balance: 1,000 sats, unless a session somebody watches needs the invoice's own. */
+    @Volatile var paidMsat: (invoice: String) -> Long = { 1_000_000 }
+    /** What list_transactions answers, the newest first. */
+    val history = CopyOnWriteArrayList(listOf(tx("incoming", 1000, "h1"), tx("outgoing", 2000, "h2")))
     /** Every invoice pay_invoice was asked to pay, in order. */
     val payRequests = CopyOnWriteArrayList<String>()
     /** True: pay_invoice pays, but its answers wait for [releasePayments]. */
@@ -112,13 +118,13 @@ class FakeNwcWallet(private val nip44: Boolean) : WebSocketListener() {
                 if (state == null) { error = "NOT_FOUND"; null }
                 else JsonObject(tx("incoming", 5000, params["payment_hash"]!!.jsonPrimitive.content, settled = state == "settled") + ("state" to JsonPrimitive(state)))
             }
-            "list_transactions" -> buildJsonObject { put("transactions", JsonArray(listOf(tx("incoming", 1000, "h1"), tx("outgoing", 2000, "h2")))) }
-            "pay_invoice" -> if (balanceMsat < 1_000_000) null else {
-                balanceMsat -= 1_000_000
-                payRequests += params["invoice"]!!.jsonPrimitive.content
-                notify(tx("outgoing", 1_000_000, "paid-hash"), "payment_sent")
+            "list_transactions" -> buildJsonObject { put("transactions", JsonArray(history.toList())) }
+            "pay_invoice" -> params["invoice"]!!.jsonPrimitive.content.let { invoice -> invoice to paidMsat(invoice) }.let { (invoice, msat) -> if (balanceMsat < msat) null else {
+                balanceMsat -= msat
+                payRequests += invoice
+                notify(tx("outgoing", msat, paidHash(invoice)), "payment_sent")
                 if (payError != null) { error = payError!!; null } else buildJsonObject { put("preimage", "ff".repeat(32)); put("fees_paid", 1000) }
-            }
+            } }
             else -> null
         }
         val body = if (result != null) buildJsonObject { put("result_type", method); put("result", result) }

@@ -1,0 +1,298 @@
+package io.lawallet.wallet.app
+
+import android.content.Context
+import androidx.core.content.edit
+import androidx.work.Constraints
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import io.lawallet.wallet.LaWalletApp
+import io.lawallet.wallet.core.api.InstanceSettings
+import io.lawallet.wallet.core.convert.ConvertException
+import io.lawallet.wallet.core.convert.ConvertOrder
+import io.lawallet.wallet.core.convert.ConvertOrder.Status
+import io.lawallet.wallet.core.convert.ConvertProvider
+import io.lawallet.wallet.core.convert.ConvertQuote
+import io.lawallet.wallet.core.convert.Rail
+import io.lawallet.wallet.core.diag.Perf
+import io.lawallet.wallet.core.diag.Trail
+import io.lawallet.wallet.core.ln.Bolt11
+import io.lawallet.wallet.core.store.SecretStore
+import io.lawallet.wallet.core.token.NoAnswerException
+import io.lawallet.wallet.core.token.TokenException
+import io.lawallet.wallet.core.wallet.InvoicePayment
+import io.lawallet.wallet.core.wallet.PaymentUnconfirmedException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.builtins.ListSerializer
+import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
+
+/**
+ * Swap orders, on this device in their own prefs file like the wallets they move between: logging out keeps them. A
+ * provider's order token is Keystore-wrapped under its own key, so [put] and [token] block: off the main thread.
+ */
+class ConvertStore(context: Context) {
+    private val sp = context.getSharedPreferences("convert", Context.MODE_PRIVATE)
+    private val json = io.lawallet.wallet.core.relaxedJson
+    private val ser = ListSerializer(ConvertOrder.serializer())
+    private val _orders = MutableStateFlow(sp.getString("orders", null)?.let { runCatching { json.decodeFromString(ser, it) }.getOrNull() }.orEmpty())
+    /** Newest first, without their tokens. */
+    val orders: StateFlow<List<ConvertOrder>> = _orders
+
+    @Synchronized private fun save(list: List<ConvertOrder>) {
+        val kept = list.sortedByDescending { it.createdAt }.take(MAX)
+        (_orders.value.map { it.id } - kept.map { it.id }.toSet()).forEach { sp.edit { remove("secret:$it") } }
+        _orders.value = kept
+        sp.edit { putString("orders", json.encodeToString(ser, kept)) }
+    }
+
+    @Synchronized fun put(o: ConvertOrder) {
+        o.token?.let { sp.edit { putString("secret:${o.id}", SecretStore.encrypt(it)) } }
+        save(_orders.value.filter { it.id != o.id } + o.copy(token = null))
+    }
+
+    /** Changes the saved order [id]; what it is now, or null if there's none. */
+    @Synchronized fun update(id: String, f: (ConvertOrder) -> ConvertOrder): ConvertOrder? {
+        val now = _orders.value.firstOrNull { it.id == id }?.let(f) ?: return null
+        save(_orders.value.map { if (it.id == id) now else it })
+        return now
+    }
+
+    @Synchronized fun remove(id: String) = save(_orders.value.filter { it.id != id })
+
+    fun token(id: String): String? = sp.getString("secret:$id", null)?.let { runCatching { SecretStore.decrypt(it) }.getOrNull() }
+
+    private companion object { const val MAX = 100 }
+}
+
+/**
+ * Swaps between the user's own wallets: quotes from the providers the instance has on, an order saved before any money
+ * moves, its deposit paid from the From wallet (exactly what it asks, once), then its status until it lands.
+ */
+class ConvertRepository(
+    private val context: Context,
+    private val store: ConvertStore,
+    private val session: Session,
+    private val wallet: WalletRepository,
+    private val onchain: OnchainRepository,
+    private val tokens: TokenStore,
+    private val tokenWallets: TokenRepository,
+    private val scope: CoroutineScope,
+) {
+    /** Every provider the app can talk to; the instance's settings say which are on ([enabled]). */
+    @Volatile var providers: List<ConvertProvider> = emptyList()
+
+    val orders: StateFlow<List<ConvertOrder>> = store.orders
+
+    private val _notices = MutableSharedFlow<ConvertOrder>(extraBufferCapacity = 8)
+    /** A paid order that landed, stopped for an answer or a review, was refunded, failed or was closed without its payment seen. */
+    val notices: SharedFlow<ConvertOrder> = _notices
+
+    /** The order on screen, polled fast. */
+    val watching = MutableStateFlow<String?>(null)
+
+    /** Lightning deposits being paid, by order: a retry first asks the wallet how the last try ended. */
+    private val payments = ConcurrentHashMap<String, InvoicePayment>()
+    private val paying = Mutex()
+
+    init {
+        scope.launch {
+            combine(watching, wallet.active, orders.map { l -> l.any { it.status.open } }.distinctUntilChanged()) { w, active, pending -> Triple(w, active, pending) }
+                .collectLatest { (w, active, pending) ->
+                    if (pending) scheduleWorker() else cancelWorker()
+                    if (w == null && !(active && pending)) return@collectLatest
+                    while (true) {
+                        refreshPending()
+                        delay(if (w != null) 5_000 else 30_000)
+                    }
+                }
+        }
+    }
+
+    fun enabled(settings: InstanceSettings? = session.settings.value) = providers.filter { settings?.convertOn(it.id) == true }
+
+    fun order(id: String?) = orders.value.firstOrNull { it.id == id }
+
+    /** The order whose deposit is [ref] (a txid or a Lightning payment hash), for an activity row to open. */
+    fun byPayin(ref: String?) = ref?.takeIf { it.isNotEmpty() }?.let { r -> orders.value.firstOrNull { it.payin == r } }
+
+    /** Every enabled provider's answer for this pair and amount: the most received first, then those that couldn't. */
+    suspend fun quotes(from: Rail, to: Rail, send: Long): List<Result<ConvertQuote>> = coroutineScope {
+        enabled().map { p ->
+            async {
+                // Only an answer to what was asked: this provider's, for this pair and amount, exact where an invoice needs it.
+                runCatching { p.quote(from, to, send).also { require(it.provider == p.id && it.from == from && it.to == to && it.send == send && it.receive > 0 && (it.fixed || to.kind != Rail.Kind.LIGHTNING)) } }
+                    .onFailure { currentCoroutineContext().ensureActive() }
+            }
+        }.awaitAll()
+    }.sortedByDescending { it.getOrNull()?.receive ?: -1 }
+
+    /**
+     * Opens [quote]'s order between [fromWallet] and [toWallet] (null: the Lightning wallet in use) and saves it. Where
+     * it lands and where a refund goes are made here; a deposit that isn't the quoted amount is refused.
+     */
+    suspend fun create(quote: ConvertQuote, fromWallet: String?, toWallet: String?): ConvertOrder {
+        val p = enabled().firstOrNull { it.id == quote.provider } ?: throw ConvertException(ConvertException.Reason.UNAVAILABLE)
+        val payout = target(quote.to, toWallet, quote.receive)
+        val refund = if (quote.from.kind == Rail.Kind.LIGHTNING) null else target(quote.from, fromWallet, 0)
+        val o = p.create(quote, payout, refund).copy(quote = quote, fromWallet = fromWallet, toWallet = toWallet, payout = payout, refund = refund, status = Status.AWAITING, payin = null, maybePaid = false)
+        // The provider's answer is checked before it is kept: the quoted amount, an id safe in a route, never an order already here.
+        if (o.depositAmount != quote.send || !ID.matches(o.id) || order(o.id) != null) throw ConvertException(ConvertException.Reason.MISMATCH)
+        if (quote.from.kind == Rail.Kind.LIGHTNING) Bolt11.requireAmount(o.deposit, o.depositAmount * 1000, slackMsat = 999)
+        withContext(Dispatchers.IO) { store.put(o) }
+        Trail.add("convert", "created")
+        return o
+    }
+
+    /** An address of [walletId] on [rail]; on Lightning, an invoice of the wallet in use for [amount] sats. */
+    private suspend fun target(rail: Rail, walletId: String?, amount: Long): String = when (rail.kind) {
+        Rail.Kind.LIGHTNING -> (wallet.client.value ?: wallet.freshClient())?.makeInvoice(amount * 1000, null, INVOICE_SECS)?.invoice
+        Rail.Kind.ONCHAIN -> walletId?.let { onchain.newAddress(it) }
+        Rail.Kind.USDT -> tokens.wallet(walletId.orEmpty())?.takeIf { it.network == rail.network }?.address
+    } ?: throw ConvertException(ConvertException.Reason.UNAVAILABLE)
+
+    /**
+     * Pays order [id]'s deposit from its From wallet: exactly its amount, to its own deposit, and never twice. The order
+     * is marked [ConvertOrder.maybePaid] before anything is sent and unmarked only by a refusal that is certain: after a
+     * crash or a send nobody could confirm it is never paid again, and the provider's status tells the rest.
+     * [satVb]: an onchain deposit's fee rate.
+     */
+    suspend fun pay(id: String, satVb: Double? = null) = paying.withLock {
+        val o = order(id) ?: throw ConvertException(ConvertException.Reason.UNAVAILABLE)
+        if (!o.unpaid) return@withLock
+        if (o.statusAt(System.currentTimeMillis()) != Status.AWAITING) throw ConvertException(ConvertException.Reason.EXPIRED)
+        suspend fun <T> sending(certain: (Exception) -> Boolean, send: suspend () -> T): T {
+            withContext(Dispatchers.IO) { store.update(id) { it.copy(maybePaid = true) } }
+            return try { send() } catch (e: Exception) {
+                if (e !is CancellationException && certain(e)) store.update(id) { it.copy(maybePaid = false) }
+                throw e
+            }
+        }
+        val ref = when (o.quote.from.kind) {
+            Rail.Kind.LIGHTNING -> {
+                Bolt11.requireAmount(o.deposit, o.depositAmount * 1000, slackMsat = 999)
+                val client = wallet.freshClient() ?: throw IOException("no wallet")
+                val pay = payments.getOrPut(id) { InvoicePayment(o.deposit) }
+                sending({ it !is PaymentUnconfirmedException }) { pay.pay(client) }
+                scope.launch { wallet.refreshBalance() }
+                pay.paymentHash.orEmpty()
+            }
+            Rail.Kind.ONCHAIN -> {
+                val d = onchain.draft(o.fromWallet.orEmpty(), o.deposit, o.depositAmount, satVb ?: throw ConvertException(ConvertException.Reason.UNAVAILABLE))
+                if (!o.exactDeposit(d.address, d.amount)) throw ConvertException(ConvertException.Reason.MISMATCH)
+                // Only the wallet's own refusals come before the broadcast: after any other error the transaction may be out.
+                sending({ it is OnchainException }) { (onchain.send(d) as SendOutcome.Sent).txid }
+            }
+            Rail.Kind.USDT -> {
+                val q = tokenWallets.quote(o.fromWallet.orEmpty(), o.deposit, o.depositAmount)
+                if (!o.exactDeposit(q.to, q.amount)) throw ConvertException(ConvertException.Reason.MISMATCH)
+                if (!q.enough) throw TokenException(TokenException.Reason.NO_FEE)
+                sending({ it is TokenException && it !is NoAnswerException }) { tokenWallets.send(o.fromWallet.orEmpty(), q) }
+            }
+        }
+        store.update(id) { it.copy(payin = ref, maybePaid = false) }
+        Trail.add("convert", "paid")
+    }
+
+    /** Drops an order nobody paid (the user backed out of its review); the provider lets it expire. */
+    fun abandon(id: String) { if (!paying.isLocked && order(id)?.unpaid == true) store.remove(id) }
+
+    suspend fun refresh(id: String) {
+        val o = order(id) ?: return
+        val p = providers.firstOrNull { it.id == o.quote.provider } ?: return
+        val fresh = withContext(Dispatchers.IO) { p.status(o.copy(token = store.token(id))) }
+        merge(id, fresh)
+    }
+
+    /** The provider's side of [fresh] onto the saved order; a paid order that leaves its way is announced. */
+    private fun merge(id: String, fresh: ConvertOrder) {
+        val before = order(id) ?: return
+        val now = store.update(id) { it.copy(status = fresh.status, received = fresh.received ?: it.received, payoutTx = fresh.payoutTx ?: it.payoutTx, expiresAt = fresh.expiresAt) } ?: return
+        if (now.status == before.status) return
+        Trail.add("convert", now.status.name)
+        if (now.status == Status.DONE) Perf.record("convert", mapOf("provider" to now.quote.provider, "pair" to "${now.quote.from.key}>${now.quote.to.key}", "ms" to System.currentTimeMillis() - now.createdAt))
+        if (!before.unpaid && now.status in ANNOUNCED) _notices.tryEmit(now)
+        // It landed, or came back: that wallet shows it now, not at its next poll.
+        if (now.status == Status.DONE) refreshWallet(now.quote.to, now.toWallet)
+        if (now.status == Status.REFUNDED) refreshWallet(now.quote.from, now.fromWallet)
+    }
+
+    private fun refreshWallet(rail: Rail, id: String?) = scope.launch {
+        when (rail.kind) {
+            Rail.Kind.LIGHTNING -> wallet.refreshBalance()
+            Rail.Kind.ONCHAIN -> onchain.refresh(id.orEmpty())
+            Rail.Kind.USDT -> tokenWallets.refresh(id.orEmpty())
+        }
+    }
+
+    /** Asks about every order still moving. One nobody paid in time is closed here: its deposit is never sent late. */
+    suspend fun refreshPending() {
+        orders.value.filter { it.status.open }.forEach { o ->
+            if (o.unpaid && o.expiresAt <= System.currentTimeMillis()) { if (!paying.isLocked) store.update(o.id) { if (it.unpaid) it.copy(status = Status.EXPIRED) else it } }
+            else try { refresh(o.id) } catch (e: Exception) { currentCoroutineContext().ensureActive(); if (e !is IOException && e !is ConvertException) Diagnostics.nonFatal(e) }
+        }
+    }
+
+    /** Answers a stopped order: [refund] to the From wallet, else go on at the market rate. */
+    suspend fun resolve(id: String, refund: Boolean) {
+        val o = order(id) ?: return
+        // A Lightning refund needs its own invoice, for what was paid.
+        val to = if (!refund) null else o.refund ?: target(o.quote.from, o.fromWallet, o.depositAmount)
+        val p = providers.firstOrNull { it.id == o.quote.provider } ?: throw ConvertException(ConvertException.Reason.UNAVAILABLE)
+        val fresh = withContext(Dispatchers.IO) { p.resolve(o.copy(token = store.token(id)), to) }
+        if (to != null) store.update(id) { it.copy(refund = to) }
+        merge(id, fresh)
+    }
+
+    private fun scheduleWorker() = runCatching {
+        WorkManager.getInstance(context).enqueueUniquePeriodicWork(
+            ConvertWorker.NAME, ExistingPeriodicWorkPolicy.KEEP,
+            PeriodicWorkRequestBuilder<ConvertWorker>(15, TimeUnit.MINUTES)
+                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()).build(),
+        )
+    }
+
+    private fun cancelWorker() = runCatching { WorkManager.getInstance(context).cancelUniqueWork(ConvertWorker.NAME) }
+
+    private companion object {
+        /** A payout invoice outlives the slowest deposit: an onchain one can take hours to confirm. */
+        const val INVOICE_SECS = 24 * 3600L
+        val ANNOUNCED = setOf(Status.DONE, Status.EMERGENCY, Status.REVIEW, Status.REFUNDED, Status.FAILED, Status.EXPIRED)
+        val ID = Regex("[A-Za-z0-9_-]{1,96}")
+    }
+}
+
+/** Checks swaps still moving while the app is closed; one that lands or stops posts its notification. */
+class ConvertWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+    override suspend fun doWork(): Result {
+        (applicationContext as LaWalletApp).container.convert.refreshPending()
+        delay(1_000) // the notice collector runs on the main thread
+        return Result.success()
+    }
+
+    companion object { const val NAME = "convert-status" }
+}
