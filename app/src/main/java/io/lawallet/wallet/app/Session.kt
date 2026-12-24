@@ -98,6 +98,17 @@ class Session(
     /** Local secret (nsec/passkey logins) — what Security → backup reveals. */
     fun secretHex(): String? = (_signer.value as? LocalSigner)?.keys?.secretHex
 
+    private val _originPrompt = MutableStateFlow<OriginPrompt?>(null)
+    /** Shown over everything (LaWalletRoot); the login waits for [OriginPrompt.answer]. */
+    val originPrompt: StateFlow<OriginPrompt?> = _originPrompt
+    /** Declined: not asked again until the next login, instance switch or app start. */
+    private var declinedOrigin: String? = null
+
+    @Volatile private var meAskedAt = 0L
+
+    private val profileLock = Mutex()
+
+    // Below every field: what it launches may run before the constructor is done.
     init {
         scope.launch { refreshSettings() }
         // Every login, and an app start once the cached avatar is old.
@@ -189,12 +200,6 @@ class Session(
     /** The user didn't let the instance have its login. Not an [ApiException]: a refusal must not sign the account out. */
     class OriginDeclinedException : Exception()
 
-    private val _originPrompt = MutableStateFlow<OriginPrompt?>(null)
-    /** Shown over everything (LaWalletRoot); the login waits for [OriginPrompt.answer]. */
-    val originPrompt: StateFlow<OriginPrompt?> = _originPrompt
-    /** Declined: not asked again until the next login, instance switch or app start. */
-    private var declinedOrigin: String? = null
-
     private suspend fun confirmOrigin(url: String): String? {
         refreshSettings() // the cached endpoint may predate the refusal
         val origin = advertisedOrigin(url) ?: return null
@@ -231,8 +236,6 @@ class Session(
         return s
     }
 
-    @Volatile private var meAskedAt = 0L
-
     /** For opening a screen, not for after a change: skipped when `/me` was asked for just now (the app's start does). */
     suspend fun refreshMeIfOld() { if (System.currentTimeMillis() - meAskedAt > 10_000) refreshMe() }
 
@@ -249,8 +252,6 @@ class Session(
         check(stored) { "The session changed" }
         return me
     }
-
-    private val profileLock = Mutex()
 
     /** Own avatar: background refresh past the TTL. */
     suspend fun refreshProfile() = profileLock.withLock {
