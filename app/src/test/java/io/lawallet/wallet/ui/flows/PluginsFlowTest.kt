@@ -259,6 +259,33 @@ class PluginsFlowTest : FlowTest() {
         assertEquals("2.0.0", version())
     }
 
+    // regression: 363ba80 fix(plugins): a plugin removed while it's being updated stays removed
+    @Test fun regression_363ba80_removingOneDuringItsUpdateIsNotAFailedInstall() {
+        install()
+        publish(manifest("2.0.0"))
+        val asked = CountDownLatch(1)
+        val go = CountDownLatch(1)
+        val file = server.files["/$ID/index.js"]!!
+        server.files["/$ID/index.js"] = { asked.countDown(); go.await(20, TimeUnit.SECONDS); file() }
+        openPlugin()
+        val jobs = c.scope.coroutineContext[kotlinx.coroutines.Job]!!
+        val before = jobs.children.toSet()
+        pressRes(R.string.plugins_check_update)
+        waitUntil { asked.count == 0L }
+        val update = jobs.children.toSet() - before
+        assertTrue(update.isNotEmpty())
+        press("plugin-remove")
+        press("plugin-remove-confirm")
+        waitUntil { c.plugins.get(ID) == null }
+        go.countDown()
+        waitUntil { update.all { it.isCompleted } } // over, whatever it decided
+        rule.waitForIdle()
+        assertNull(c.plugins.get(ID))
+        assertFalse(tagged("plugin-$ID"))
+        assertFalse(ShadowToast.showedToast(str(R.string.plugins_install_failed)))
+        assertFalse(ShadowToast.showedToast(str(R.string.plugins_updated, "Kiosk", "2.0.0")))
+    }
+
     // ---------- on, off, gone ----------
 
     @Test fun turningOneOffAndRemovingIt() {

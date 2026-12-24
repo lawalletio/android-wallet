@@ -333,6 +333,44 @@ class PluginRegistryTest {
         assertNotNull(registry.icon(ID))
     }
 
+    /** Publishes 2.0.0, whose bundle isn't served until [then] has run, and starts updating to it. */
+    private suspend fun duringAnUpdate(then: () -> Unit): Result<InstalledPlugin> = kotlinx.coroutines.coroutineScope {
+        val asked = CountDownLatch(1)
+        val go = CountDownLatch(1)
+        val url = server.publish(manifest(version = "2.0.0", icon = "icon.png"), FakeQuickJs.bundle(balance(2_000)))
+        val bundle = server.files["/$ID/index.js"]!!
+        server.files["/$ID/index.js"] = { asked.countDown(); go.await(20, TimeUnit.SECONDS); bundle() }
+        val update = async(Dispatchers.Default) { runCatching { registry.add(url) } }
+        try { assertTrue(asked.await(10, TimeUnit.SECONDS)); then() } finally { go.countDown() }
+        update.await()
+    }
+
+    // regression: 363ba80 fix(plugins): a plugin removed while it's being updated stays removed
+    @Test fun regression_363ba80_aPluginRemovedDuringItsUpdateStaysRemoved() = runBlocking {
+        install("account" to { json("""{"signedIn":true}""") })
+        keep()
+        registry.refreshAccount(ID)
+        val update = duringAnUpdate { registry.remove(ID) }
+        assertTrue(update.exceptionOrNull().toString(), update.exceptionOrNull() is PluginSourceException)
+        for (r in listOf(registry, registry())) {
+            assertEquals(emptyList<InstalledPlugin>(), r.installed.value)
+            assertEquals(emptyMap<String, PluginAccount>(), r.accounts.value)
+        }
+        assertFalse(File(context.filesDir, "plugins/$ID").exists())
+        assertNull(secret())
+        server.publish(manifest(), FakeQuickJs.bundle(balance(1_000))) // served at once again
+        install(balance(1_000)) // and it can be installed again
+        assertEquals(1_000L, registry.wallet(ID)!!.getBalanceMsat())
+    }
+
+    @Test fun aPluginTurnedOffDuringItsUpdateStaysOff() = runBlocking {
+        install(balance(1_000))
+        assertTrue(duringAnUpdate { registry.setEnabled(ID, false) }.isSuccess)
+        assertEquals("2.0.0", registry.get(ID)!!.manifest.version)
+        assertFalse(registry.get(ID)!!.enabled)
+        assertNull(registry.wallet(ID))
+    }
+
     // regression: 543d246 fix(plugins): don't run a plugin that is turned off to ask who is signed in
     @Test fun regression_543d246_aPluginTurnedOffIsNotAskedWhoIsSignedIn() = runBlocking {
         install("account" to { json("""{"signedIn":true}""") })
