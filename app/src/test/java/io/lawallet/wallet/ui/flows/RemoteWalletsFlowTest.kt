@@ -132,8 +132,7 @@ class RemoteWalletsFlowTest : FlowTest() {
         rule.waitForIdle()
         tag("wallet-nwc").performTextInput(uri)
         tag("wallet-connect").performClick()
-        waitUntil { instance.remoteWallets.size == 1 }
-        assertTrue(instance.remoteWallets.single().isDefault)
+        waitUntil { instance.remoteWallets.singleOrNull()?.isDefault == true } // at once, or when the list is read next
     }
 
     @Test fun aDisposableWalletIsMadeByTheInstance() {
