@@ -175,6 +175,12 @@ Throw (or reject with) an object `{ code, message }`. The app reads `code`, so u
 | `TIMEOUT` | host | The call ran past its [timeout](#runtime-limits). |
 | `CANCELLED` | host | The user closed a web login or prompt. |
 
+After `pay_invoice` fails, the code decides whether the payment may still have gone through. `INSUFFICIENT_BALANCE`,
+`UNAUTHORIZED`, `RATE_LIMITED`, `NOT_IMPLEMENTED` and `CANCELLED` mean it was never tried: don't throw them once the
+provider has been asked to pay. After any other code the app calls `lookup_invoice`. `PAYMENT_FAILED` stands unless the payment
+is still `pending` there; the others only count as not paid when the lookup answers `NOT_FOUND` or `failed`. Otherwise the user
+is told it may have gone through, and a retry pays the same invoice.
+
 `message` is shown to the user in some places (a failed payment), so write it for people. It isn't logged.
 
 ## Host API
@@ -226,8 +232,8 @@ webLogin(url: string, extractJs: string): Promise<string>
 ```
 
 - **Opening the page:** opens `url` full screen in a WebView titled with the plugin's name and the site's host, and the
-  user signs in there. `url`'s host must equal the host of `permissions.webLogin.url`, or the call rejects with
-  `FORBIDDEN`.
+  user signs in there. `url` must be `https://` and its host must equal the host of `permissions.webLogin.url`, or the
+  call rejects with `FORBIDDEN`.
 - **Extracting the session:** about once a second, the app evaluates `extractJs` as an expression in the page. The first
   time it returns a **string**, the promise resolves with it and the page closes. Errors and other values count as
   "not yet", so an expression like `localStorage.TOKEN || null` waits through 2FA and new-device steps until the site
