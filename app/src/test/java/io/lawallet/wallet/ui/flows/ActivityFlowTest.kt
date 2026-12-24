@@ -165,6 +165,40 @@ class ActivityFlowTest : FlowTest() {
         waitForRes(R.string.activity_detail_notFound)
     }
 
+    // regression: c7b5c9a fix(activity): only say a payment wasn't found when the wallet says so
+    @Test fun regression_c7b5c9a_aLostAnswerDoesNotSayThePaymentIsntThere() {
+        home(payment("h1", 1_700_000_000))
+        // The code the client itself gives a wallet that never answers (after 20 s).
+        instance.wallet.lookupState = null
+        instance.wallet.lookupError = "TIMEOUT"
+        go(R0.activity("gone"))
+        waitForRes(R.string.activity_loadFailed)
+        assertFalse(textShown(str(R.string.activity_detail_notFound)))
+        back()
+        waitForTag("home-root")
+        // The relay refuses the question: the wallet never hears it.
+        instance.wallet.lookupError = "NOT_FOUND"
+        instance.wallet.relayOk = false
+        go(R0.activity("gone"))
+        waitForRes(R.string.activity_loadFailed)
+        assertFalse(textShown(str(R.string.activity_detail_notFound)))
+    }
+
+    // regression: c7b5c9a fix(activity): only say a payment wasn't found when the wallet says so
+    @Test fun regression_c7b5c9a_aReceiptOpenedBeforeTheWalletConnectsWaitsForIt() {
+        instance.nwcInMe = false
+        instance.remoteWallets = emptyList()
+        launch()
+        waitForTag("home-root")
+        assertEquals(null, c.wallet.client.value)
+        go(R0.activity("h9"))
+        settle()
+        assertFalse(textShown(str(R.string.activity_detail_notFound)) || textShown(str(R.string.activity_loadFailed)))
+        instance.nwcInMe = true
+        kotlinx.coroutines.runBlocking { c.session.refreshMe() }
+        waitForTag("receipt-amount")
+    }
+
     /** Time for what must not happen to happen. */
     private fun settle(ms: Long = 1_000) { val end = System.currentTimeMillis() + ms; waitUntil { System.currentTimeMillis() > end } }
 }

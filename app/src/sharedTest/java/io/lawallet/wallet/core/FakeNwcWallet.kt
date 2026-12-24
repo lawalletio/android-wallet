@@ -43,8 +43,9 @@ class FakeNwcWallet(private val nip44: Boolean) : WebSocketListener() {
     @Volatile var gone = false
     /** Its payments, newest first, served a page at a time; null: two old ones, whatever is asked. */
     @Volatile var history: List<JsonObject>? = null
-    /** How lookup_invoice describes a payment: a NIP-47 state, or null for NOT_FOUND. */
+    /** How lookup_invoice describes a payment: a NIP-47 state, or null for [lookupError]. */
     @Volatile var lookupState: String? = "settled"
+    @Volatile var lookupError = "NOT_FOUND"
     /** Every invoice pay_invoice was asked to pay, in order. */
     val payRequests = CopyOnWriteArrayList<String>()
     /** True: pay_invoice pays, but its answers wait for [releasePayments]. */
@@ -113,7 +114,7 @@ class FakeNwcWallet(private val nip44: Boolean) : WebSocketListener() {
                 tx("incoming", msat, "hash-make").let { tx -> if (invoice == null) tx else JsonObject(tx + ("invoice" to JsonPrimitive(invoice))) }
             }
             "lookup_invoice" -> lookupState.let { state ->
-                if (state == null) { error = "NOT_FOUND"; null }
+                if (state == null) { error = lookupError; null }
                 else JsonObject(tx("incoming", 5000, params["payment_hash"]!!.jsonPrimitive.content, settled = state == "settled") + ("state" to JsonPrimitive(state)) +
                     // Paid from here: a settled payment comes with its preimage, as NIP-47 says.
                     if (state == "settled" && payRequests.isNotEmpty()) mapOf("preimage" to JsonPrimitive("ff".repeat(32))) else emptyMap())
