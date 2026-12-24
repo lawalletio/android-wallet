@@ -3,6 +3,7 @@ package io.lawallet.wallet.testing
 import android.content.Context
 import io.lawallet.wallet.app.AppContainer
 import io.lawallet.wallet.app.Session
+import io.lawallet.wallet.core.btc.Chain
 import io.lawallet.wallet.core.nostr.Keys
 import io.lawallet.wallet.core.store.Prefs
 import kotlinx.coroutines.CoroutineScope
@@ -28,6 +29,9 @@ import javax.crypto.spec.SecretKeySpec
 
 /** Builds the app's real object graph against a [FakeInstance]. */
 object TestContainer {
+    /** Nothing listens here. */
+    const val NO_SERVER = "tcp://127.0.0.1:9"
+
     /**
      * An [AppContainer] whose session talks to [instance], as if the user had switched to it (Settings → Instance stores
      * [Session.normalizeUrl] of it before the session reads it). [scope]: where the app's collectors run; the default is
@@ -46,7 +50,14 @@ object TestContainer {
         Prefs(context).instanceUrl = Session.normalizeUrl(instance.url)!!
         // USDT networks are in memory: no node is ever asked.
         FakeTokenChain.chains.clear()
-        return AppContainer(context, scope, http).also { c -> c.tokenWallets.chainFactory = { n, _, _ -> FakeTokenChain.of(n) } }
+        return AppContainer(context, scope, http).also { c ->
+            c.tokenWallets.chainFactory = { n, _, _ -> FakeTokenChain.of(n) }
+            // Nor a public Electrum server: a closed port, until a test sets its own.
+            Chain.entries.forEach { chain ->
+                if (c.onchain.electrum(chain).value == chain.electrum) c.onchain.setElectrum(chain, NO_SERVER)
+                if (chain.frigate != null && c.onchain.frigate(chain).value == chain.frigate) c.onchain.setFrigate(chain, NO_SERVER)
+            }
+        }
     }
 
     /** Plain OkHttp, short timeouts, and any host but localhost refused. */

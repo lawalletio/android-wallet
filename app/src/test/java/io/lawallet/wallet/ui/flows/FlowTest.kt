@@ -13,6 +13,7 @@ import android.content.ComponentName
 import org.robolectric.Shadows.shadowOf
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -149,6 +150,12 @@ abstract class FlowTest {
 
     protected fun str(@androidx.annotation.StringRes id: Int, vararg args: Any): String = context.getString(id, *args)
     protected fun tap(@androidx.annotation.StringRes text: Int) = rule.onNode(hasText(str(text)) and androidx.compose.ui.test.hasClickAction()).performClick()
+    /** By its own click action: scrolled into view, a control can still sit under a bar. */
+    protected fun press(tag: String) = tag(tag).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+    protected fun pressRes(@androidx.annotation.StringRes text: Int) =
+        rule.onNode(hasText(str(text)) and androidx.compose.ui.test.hasClickAction()).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+    protected fun disabled(tag: String) = rule.onAllNodes(hasTestTag(tag) and androidx.compose.ui.test.isNotEnabled(), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+    protected fun textShown(text: String, substring: Boolean = false) = rule.onAllNodes(hasText(text, substring = substring), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
     protected fun waitForRes(@androidx.annotation.StringRes text: Int) = waitForText(str(text))
     protected fun tagged(tag: String) = rule.onAllNodes(hasTestTag(tag), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
     /** The node tagged [tag] is there and takes taps (nothing it does is still under way). */

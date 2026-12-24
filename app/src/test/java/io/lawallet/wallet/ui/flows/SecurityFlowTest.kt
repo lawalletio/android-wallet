@@ -57,8 +57,6 @@ class SecurityFlowTest : FlowTest() {
     private fun shown(tag: String) = rule.onAllNodes(hasTestTag(tag), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
     private fun texts(text: String, substring: Boolean = false) = rule.onAllNodes(hasText(text, substring = substring), useUnmergedTree = true).fetchSemanticsNodes().size
     private fun string(id: Int, vararg args: Any) = context.getString(id, *args)
-    /** By its own click action: scrolled into view, a row can sit under the floating tab bar. */
-    private fun press(tag: String) = tag(tag).performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
 
     private var passkeys = listOf("""{"id":"pk-1","label":"Old phone"}""", """{"id":"pk-2","label":"Laptop","backedUp":true}""")
     private fun open(route: String = R0.SECURITY, answer: (FakeInstance.Req) -> MockResponse? = { null }) {
