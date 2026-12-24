@@ -34,9 +34,12 @@ class RemoteWalletRepository(
     val cached: List<RemoteWallet>? get() = prefs.cached(KEY, listSer)
     fun cache(list: List<RemoteWallet>) = prefs.setCached(KEY, listSer, list)
 
-    /** [created] into the cached list (the old primary steps down when it takes over). */
-    fun upsert(created: RemoteWallet) {
-        val others = cached.orEmpty().filter { it.id != created.id }
+    /**
+     * [created] into the cached list (the old primary steps down when it takes over). With no list yet the whole one is
+     * read: on its own it would pass for the account's only wallet.
+     */
+    suspend fun upsert(created: RemoteWallet) {
+        val others = (cached ?: run { fetch(); return }).filter { it.id != created.id }
         cache(others.map { if (created.isDefault) it.copy(isDefault = false) else it } + created)
     }
 
@@ -150,8 +153,11 @@ internal fun nextPrimary(list: List<RemoteWallet>, history: List<String>): Remot
     return history.firstNotNullOfOrNull { id -> active.find { it.id == id } } ?: active.firstOrNull()
 }
 
-/** A new wallet is primary when no active one is (the primary address has no wallet otherwise). */
-internal fun needsPrimary(list: List<RemoteWallet>?) = list.orEmpty().none { it.isDefault && it.isActive }
+/**
+ * A new wallet is primary when no active one is (the primary address has no wallet otherwise). Not while the list is
+ * unknown (null): it would take the payments of a primary that's there. If there was none, [RemoteWalletRepository.fetch] picks one.
+ */
+internal fun needsPrimary(list: List<RemoteWallet>?) = list != null && list.none { it.isDefault && it.isActive }
 
 /** "marce" → "marce 2", "marce 3"…: the first not in [taken]. The server's own rule for LNCurl wallets (names are unique per user). */
 internal fun uniqueName(requested: String, taken: Set<String>): String {

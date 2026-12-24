@@ -184,7 +184,7 @@ class RemoteWalletsFlowTest : FlowTest() {
         tag("wallet-status-toggle").performClick()
         toast("A payment is on its way")
         waitForRes(R.string.remoteWallets_live)
-        assertTrue(c.remoteWallets.cached!!.first { it.id == "w1" }.isDefault)
+        waitUntil { c.remoteWallets.cached?.first { it.id == "w1" }?.isDefault == true } // read again after the refusal
     }
 
     private fun rename(to: String) {

@@ -40,7 +40,7 @@ class RemoteWalletRepositoryTest {
     // ---- needsPrimary ----
 
     @Test fun needsPrimaryUnlessAnActiveWalletIsDefault() {
-        assertTrue(needsPrimary(null))
+        assertFalse(needsPrimary(null)) // not known yet: there may be one
         assertTrue(needsPrimary(emptyList()))
         assertTrue(needsPrimary(listOf(w("a"), w("b"))))
         assertTrue(needsPrimary(listOf(w("a", "DISABLED", default = true), w("b")))) // a paused primary doesn't count
