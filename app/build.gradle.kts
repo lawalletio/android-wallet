@@ -145,7 +145,11 @@ android {
         // Host builds of libshrincs_ffi (scripts/build-shrincs-ffi.sh) for JNA: AGP drops .so files from Java
         // resources, so the classpath can't carry the Linux one.
         val hostLibs = listOf("darwin-aarch64", "linux-x86-64").joinToString(File.pathSeparator) { file("src/test/resources/$it").path }
-        unitTests.all { it.systemProperty("jna.library.path", hostLibs) }
+        unitTests.all {
+            it.systemProperty("jna.library.path", hostLibs)
+            // Robolectric's Android includes the system server's old CBOR library, which no app on a phone sees.
+            it.systemProperty("org.robolectric.packagesToNotAcquire", "co.nstant.in.cbor")
+        }
     }
     // Fakes both JVM and on-device tests use: FakeNwcWallet, FakeInstance (docs/testing.md).
     sourceSets {

@@ -41,6 +41,8 @@ class FakeNwcWallet(private val nip44: Boolean) : WebSocketListener() {
     @Volatile var hideBalanceAfterPaying = false
     /** The provider removed the wallet: get_balance only answers with an error. */
     @Volatile var gone = false
+    /** Its payments, newest first, served a page at a time; null: two old ones, whatever is asked. */
+    @Volatile var history: List<JsonObject>? = null
     /** How lookup_invoice describes a payment: a NIP-47 state, or null for NOT_FOUND. */
     @Volatile var lookupState: String? = "settled"
     /** Every invoice pay_invoice was asked to pay, in order. */
@@ -116,7 +118,11 @@ class FakeNwcWallet(private val nip44: Boolean) : WebSocketListener() {
                     // Paid from here: a settled payment comes with its preimage, as NIP-47 says.
                     if (state == "settled" && payRequests.isNotEmpty()) mapOf("preimage" to JsonPrimitive("ff".repeat(32))) else emptyMap())
             }
-            "list_transactions" -> buildJsonObject { put("transactions", JsonArray(listOf(tx("incoming", 1000, "h1"), tx("outgoing", 2000, "h2")))) }
+            "list_transactions" -> buildJsonObject {
+                val span = (params["from"]?.jsonPrimitive?.long ?: 0)..(params["until"]?.jsonPrimitive?.long ?: Long.MAX_VALUE)
+                val limit = params["limit"]?.jsonPrimitive?.long?.toInt() ?: Int.MAX_VALUE
+                put("transactions", JsonArray(history?.filter { it["created_at"]!!.jsonPrimitive.long in span }?.take(limit) ?: listOf(tx("incoming", 1000, "h1"), tx("outgoing", 2000, "h2"))))
+            }
             "pay_invoice" -> if (balanceMsat < 1_000_000) null else {
                 balanceMsat -= 1_000_000
                 payRequests += params["invoice"]!!.jsonPrimitive.content
