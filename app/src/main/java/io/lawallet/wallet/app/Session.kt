@@ -106,6 +106,10 @@ class Session(
 
     @Volatile private var meAskedAt = 0L
 
+    /** [refreshSettings] calls so far, and the latest one whose answer is in use. Under [prefs]' lock. */
+    private var settingsAsked = 0
+    private var settingsUsed = 0
+
     private val profileLock = Mutex()
 
     // Below every field: what it launches may run before the constructor is done.
@@ -226,10 +230,13 @@ class Session(
 
     suspend fun refreshSettings(): InstanceSettings? {
         val api = _api.value
+        val asked = synchronized(prefs) { ++settingsAsked }
         val s = runCatching { api.settings() }.getOrNull() ?: return null
         // Public, so a logout in between doesn't matter; another instance's would.
         synchronized(prefs) {
             if (api.baseUrl != _api.value.baseUrl) return null
+            if (asked < settingsUsed) return _settings.value // a later question was answered first
+            settingsUsed = asked
             _settings.value = s
             prefs.settingsCache = LaWalletApi.json.encodeToString(InstanceSettings.serializer(), s)
         }
