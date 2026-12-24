@@ -75,9 +75,13 @@ class JsPlugin(val manifest: PluginManifest, private val code: String, private v
     @Volatile var dead = false
         private set
 
+    /** Held by each `store`/`secrets` call and by [close]: once closed, nothing more is written. */
+    private val storing = Any()
+    private fun alive() { if (dead) throw NwcException("INTERNAL", "Plugin stopped") }
+
     /** Calls `plugin[fn](...args, host)` and returns its JSON result. Throws [NwcException] with the plugin's error code. */
     suspend fun call(fn: String, args: JsonArray, timeoutMs: Long): String {
-        if (dead) throw NwcException("INTERNAL", "Plugin stopped")
+        alive()
         val id = seq.incrementAndGet()
         val result = CompletableDeferred<Pair<Boolean, String>>()
         calls[id] = result
@@ -86,6 +90,7 @@ class JsPlugin(val manifest: PluginManifest, private val code: String, private v
             // its own). We stop waiting and mark it dead; an engine with JS_SetInterruptHandler would kill it outright.
             withTimeout(timeoutMs) {
                 scope.async(js) {
+                    alive()
                     val f = start().globalObject.getJSFunction("__invoke")
                     try { f.call(id, fn, args.toString()) } finally { f.release() }
                 }.await()
@@ -127,7 +132,7 @@ class JsPlugin(val manifest: PluginManifest, private val code: String, private v
         // Nothing may throw out of a callback (a Java exception can't cross back into QuickJS): errors come back as
         // "!{code,message}", which the prelude rethrows in JS. No JSON value starts with "!".
         g.setProperty("__host_sync", JSCallFunction { a ->
-            runCatching { host.sync(manifest, a[0] as String, a[1] as String) }.getOrElse { "!" + errorJson(it) }
+            runCatching { synchronized(storing) { alive(); host.sync(manifest, a[0] as String, a[1] as String) } }.getOrElse { "!" + errorJson(it) }
         })
         g.setProperty("__host_async", JSCallFunction { a ->
             val callId = (a[0] as? Number)?.toInt() ?: return@JSCallFunction null
@@ -136,7 +141,7 @@ class JsPlugin(val manifest: PluginManifest, private val code: String, private v
             val user = name in USER_CALLS
             if (user) interacting.incrementAndGet()
             scope.launch(Dispatchers.IO) {
-                val r = try { runCatching { host.async(manifest, name.orEmpty(), args ?: "[]") } } finally { if (user) interacting.decrementAndGet() }
+                val r = try { runCatching { alive(); host.async(manifest, name.orEmpty(), args ?: "[]") } } finally { if (user) interacting.decrementAndGet() }
                 val err = r.exceptionOrNull()?.let { errorJson(it) }
                 withContext(js) {
                     val f = ctx?.globalObject?.getJSFunction("__resolve") ?: return@withContext
@@ -158,7 +163,9 @@ class JsPlugin(val manifest: PluginManifest, private val code: String, private v
     }
 
     override fun close() {
-        dead = true
+        synchronized(storing) { dead = true }
+        val stopped = false to errorJson(NwcException("INTERNAL", "Plugin stopped"))
+        calls.values.forEach { it.complete(stopped) }
         scope.launch(js) { runCatching { ctx?.destroy() }; ctx = null; executor.shutdown() }
     }
 
