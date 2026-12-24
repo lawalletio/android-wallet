@@ -116,8 +116,8 @@ class JsPlugin(val manifest: PluginManifest, private val code: String, private v
 
     private class TimedOut : Exception()
 
-    /** Whether the JS thread can still take work (a quick no-op round trip). */
-    private suspend fun jsIdle() = runCatching { withTimeout(1_000) { withContext(js) { true } } }.getOrDefault(false)
+    /** Whether the JS thread can still take work (a quick no-op round trip). Not `withContext`: it waits for its block even once cancelled. */
+    private suspend fun jsIdle() = runCatching { withTimeout(1_000) { scope.async(js) { true }.await() } }.getOrDefault(false)
 
     private fun start(): QuickJSContext = ctx ?: run { Engine.init; QuickJSContext.create() }.also { c ->
         ctx = c
