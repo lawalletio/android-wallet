@@ -11,16 +11,24 @@ import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.test.core.app.ApplicationProvider
 import io.lawallet.wallet.app.AppContainer
+import io.lawallet.wallet.app.OnchainWallet
 import io.lawallet.wallet.core.FakeNwcWallet
+import io.lawallet.wallet.core.api.Swap
+import io.lawallet.wallet.core.btc.Chain
+import io.lawallet.wallet.core.btc.Descriptors
+import io.lawallet.wallet.core.btc.RawTx
+import io.lawallet.wallet.core.btc.WatchKind
 import io.lawallet.wallet.core.store.Prefs
 import io.lawallet.wallet.service.BootReceiver
 import io.lawallet.wallet.service.Notifications
 import io.lawallet.wallet.service.PaymentListenerService
+import io.lawallet.wallet.testing.FakeElectrumServer
 import io.lawallet.wallet.testing.FakeInstance
 import io.lawallet.wallet.testing.NoInternet
 import io.lawallet.wallet.testing.loginThrowaway
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
+import org.bitcoindevkit.Address
 import org.junit.After
 import org.junit.AfterClass
 import org.junit.Assert.assertEquals
@@ -34,6 +42,7 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowToast
 
 /**
  * The real [LaWalletApp]: when it listens for payments, and what it says about one that arrives while it's closed.
@@ -187,6 +196,54 @@ class AppStartTest {
         assertTrue(c.wallet.active.value && c.rates.active.value)
         leave()
         assertFalse(c.wallet.active.value || c.rates.active.value)
+    }
+
+    @Test fun anOnchainPaymentWithTheAppClosedIsNotifiedOnceWhenSeenAndOnceInABlock() {
+        val server = FakeElectrumServer()
+        try {
+            start()
+            c.onchain.setElectrum(Chain.MAINNET, server.url)
+            val address = "bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu" // the all-"abandon" phrase's
+            val script = Address(address, Chain.MAINNET.bdk).scriptPubkey().toBytes()
+            val w = c.onchain.add(OnchainWallet(name = "Savings", watch = WatchKind.ADDRESS, source = address))
+            open()
+            eventually("synced") { server.calls.any { "get_history" in it } && c.onchainWallets.state(w.id)?.syncing == false }
+            leave()
+
+            val tx = RawTx(2, listOf(RawTx.In("aa".repeat(32), 0, 0xffffffffL)), listOf(RawTx.Out(30_000, script)), 0)
+            server.txs[tx.txid] = tx
+            server.push(Descriptors.scripthash(script), "s1")
+            eventually("seen") { payments().size == 1 }
+            assertTrue(payments().single().title, "+30,000" in payments().single().title)
+            assertEquals("onchain/tx/${w.id}/${tx.txid}", shadowOf(payments().single().contentIntent).savedIntent.getStringExtra("route"))
+
+            server.heights[tx.txid] = server.tip
+            server.push(Descriptors.scripthash(script), "s2")
+            eventually("in a block") { payments().size == 2 }
+            assertTrue(payments().any { it.title == app.getString(R.string.onchain_notif_confirmed, "+30,000") })
+        } finally { c.onchainWallets.stop(); server.close() }
+    }
+
+    @Test fun aCashOutThatEndsIsNotifiedWithTheAppClosedAndSaidOnScreenWithItOpen() {
+        val order = Swap("s1", "wapu", holderName = "Ana", amountArs = 5_000.0, paidAt = "2026-11-23T12:00:00Z")
+        fun ends(id: String, status: String) { instance.swaps = instance.swaps.map { if (it.id == id) it.copy(status = status) else it }; runBlocking { c.swaps.refresh(id) }; idle() }
+        instance.settings += "integration_wapu" to "true"
+        instance.swaps = listOf(order, order.copy(id = "s2"), order.copy(id = "s3"))
+        start()
+        runBlocking { c.session.refreshSettings(); c.swaps.refresh() }
+        ends("s1", "COMPLETED")
+        eventually("notified") { payments().size == 1 }
+        assertEquals(app.getString(R.string.swap_notifCompleted, "5,000"), payments().single().title)
+        open() // clears it: seen
+        ends("s2", "FAILED")
+        eventually("said") { ShadowToast.getTextOfLatestToast() == app.getString(R.string.cashOut_status_FAILED) }
+        // Its own page already shows how it ended.
+        ShadowToast.reset()
+        c.swaps.watching.value = "s3"
+        ends("s3", "COMPLETED")
+        assertEquals("COMPLETED", c.swaps.byId("s3")!!.status)
+        assertEquals(null, ShadowToast.getTextOfLatestToast())
+        assertTrue(payments().isEmpty())
     }
 
     // ---------- updates ----------
