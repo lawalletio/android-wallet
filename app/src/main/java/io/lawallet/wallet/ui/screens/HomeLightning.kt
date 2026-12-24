@@ -249,6 +249,9 @@ internal fun LightningPage(current: Boolean, intro: Boolean, anchors: HomePages)
             }
         }
     }
+    // A plugin's wallet isn't on the server's list: read as the list opens, and as its card joins it.
+    val pluginCards = deck.orEmpty().filter { it.isPlugin }.map { it.id }
+    LaunchedEffect(open, pluginCards) { if (open) pluginCards.forEach { launch { readWalletBalance(c, it, walletBalances) } } }
     // A payment on the main connection (NWC notification) re-reads the primary card at once, from its own endpoint.
     LaunchedEffect(open, balance) {
         val primary = deck?.firstOrNull { it.isDefault && it.isActive } ?: return@LaunchedEffect
