@@ -17,21 +17,33 @@ Run one class: `./gradlew testDebugUnitTest --tests 'io.lawallet.wallet.app.Sess
 `app/src/sharedTest/java` is compiled into both `test` and `androidTest`, so JVM and device tests share one set:
 
 - `core/FakeNwcWallet`: a relay and NIP-47 wallet service on MockWebServer. It holds a balance, pays and creates
-  invoices, and sends payment notifications.
+  invoices, and sends payment notifications. `history` gives it a list of payments to serve page by page.
 - `testing/FakeInstance`: a LaWallet instance on MockWebServer. Its account's wallet is a `FakeNwcWallet`. Every
   response is a settable field (addresses, remote wallets, swaps, bank accounts, rates…). `offline = true` drops every
-  request, and `requests` records each call for assertions. `FakeInstance.invoice(sats, description)` builds a valid
-  BOLT11 invoice.
+  request, and `requests` records each call for assertions. `answer = { req -> … }` replaces any response (null: the
+  usual one), for a refusal, a lost answer or a route it doesn't have; `ok(body)` and `error(code, message)` build them.
+  `FakeInstance.invoice(sats, description)` builds a valid BOLT11 invoice.
+- `testing/FakeElectrumServer`: an Electrum server with a chain a test extends. A container starts with
+  `TestContainer.NO_SERVER` for every chain (a closed port), so a wallet never asks a public one: point it at the fake
+  with `c.onchain.setElectrum(chain, server.url)`.
+- `testing/FakeTokenChain`: a USDT network in memory.
 - `testing/TestContainer`: a real `AppContainer` pointed at a `FakeInstance`, plus `loginThrowaway()`. On the JVM it
-  installs `FakeAndroidKeyStore`, because Robolectric has no Keystore.
+  installs `FakeAndroidKeyStore`, because Robolectric has no Keystore. Its HTTP client only reaches localhost, over
+  IPv4 (the fakes don't listen on `::1`, and a connection to a free port there can end up connected to itself).
 
 Nothing in a test reaches a real instance, relay or wallet. `robolectric.properties` runs the tests on a plain
-`Application` for that reason: `LaWalletApp` would start the whole app against the real instance. Keys are throwaway
+`Application` for that reason: `LaWalletApp` would start the whole app against the real instance. The few that are
+about it (`AppStartTest`, `MainActivityFlowTest`) ask for it with `@Config` and install
+`testing/NoInternet` first, which closes the way to every host but this machine. Keys are throwaway
 (`FakeInstance.throwawaySecret()`). Never paste a real nsec, NWC string or address into a test: the privacy rule in
 `AGENTS.md` applies to tests too.
 
-Production code only bends for tests through defaults: `AppContainer(context, scope, http)`, `AppLock(…, auth)`, and
-the `internal` setter on `LaWalletApp.container`.
+Production code only bends for tests through defaults: `AppContainer(context, scope, http)`, `AppLock(…, auth)`,
+`Updater(…, selfUpdate)`, and the `internal` setters on `LaWalletApp.container` and `Session.profileRelays`.
+
+Flow tests extend `FlowTest`: `launch()` shows the app on a bare activity, `launch(activity = intent)` starts the app's
+own `MainActivity` with an intent, and `go(route)` opens a screen over Home. Wait for a condition (`waitForTag`,
+`waitUntil`, `eventually`), never for a time, except to show that something did not happen.
 
 ## Coverage
 
