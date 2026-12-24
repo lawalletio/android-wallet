@@ -109,7 +109,7 @@ object Diagnostics {
         Thread.setDefaultUncaughtExceptionHandler { t, e -> runCatching { Trail.crash(t, e) }; previous?.uncaughtException(t, e) }
         if (c.prefs.crashReports.value) initSentry(context)
         c.scope.launch { c.prefs.crashReports.drop(1).collect { on -> if (on) initSentry(context) else closeSentry() } }
-        c.scope.launch(Dispatchers.IO) { runCatching { recordExits(context, c.prefs) }.onFailure { Log.w(TAG, "exit history", it) } }
+        c.scope.launch(Dispatchers.IO) { runCatching { recordExits(context, c.prefs) }.onFailure { Log.w(TAG, "exit history ${it.javaClass.name}") } }
         watch(context, c)
         trackState(context, c)
         samplePerf(c)
@@ -158,7 +158,7 @@ object Diagnostics {
     }
 
     fun nonFatal(e: Throwable) {
-        Log.e(TAG, "non-fatal", e)
+        Log.e(TAG, "non-fatal ${e.javaClass.name}\n${Trail.frames(e)}") // never its message
         Trail.add("error", "${e.javaClass.name} at ${e.stackTrace.firstOrNull()}", error = true)
         if (sentryOn) Sentry.captureException(e)
     }

@@ -15,6 +15,7 @@ import io.lawallet.wallet.core.btc.Payjoin
 import io.lawallet.wallet.core.btc.SilentPayment
 import io.lawallet.wallet.core.btc.WatchKind
 import io.lawallet.wallet.core.diag.Trail
+import io.lawallet.wallet.core.nwc.Relay
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -25,6 +26,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -171,6 +173,9 @@ class OnchainRepository(context: Context, private val store: OnchainStore, priva
         @Volatile var full = false
         /** The sync that will read [incoming] and [full]: null once it has, so a later change schedules another. */
         @Volatile var job: Job? = null
+        /** After a failed sync: waits to ask for another. */
+        @Volatile var retry: Job? = null
+        var failures = 0
         var shown: UInt? = null
         var synced = false
         /** When the last transaction sent from here was, in seconds. */
@@ -252,7 +257,7 @@ class OnchainRepository(context: Context, private val store: OnchainStore, priva
     private fun restart(chain: Chain) {
         electrums.remove(chain)?.stop()
         clients.remove(chain)?.close()
-        handles.values.filter { it.w.chain == chain }.forEach { h -> h.hashes.keys.forEach(seen::remove) }
+        handles.values.filter { it.w.chain == chain }.forEach { h -> h.hashes.keys.forEach(seen::remove); if (h.retry?.isActive == true) schedule(h) }
         electrum(chain)
     }
 
@@ -273,7 +278,7 @@ class OnchainRepository(context: Context, private val store: OnchainStore, priva
     }
 
     private suspend fun drop(h: Handle) = h.lock.withLock {
-        h.job?.cancel()
+        h.job?.cancel(); h.retry?.cancel()
         h.hashes.keys.forEach(seen::remove)
         h.bdk?.close(); h.persister?.close()
         dir.listFiles { f -> f.name.startsWith(h.w.id) }?.forEach { it.delete() }
@@ -358,6 +363,7 @@ class OnchainRepository(context: Context, private val store: OnchainStore, priva
         h.lock.withLock {
             val w = h.w
             h.job = null
+            h.retry?.cancel()
             val committing = HashMap(h.incoming)
             val full = h.full
             h.full = false
@@ -384,12 +390,16 @@ class OnchainRepository(context: Context, private val store: OnchainStore, priva
                 if (h.synced) txs.filter { it.incoming && it.txid !in before }.forEach { _received.tryEmit(w to it) }
                 txs.filter { !it.pending && it.txid in waiting }.forEach { _confirmed.tryEmit(w to it) }
                 h.synced = true
+                h.failures = 0
                 setState(w.id) { it.copy(syncing = false, error = null) }
             } catch (e: Exception) {
                 if (full) h.full = true
                 clients.remove(w.chain)?.close()
                 Trail.add("onchain", "sync failed: ${e.javaClass.simpleName}")
                 setState(w.id) { it.copy(syncing = false, error = e.javaClass.simpleName) }
+                // Nothing else would: a wallet that didn't change gets no status, not even when the server reconnects.
+                val wait = Relay.backoffMs(h.failures++)
+                h.retry = scope.launch { delay(wait); connected(w.chain).first { it }; schedule(h) }
             }
         }
     }

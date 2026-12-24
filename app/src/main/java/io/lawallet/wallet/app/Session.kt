@@ -25,6 +25,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.SharingStarted
@@ -81,6 +82,7 @@ class Session(
     /** Our full kind-0 from relays (about, banner…); null until a relay has answered. */
     private val _nostrProfile = MutableStateFlow<Kind0?>(null)
     val nostrProfile: StateFlow<Kind0?> = _nostrProfile
+    internal var profileRelays = Profiles.RELAYS // tests point it at a fake
 
     private val _auth = MutableStateFlow(if (prefs.loginMethod == null) AuthState.LoggedOut else AuthState.Loading)
     val auth: StateFlow<AuthState> = _auth
@@ -103,6 +105,10 @@ class Session(
     private var declinedOrigin: String? = null
 
     @Volatile private var meAskedAt = 0L
+
+    /** [refreshSettings] calls so far, and the latest one whose answer is in use. Under [prefs]' lock. */
+    private var settingsAsked = 0
+    private var settingsUsed = 0
 
     private val profileLock = Mutex()
 
@@ -154,18 +160,21 @@ class Session(
     /** [probe]: a candidate instance being validated, whose reachability says nothing about ours. */
     private fun buildApi(url: String, probe: Boolean = false): LaWalletApi {
         lateinit var api: LaWalletApi
-        api = LaWalletApi(url, http, { _signer.value }, object : LaWalletApi.TokenStore {
+        api = buildApi(url, probe, { _signer.value }, object : LaWalletApi.TokenStore {
             override fun load() = prefs.jwt
             // A mint still in flight at logout or a switch must not store a token for the account that comes next.
             override fun save(token: String?) { ifCurrent(api) { prefs.jwt = token; _jwt.value = token } }
-        }, { trustedOrigin(url) }, { confirmOrigin(url) }, { reachable ->
+        })
+        return api
+    }
+
+    private fun buildApi(url: String, probe: Boolean, signer: () -> Signer?, tokens: LaWalletApi.TokenStore) =
+        LaWalletApi(url, http, signer, tokens, { trustedOrigin(url) }, { confirmOrigin(url) }, { reachable ->
             if (!probe) {
                 if (reachable && _offline.value) Trail.add("api", "reachable again")
                 _offline.value = !reachable
             }
         })
-        return api
-    }
 
     /**
      * Stores an answer of [api] only while it's still the session's: signed in, same instance, no logout in between
@@ -221,10 +230,13 @@ class Session(
 
     suspend fun refreshSettings(): InstanceSettings? {
         val api = _api.value
+        val asked = synchronized(prefs) { ++settingsAsked }
         val s = runCatching { api.settings() }.getOrNull() ?: return null
         // Public, so a logout in between doesn't matter; another instance's would.
         synchronized(prefs) {
             if (api.baseUrl != _api.value.baseUrl) return null
+            if (asked < settingsUsed) return _settings.value // a later question was answered first
+            settingsUsed = asked
             _settings.value = s
             prefs.settingsCache = LaWalletApi.json.encodeToString(InstanceSettings.serializer(), s)
         }
@@ -261,7 +273,7 @@ class Session(
     /** Fetches our kind-0 from relays. False when none answered: editing must wait, or a save would wipe the profile. */
     suspend fun loadNostrProfile(): Boolean {
         val pk = accountPubkey() ?: return false
-        val k = Profiles.fetch(http, pk) ?: return false
+        val k = Profiles.fetch(http, pk, profileRelays) ?: return false
         if (accountPubkey() != pk) return false
         if (k.createdAt >= (_nostrProfile.value?.createdAt ?: 0)) _nostrProfile.value = k
         // The newest we know (a relay may still lag behind our own save); also restarts the avatar's TTL.
@@ -278,7 +290,7 @@ class Session(
         val signer = _signer.value ?: error("Not signed in")
         check(signer.pubkey == accountPubkey()) { "This key can't sign the account's profile" }
         val base = _nostrProfile.value ?: error("Profile not loaded")
-        val saved = Kind0.of(Profiles.publish(http, signer, base.merged(patch)))
+        val saved = Kind0.of(Profiles.publish(http, signer, base.merged(patch), profileRelays))
         _nostrProfile.value = saved
         profiles.put(signer.pubkey, saved.picture)
     }
@@ -291,9 +303,8 @@ class Session(
      */
     suspend fun loginWithSecret(secretHex: String, method: String, loadMe: Boolean = true) {
         val keys = Keys.fromHex(secretHex)
-        login(LocalSigner(keys), method, loadMe) {
-            prefs.signerSecretBlob = SecretStore.encrypt(keys.secretHex)
-        }
+        val blob = withContext(Dispatchers.IO) { SecretStore.encrypt(keys.secretHex) }
+        login(LocalSigner(keys), method, loadMe) { prefs.signerSecretBlob = blob }
     }
 
     suspend fun loginWithAmber(pubkey: String, pkg: String) = login(amber.create(pubkey, pkg), "amber") {
@@ -304,43 +315,60 @@ class Session(
     fun newBunkerClient(relays: List<String>, clientKeys: Keys = Keys.generate()) = Nip46Client(clientKeys, relays, http, scope, openUrl)
 
     /** NIP-46 login: [signer] is already connected; the JWT's NIP-98 event is its first remote signature. */
-    suspend fun loginWithBunker(signer: Nip46Signer) = login(signer, "bunker") {
-        prefs.signerSecretBlob = SecretStore.encrypt(signer.client.clientKeys.secretHex)
-        prefs.bunker = signer.session
+    suspend fun loginWithBunker(signer: Nip46Signer) {
+        val blob = withContext(Dispatchers.IO) { SecretStore.encrypt(signer.client.clientKeys.secretHex) }
+        login(signer, "bunker") { prefs.signerSecretBlob = blob; prefs.bunker = signer.session }
     }
 
+    /**
+     * Signs in as [signer], replacing whoever is here. The server lets it in first, apart from the session: until it
+     * has, and if it never does, the account here stays as it was. [persist] only writes prefs: nothing in it may fail.
+     */
     private suspend fun login(signer: Signer, method: String, loadMe: Boolean = true, persist: () -> Unit) {
-        val previous = _signer.value
         declinedOrigin = null
-        _signer.value = signer
-        prefs.jwt = null
-        try {
-            _api.value.login()
-            if (loadMe) refreshMe()
-        } catch (e: Exception) {
-            _signer.value = previous
-            prefs.jwt = null
-            throw e
+        val url = prefs.instanceUrl
+        var token: String? = null
+        val apart = buildApi(url, false, { signer }, object : LaWalletApi.TokenStore {
+            override fun load() = token
+            override fun save(t: String?) { token = t }
+        })
+        apart.login()
+        val me = if (loadMe) apart.me() else null
+        withContext(Dispatchers.IO) {
+            synchronized(prefs) {
+                check(prefs.instanceUrl == url) { "The session changed" }
+                if (_signer.value != null) { forgetAccount(); avatars.clear() }
+                _api.value = buildApi(url)
+                prefs.jwt = token; _jwt.value = token
+                persist()
+                prefs.loginMethod = method
+                _signer.value = signer
+                _me.value = me
+                meAskedAt = if (me != null) System.currentTimeMillis() else 0
+                // Holds the NWC string: Keystore-wrapped. Only a cache, so a failure here doesn't undo the login.
+                if (me != null) runCatching { prefs.setSecretCached("me", LaWalletApi.json.encodeToString(CurrentUser.serializer(), me)) }
+                _auth.value = AuthState.LoggedIn
+            }
         }
-        persist()
-        prefs.loginMethod = method
-        _auth.value = AuthState.LoggedIn
     }
 
     fun logout() {
-        (_signer.value as? Nip46Signer)?.close()
-        // Signer first, under the lock of [ifCurrent]: a request starting now can't mint, one finishing can't save.
-        synchronized(prefs) {
-            _signer.value = null
-            meAskedAt = 0
-            _api.value = buildApi(prefs.instanceUrl)
-            prefs.clearSession()
-            _me.value = null
-        }
+        synchronized(prefs) { forgetAccount() }
         scope.launch(Dispatchers.IO) { avatars.clear() }
+        _auth.value = AuthState.LoggedOut
+    }
+
+    /** Nothing of the account here stays, in memory or on disk (but the avatars' files). Under the lock of [ifCurrent]. */
+    private fun forgetAccount() {
+        (_signer.value as? Nip46Signer)?.close()
+        // Signer first: a request starting now can't mint, one finishing can't save.
+        _signer.value = null
+        meAskedAt = 0
+        _api.value = buildApi(prefs.instanceUrl)
+        prefs.clearSession()
+        _me.value = null
         _nostrProfile.value = null
         profiles.clear()
-        _auth.value = AuthState.LoggedOut
     }
 
     /**
@@ -365,9 +393,11 @@ class Session(
         profiles.clear()
         if (_signer.value != null) {
             _auth.value = AuthState.Loading
-            runCatching { _api.value.login(); refreshMe() }
-                .onSuccess { _auth.value = AuthState.LoggedIn }
-                .onFailure { _auth.value = AuthState.LoggedIn }
+            // Loading takes the screen that asked away, and its scope with it: the sign-in must still finish.
+            withContext(NonCancellable) {
+                runCatching { _api.value.login(); refreshMe() }
+                _auth.value = AuthState.LoggedIn
+            }
         }
         return url
     }

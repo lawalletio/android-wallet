@@ -309,6 +309,24 @@ class SessionTest {
         assertEquals(OTHER, instance.loginOrigins.last())
     }
 
+    // regression: 658f7d2 fix(session): don't let an older settings answer replace a newer one
+    @Test fun regression_658f7d2_anOlderSettingsAnswerDoesNotReplaceANewerOne() = runBlocking<Unit> {
+        val c = container()
+        withTimeout(5_000) { c.session.settings.first { it != null } }
+        val asked = java.util.concurrent.atomic.AtomicInteger()
+        instance.answer = { req ->
+            if (req.path != "/api/settings") null
+            else if (asked.getAndIncrement() == 0) instance.ok("""{"community_name":"Old"}""").setHeadersDelay(500, java.util.concurrent.TimeUnit.MILLISECONDS)
+            else instance.ok("""{"community_name":"New"}""")
+        }
+        val older = async(Dispatchers.Default) { c.session.refreshSettings() }
+        withTimeout(5_000) { while (asked.get() == 0) delay(10) }
+        c.session.refreshSettings()
+        older.await()
+        assertEquals("New", c.session.settings.value?.community_name)
+        assertTrue(c.prefs.settingsCache!!.contains("New"))
+    }
+
     /** `/me` asked for on [c] and still unanswered when [change] runs. */
     private suspend fun meAnsweredAfter(c: AppContainer, change: suspend () -> Unit) = coroutineScope {
         fun asked() = instance.requests.count { it.path == "/api/users/me" }

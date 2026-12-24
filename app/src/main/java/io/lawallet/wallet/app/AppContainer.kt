@@ -40,6 +40,7 @@ class AppContainer(
     val plugins = io.lawallet.wallet.core.plugin.PluginRegistry(context.applicationContext, http, scope, allowHttp = io.lawallet.wallet.BuildConfig.DEBUG)
     val wallet = WalletRepository(session, prefs, http, scope)
     val remoteWallets = RemoteWalletRepository(session, prefs, plugins, http, wallet)
+    val addressPurchases = AddressPurchases(session, prefs)
     val swaps = SwapRepository(context.applicationContext, session, prefs, wallet, scope)
     val rates = RatesRepository(YadioRates(http), prefs, scope)
     val market = io.lawallet.wallet.core.fx.MarketData(http, java.io.File(context.filesDir, "charts"))

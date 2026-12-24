@@ -84,7 +84,7 @@ import androidx.compose.ui.unit.sp
 import io.lawallet.wallet.R
 import io.lawallet.wallet.core.api.ApiException
 import io.lawallet.wallet.core.fx.Currencies
-import io.lawallet.wallet.app.FlowStore
+import io.lawallet.wallet.app.AddressPurchase
 import io.lawallet.wallet.app.PayRun
 import io.lawallet.wallet.core.ln.Bolt11
 import io.lawallet.wallet.core.wallet.InvoicePayment
@@ -102,6 +102,7 @@ import io.lawallet.wallet.ui.components.Txt
 import io.lawallet.wallet.ui.goHome
 import io.lawallet.wallet.ui.R0
 import io.lawallet.wallet.ui.theme.Lw
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import com.composables.icons.lucide.R as L
@@ -122,7 +123,7 @@ fun ClaimUsernameScreen(from: String?, bonus: Boolean) {
     var step by remember { mutableStateOf("username") } // username | payment | success
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    var purchase by remember { mutableStateOf<FlowStore.AddressPurchase?>(null) }
+    var purchase by remember { mutableStateOf<AddressPurchase?>(null) }
     val run = purchase?.run ?: remember { PayRun() }
     var claimed by remember { mutableStateOf<String?>(null) }
     val domain = settings?.domain ?: stringResource(R.string.claim_yourDomain)
@@ -136,6 +137,7 @@ fun ClaimUsernameScreen(from: String?, bonus: Boolean) {
     val maxErr = stringResource(R.string.claim_errors_maxLength)
     val createFailed = stringResource(R.string.claim_errors_createFailed)
     val noPayment = stringResource(R.string.claim_errors_noPaymentYet)
+    val expiredInvoice = stringResource(R.string.claim_invoiceExpired)
     val validation = when { username.isEmpty() -> null; username.length > 16 -> maxErr; !USERNAME.matches(username) -> charsetErr; else -> null }
 
     LaunchedEffect(username) {
@@ -146,8 +148,6 @@ fun ClaimUsernameScreen(from: String?, bonus: Boolean) {
         available = runCatching { c.session.api.value.checkUsername(username).available }.getOrNull()
         checking = false
     }
-
-    fun buyer() = FlowStore.Buyer(c.session.instanceUrl, c.session.signer.value?.pubkey, username)
 
     suspend fun finish(address: String?) {
         // Only the user's first address gets a wallet of its own; later ones start free (the wallet list offers one).
@@ -167,13 +167,20 @@ fun ClaimUsernameScreen(from: String?, bonus: Boolean) {
     }
 
     // On the app's scope: once the invoice is paid, leaving the screen must not leave the address unclaimed.
-    suspend fun claimPaid(p: FlowStore.AddressPurchase, preimage: String) = c.scope.launch {
+    suspend fun claimPaid(p: AddressPurchase, preimage: String) = c.scope.launch {
         // Paid after a logout or a switch: it waits for its buyer to come back.
-        if (p.buyer != buyer()) { error = createFailed; return@launch }
-        suspend fun done(address: String?) { c.flow.addressPurchases.remove(p.buyer); finish(address) }
+        if (p.buyer != c.addressPurchases.buyer(p.buyer.username)) { error = createFailed; return@launch }
+        suspend fun done(address: String?) { c.addressPurchases.remove(p); finish(address) }
         runCatching { c.session.api.value.claimInvoice(p.invoice.id, preimage) }
             .onSuccess { done(it.lightningAddress) }
-            .onFailure { if (it.message?.contains("already been claimed", true) == true) done(null) else error = it.message }
+            .onFailure {
+                when {
+                    it.message?.contains("already been claimed", true) == true -> done(null)
+                    // The server won't take this payment any more: say so, and let the name be asked for again.
+                    it is ApiException && it.message?.contains("has expired", true) == true -> { c.addressPurchases.remove(p); error = expiredInvoice }
+                    else -> error = it.message
+                }
+            }
     }.join()
 
     // Poll LUD-21 verify while the payment step is up.
@@ -229,8 +236,20 @@ fun ClaimUsernameScreen(from: String?, bonus: Boolean) {
                                 run.start(scope, c.scope, { paymentGate(inv.amountSats) }) {
                                     error = null
                                     Bolt11.requireAmount(inv.bolt11, inv.amountSats * 1000)
-                                    val payment = run.invoice ?: InvoicePayment(inv.bolt11).also { run.invoice = it }
-                                    val paid = payment.pay(c.wallet.freshClient() ?: error("no wallet"))
+                                    val client = c.wallet.freshClient() ?: error("no wallet")
+                                    val payment = run.invoice ?: InvoicePayment(inv.bolt11, asked = client.takeIf { p.tried }).also { run.invoice = it }
+                                    val paid = try {
+                                        // The server takes no payment for it now: one already made is looked for, none is made.
+                                        if (p.expired) payment.check() ?: throw IllegalStateException(expiredInvoice.also { error = it })
+                                        else {
+                                            // On disk before the sats leave: the app may not be here when they arrive.
+                                            p.tried = true; c.addressPurchases.save(p)
+                                            payment.pay(client)
+                                        }
+                                    } catch (e: Exception) {
+                                        if (e !is CancellationException && !payment.maybePaid) { p.tried = false; c.addressPurchases.save(p) }
+                                        throw e
+                                    }
                                     if (paid.preimage.isNotEmpty()) claimPaid(p, paid.preimage)
                                     // Paid but not claimed: another tap only claims, the payment is kept.
                                     error?.let { throw IllegalStateException(it) }
@@ -251,21 +270,21 @@ fun ClaimUsernameScreen(from: String?, bonus: Boolean) {
         when (step) {
             "username" -> LwButton(
                 stringResource(if (loading) R.string.claim_claiming else R.string.claim_claimAddress),
-                submit@{
+                {
                     error = null
-                    // Paid already, or maybe: claimed with that payment. A new invoice would be paid on top of it.
-                    val buyer = buyer()
-                    c.flow.addressPurchases[buyer]?.takeIf { it.run.paying || it.run.invoice?.maybePaid == true }?.let { purchase = it; step = "payment"; return@submit }
                     loading = true
                     scope.launch {
+                        val buyer = c.addressPurchases.buyer(username)
                         try {
+                            // Paid already, or maybe: claimed with that payment.
+                            c.addressPurchases.find(username)?.takeIf { it.mayBePaid(c.lnurl) }?.let { purchase = it; step = "payment"; loading = false; return@launch }
                             val addr = c.session.api.value.createAddress(username, mode = "IDLE")
                             finish("${addr.username}@$domain")
                         } catch (e: ApiException) {
                             if (e.status == 402) {
                                 step = "payment"
                                 runCatching { c.session.api.value.createAddressInvoice(username) }
-                                    .onSuccess { inv -> if (inv.free) runCatching { finish("${c.session.api.value.createAddress(username, mode = "IDLE").username}@$domain") }.onFailure { error = it.message; step = "username" } else purchase = FlowStore.AddressPurchase(buyer, inv).also { c.flow.addressPurchases[buyer] = it } }
+                                    .onSuccess { inv -> if (inv.free) runCatching { finish("${c.session.api.value.createAddress(username, mode = "IDLE").username}@$domain") }.onFailure { error = it.message; step = "username" } else purchase = AddressPurchase(buyer, inv).also { c.addressPurchases.save(it) } }
                                     .onFailure { error = it.message; step = "username" }
                             } else error = e.message ?: createFailed
                         } catch (e: Exception) {

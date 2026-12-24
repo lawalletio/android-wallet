@@ -94,6 +94,7 @@ class SilentWalletFlowTest : FlowTest() {
     }
 
     @Test fun theServerIsInOnchainSettingsAndCanBeReset() {
+        c.onchain.setElectrum(Chain.MAINNET, null)
         c.onchain.setFrigate(Chain.MAINNET, "ssl://frigate.example:50002")
         launch()
         waitForTag("home-settings")

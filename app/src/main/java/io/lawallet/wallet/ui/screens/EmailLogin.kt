@@ -77,6 +77,7 @@ import io.lawallet.wallet.R
 import io.lawallet.wallet.app.AuthState
 import io.lawallet.wallet.core.api.ApiException
 import io.lawallet.wallet.core.api.EmailLoginPreview
+import io.lawallet.wallet.core.api.EmailLoginVerify
 import io.lawallet.wallet.ui.LocalContainer
 import io.lawallet.wallet.ui.LocalNav
 import io.lawallet.wallet.ui.R0
@@ -238,6 +239,8 @@ fun EmailAuthScreen(token: String, host: String) {
     var reload by remember { mutableIntStateOf(0) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    // The link works once: a login that fails after using it is tried again with what it gave.
+    var verified by remember(token) { mutableStateOf<EmailLoginVerify?>(null) }
     val failed = stringResource(R.string.auth_loginFailed)
 
     LaunchedEffect(token, reload) {
@@ -257,9 +260,8 @@ fun EmailAuthScreen(token: String, host: String) {
         busy = true; error = null
         scope.launch {
             runCatching {
-                val r = c.session.api.value.emailLoginVerify(token)
-                // Another account on this phone: end it cleanly (caches, avatar) before the new one.
-                if (c.session.auth.value == AuthState.LoggedIn) c.session.logout()
+                val r = verified ?: c.session.api.value.emailLoginVerify(token).also { verified = it }
+                // Another account on this phone stays until this one is in, then gives way to it.
                 c.session.loginWithSecret(r.secretHex, "email")
                 r.isNew
             }.onSuccess { isNew -> nav.afterAuth(c, if (isNew) R0.WELCOME else R0.HOME) }

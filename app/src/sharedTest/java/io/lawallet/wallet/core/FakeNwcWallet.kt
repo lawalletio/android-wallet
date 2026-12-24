@@ -39,8 +39,13 @@ class FakeNwcWallet(private val nip44: Boolean) : WebSocketListener() {
     @Volatile var payError: String? = null
     /** get_balance answers with an error once something has been paid. */
     @Volatile var hideBalanceAfterPaying = false
-    /** How lookup_invoice describes a payment: a NIP-47 state, or null for NOT_FOUND. */
+    /** The provider removed the wallet: get_balance only answers with an error. */
+    @Volatile var gone = false
+    /** Its payments, newest first, served a page at a time; null: two old ones, whatever is asked. */
+    @Volatile var history: List<JsonObject>? = null
+    /** How lookup_invoice describes a payment: a NIP-47 state, or null for [lookupError]. */
     @Volatile var lookupState: String? = "settled"
+    @Volatile var lookupError = "NOT_FOUND"
     /** Every invoice pay_invoice was asked to pay, in order. */
     val payRequests = CopyOnWriteArrayList<String>()
     /** True: pay_invoice pays, but its answers wait for [releasePayments]. */
@@ -103,16 +108,22 @@ class FakeNwcWallet(private val nip44: Boolean) : WebSocketListener() {
         requests += method
         var error = "INSUFFICIENT_BALANCE"
         val result: JsonObject? = when (method) {
-            "get_balance" -> if (hideBalanceAfterPaying && payRequests.isNotEmpty()) null else buildJsonObject { put("balance", balanceMsat) }.also { balancesAnswered += balanceMsat / 1000 }
+            "get_balance" -> if (gone || hideBalanceAfterPaying && payRequests.isNotEmpty()) null else buildJsonObject { put("balance", balanceMsat) }.also { balancesAnswered += balanceMsat / 1000 }
             "make_invoice" -> params["amount"]!!.jsonPrimitive.long.let { msat ->
                 val invoice = invoiceExtraMsat?.let { io.lawallet.wallet.testing.FakeInstance.invoice((msat + it) / 1000) }
                 tx("incoming", msat, "hash-make").let { tx -> if (invoice == null) tx else JsonObject(tx + ("invoice" to JsonPrimitive(invoice))) }
             }
             "lookup_invoice" -> lookupState.let { state ->
-                if (state == null) { error = "NOT_FOUND"; null }
-                else JsonObject(tx("incoming", 5000, params["payment_hash"]!!.jsonPrimitive.content, settled = state == "settled") + ("state" to JsonPrimitive(state)))
+                if (state == null) { error = lookupError; null }
+                else JsonObject(tx("incoming", 5000, params["payment_hash"]!!.jsonPrimitive.content, settled = state == "settled") + ("state" to JsonPrimitive(state)) +
+                    // Paid from here: a settled payment comes with its preimage, as NIP-47 says.
+                    if (state == "settled" && payRequests.isNotEmpty()) mapOf("preimage" to JsonPrimitive("ff".repeat(32))) else emptyMap())
             }
-            "list_transactions" -> buildJsonObject { put("transactions", JsonArray(listOf(tx("incoming", 1000, "h1"), tx("outgoing", 2000, "h2")))) }
+            "list_transactions" -> buildJsonObject {
+                val span = (params["from"]?.jsonPrimitive?.long ?: 0)..(params["until"]?.jsonPrimitive?.long ?: Long.MAX_VALUE)
+                val limit = params["limit"]?.jsonPrimitive?.long?.toInt() ?: Int.MAX_VALUE
+                put("transactions", JsonArray(history?.filter { it["created_at"]!!.jsonPrimitive.long in span }?.take(limit) ?: listOf(tx("incoming", 1000, "h1"), tx("outgoing", 2000, "h2"))))
+            }
             "pay_invoice" -> if (balanceMsat < 1_000_000) null else {
                 balanceMsat -= 1_000_000
                 payRequests += params["invoice"]!!.jsonPrimitive.content

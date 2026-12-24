@@ -3,11 +3,13 @@ package io.lawallet.wallet.testing
 import android.content.Context
 import io.lawallet.wallet.app.AppContainer
 import io.lawallet.wallet.app.Session
+import io.lawallet.wallet.core.btc.Chain
 import io.lawallet.wallet.core.nostr.Keys
 import io.lawallet.wallet.core.store.Prefs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import okhttp3.Dns
 import okhttp3.OkHttpClient
 import java.io.IOException
 import java.security.Key
@@ -27,6 +29,9 @@ import javax.crypto.spec.SecretKeySpec
 
 /** Builds the app's real object graph against a [FakeInstance]. */
 object TestContainer {
+    /** Nothing listens here. */
+    const val NO_SERVER = "tcp://127.0.0.1:9"
+
     /**
      * An [AppContainer] whose session talks to [instance], as if the user had switched to it (Settings → Instance stores
      * [Session.normalizeUrl] of it before the session reads it). [scope]: where the app's collectors run; the default is
@@ -45,13 +50,23 @@ object TestContainer {
         Prefs(context).instanceUrl = Session.normalizeUrl(instance.url)!!
         // USDT networks are in memory: no node is ever asked.
         FakeTokenChain.chains.clear()
-        return AppContainer(context, scope, http).also { c -> c.tokenWallets.chainFactory = { n, _, _ -> FakeTokenChain.of(n) } }
+        return AppContainer(context, scope, http).also { c ->
+            c.tokenWallets.chainFactory = { n, _, _ -> FakeTokenChain.of(n) }
+            // Nor a public Electrum server: a closed port, until a test sets its own.
+            Chain.entries.forEach { chain ->
+                if (c.onchain.electrum(chain).value == chain.electrum) c.onchain.setElectrum(chain, NO_SERVER)
+                if (chain.frigate != null && c.onchain.frigate(chain).value == chain.frigate) c.onchain.setFrigate(chain, NO_SERVER)
+            }
+        }
     }
 
     /** Plain OkHttp, short timeouts, and any host but localhost refused. */
     fun localOnlyHttp(): OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(5, TimeUnit.SECONDS)
         .readTimeout(10, TimeUnit.SECONDS)
+        // The fakes listen on 127.0.0.1 only. Trying ::1 first, about one connect in 20,000 got its own port as the
+        // source and was connected to itself: no answer ever came, and some test timed out.
+        .dns { host -> Dns.SYSTEM.lookup(host).let { all -> all.filterIsInstance<java.net.Inet4Address>().ifEmpty { all } } }
         .addInterceptor { chain ->
             val host = chain.request().url.host
             if (host != "localhost" && host != "127.0.0.1" && host != "10.0.2.2") throw IOException("tests only reach localhost")

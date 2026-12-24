@@ -15,15 +15,14 @@ class PaymentUnconfirmedException : Exception("The payment may have gone through
  * One invoice being paid, remembered across retries. After an error that doesn't say whether the sats left (a timeout,
  * mostly) the next try first asks the wallet that got the request, and pays the same invoice: never a second one.
  * [amountMsat]: only for an invoice without an amount. [comment]: the note its issuer took with it, for the receipt.
+ * [asked]: the wallet that may have paid it, when that was before this app start.
  */
-class InvoicePayment(val bolt11: String, private val amountMsat: Long? = null, val comment: String? = null) {
+class InvoicePayment(val bolt11: String, private val amountMsat: Long? = null, val comment: String? = null, private var asked: Wallet? = null) {
     private val invoice = runCatching { Bolt11.decode(bolt11) }.getOrNull()
     val paymentHash: String? get() = invoice?.paymentHash
     private val expired get() = invoice != null && invoice.expiresAtMs <= System.currentTimeMillis()
 
     private var paid: PayResult? = null
-    /** The wallet that may have paid it. */
-    private var asked: Wallet? = null
 
     /**
      * How an earlier try ended: its result when it paid, null when it's safe to pay again. Throws
