@@ -238,6 +238,12 @@ class PluginRegistryTest {
         assertNull(secret())
     }
 
+    @Test fun aPluginThatNeverSaysWhoIsSignedInStillSignsOut() = runBlocking {
+        install("logout" to { null }) // no `account()`
+        assertTrue(registry.logout(ID))
+        assertEquals(PluginAccount(false), registry.accounts.value[ID])
+    }
+
     @Test fun aFailedSignOutKeepsTheSession() = runBlocking {
         install("logout" to { throw JsError("NETWORK", "offline") }, "account" to { json("""{"signedIn":true}""") })
         keep()
