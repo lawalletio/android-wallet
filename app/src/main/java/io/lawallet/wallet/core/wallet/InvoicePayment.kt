@@ -61,12 +61,12 @@ class InvoicePayment(val bolt11: String, private val amountMsat: Long? = null, v
             paid?.let { return it }
             val tx = found.getOrNull()
             val code = (e as? NwcException)?.code
-            val answered = (found.exceptionOrNull() as? NwcException)?.let { it.code != "TIMEOUT" } == true
+            val neverMade = (found.exceptionOrNull() as? NwcException)?.code == "NOT_FOUND"
             val failed = when {
                 tx?.failed == true -> true
                 code == "PAYMENT_FAILED" -> tx?.state != "pending" // its own word, unless the sats are still on their way
                 code == null || code == "TIMEOUT" -> false
-                else -> answered // INTERNAL, OTHER…: only once the wallet says it has no such payment
+                else -> neverMade // INTERNAL, NETWORK, OTHER…: only once the wallet says it has no such payment
             }
             if (!failed) throw PaymentUnconfirmedException()
             asked = null
@@ -87,7 +87,7 @@ class InvoicePayment(val bolt11: String, private val amountMsat: Long? = null, v
     }?.also { if (it.settled) paid = PayResult(it.preimage.orEmpty(), it.feesPaid) }
 
     private companion object {
-        /** NIP-47 errors that say the wallet never tried to pay. */
-        val REFUSED = setOf("INSUFFICIENT_BALANCE", "QUOTA_EXCEEDED", "RESTRICTED", "UNAUTHORIZED", "RATE_LIMITED", "NOT_IMPLEMENTED", "UNSUPPORTED_ENCRYPTION")
+        /** NIP-47 errors that say the wallet never tried to pay, and a plugin's when the user closed the code it asked for. */
+        val REFUSED = setOf("INSUFFICIENT_BALANCE", "QUOTA_EXCEEDED", "RESTRICTED", "UNAUTHORIZED", "RATE_LIMITED", "NOT_IMPLEMENTED", "UNSUPPORTED_ENCRYPTION", "CANCELLED")
     }
 }

@@ -47,6 +47,41 @@ class PluginsTest {
         assertNull(PluginManifest.parse("not json"))
     }
 
+    // regression: 3a4c995 fix(plugins): keep a manifest's files in its own folder and a GitHub URL in its own repository
+    @Test
+    fun regression_3a4c995_aManifestsFilesStayInItsFolder() {
+        fun main(p: String) = PluginManifest.parse(manifest.replace("\"index.js\"", kotlinx.serialization.json.JsonPrimitive(p).toString()))
+        for (p in listOf("..\\index.js", "%2e%2e/index.js", ".%2E/x.js", " https://evil.example/x.js", "a/../../x.js", "/x.js", "\\\\evil.example\\x.js", "", "a//b.js", "x.js?y", "x.js#y", "a/..", "http:x.js"))
+            assertNull(p, main(p))
+        for (p in listOf("index.js", "dist/plugin-1.2_min.js", "a..b.js", "@scope/x+y.js", "./index.js")) assertNotNull(p, main(p))
+        assertNull(PluginManifest.parse(manifest.replace("\"icon.png\"", "\"%2e%2e/icon.png\"")))
+    }
+
+    @Test
+    fun regression_3a4c995_aGitHubUrlStaysInItsRepository() {
+        for (u in listOf("o/r/tree/..%2F..%2F..%2Fevil%2Frepo", "o%2Fevil/r", "o/r%3Fx", "o/r%23x", "o/r/tree/%252e%252e/x", "o/r/tree/a%5Cb")) assertNull(u, PluginSource.parse("https://github.com/$u"))
+        assertEquals(PluginSource.GitHub("o", "r", listOf("feat", "a-b_c.d")), PluginSource.parse("https://github.com/o/r/tree/feat/a-b_c.d"))
+    }
+
+    // regression: 0036fa8 fix(plugins): ask before an update gives a plugin more permissions
+    @Test
+    fun regression_0036fa8_anUpdateThatAsksForMoreIsNoticed() {
+        val old = PluginManifest.parse(manifest)!!
+        val p = old.permissions
+        fun hosts(vararg h: String) = old.copy(permissions = p.copy(hosts = h.toList()))
+        for (more in listOf(
+            hosts("api.example.com", "evil.example"), hosts("evil.example"),
+            old.copy(permissions = p.copy(webLogin = PluginManifest.WebLogin("https://evil.example"))),
+        )) assertTrue("$more", more.asksMoreThan(old))
+        val plain = old.copy(provides = emptyList(), background = null, permissions = PluginManifest.Permissions())
+        for (more in listOf(
+            plain.copy(provides = old.provides), plain.copy(background = PluginManifest.Background(60)),
+            plain.copy(permissions = PluginManifest.Permissions(secrets = true)), plain.copy(permissions = PluginManifest.Permissions(webLogin = p.webLogin)),
+        )) assertTrue("$more", more.asksMoreThan(plain))
+        assertTrue(old.asksMoreThan(old.copy(background = PluginManifest.Background(60)))) // more often
+        for (same in listOf(old, old.copy(version = "2.0.0"), hosts("API.example.com"), hosts(), plain, old.copy(background = PluginManifest.Background(1)))) assertFalse("$same", same.asksMoreThan(old))
+    }
+
     @Test
     fun onlyListedHostsOverHttps() {
         val hosts = listOf("api.example.com")
@@ -109,6 +144,28 @@ class PluginsTest {
         assertEquals("$base/o/r/abc123/plugins/example/icon.png", p.iconUrl)
         assertEquals("https://github.com/o/r/tree/claude/branch", p.source)
         assertThrows(PluginSourceException::class.java) { runBlocking { r.resolve(PluginSource.GitHub("o", "r", listOf("nope"))) } }
+    }
+
+    @Test
+    fun saysWhyASourceHasNoPlugins() = runBlocking<Unit> {
+        val replies = java.util.concurrent.ConcurrentHashMap<String, MockResponse>()
+        server.dispatcher = object : Dispatcher() { override fun dispatch(request: RecordedRequest) = replies[request.path] ?: MockResponse().setResponseCode(404) }
+        val base = server.url("/").toString().trimEnd('/')
+        val r = PluginResolver(OkHttpClient(), apiBase = base, rawBase = base)
+        fun why(s: PluginSource = PluginSource.GitHub("o", "r")) = assertThrows(PluginSourceException::class.java) { runBlocking { r.resolve(s) } }.message
+        assertEquals("Not found", why()) // no such repository
+        for (code in listOf(403, 429)) { replies["/repos/o/r/commits/HEAD"] = MockResponse().setResponseCode(code); assertEquals("GitHub rate limit reached, try again later", why()) }
+        replies["/repos/o/r/commits/HEAD"] = MockResponse().setResponseCode(500)
+        assertEquals("HTTP 500", why())
+        replies["/repos/o/r/commits/HEAD"] = MockResponse().setBody("{}")
+        assertEquals("Unexpected GitHub response", why())
+        replies["/repos/o/r/commits/HEAD"] = MockResponse().setBody("""{"sha":"abc"}""")
+        replies["/repos/o/r/git/trees/abc?recursive=1"] = MockResponse().setBody("""{"tree":[{"path":"README.md"}]}""")
+        assertEquals("No plugins in this repository", why())
+        replies["/repos/o/r/git/trees/abc?recursive=1"] = MockResponse().setBody("""{"tree":[{"path":"plugins/x/manifest.json"}]}""")
+        replies["/o/r/abc/plugins/x/manifest.json"] = MockResponse().setBody("<html>")
+        assertEquals("No valid plugins in this repository", why())
+        assertEquals("Not a valid plugin manifest", why(PluginSource.Manifest("$base/o/r/abc/plugins/x/manifest.json")))
     }
 
     @Test

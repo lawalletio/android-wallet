@@ -233,6 +233,7 @@ private fun PluginActions(p: InstalledPlugin, onDismiss: () -> Unit) {
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     var confirmRemove by remember { mutableStateOf(false) }
+    var review by remember { mutableStateOf<PluginCandidate?>(null) } // an update that asks for more than the user agreed to
     val upToDate = stringResource(R.string.plugins_up_to_date, p.manifest.name)
     val updated = stringResource(R.string.plugins_updated)
     val failed = stringResource(R.string.plugins_install_failed)
@@ -245,6 +246,18 @@ private fun PluginActions(p: InstalledPlugin, onDismiss: () -> Unit) {
         )
         return
     }
+    /** In the app's scope: closing the dialog doesn't stop it. */
+    fun update(next: PluginCandidate) {
+        if (c.plugins.get(p.id) == null) return // removed while it was looked up
+        busy = true
+        c.scope.launch {
+            runCatching { c.plugins.install(next) }
+                .onSuccess { context.toast(updated.format(it.manifest.name, it.manifest.version)); review = null }
+                .onFailure { if (c.plugins.get(p.id) != null) context.toast(failed) } // removed meanwhile: nothing failed
+            busy = false
+        }
+    }
+    review?.let { next -> InstallSheet(next, busy, { review = null }) { update(next) }; return }
     // Asked again on open: the session can change while the screen sits (a login elsewhere, a token that expired).
     LaunchedEffect(p.id) { c.plugins.refreshAccount(p.id) }
     LwAlertDialog(
@@ -289,11 +302,15 @@ private fun PluginActions(p: InstalledPlugin, onDismiss: () -> Unit) {
                     scope.launch {
                         runCatching {
                             val src = PluginSource.parse(p.candidate.source) ?: error("bad source")
-                            val next = c.plugins.resolver.resolve(src).find { it.manifest.id == p.id } ?: error("gone")
-                            if (next.manifest.version == p.manifest.version && next.ref == p.candidate.ref) null else c.plugins.install(next)
-                        }.onSuccess { context.toast(it?.let { n -> updated.format(n.manifest.name, n.manifest.version) } ?: upToDate) }
-                            .onFailure { context.toast(failed) }
-                        busy = false
+                            c.plugins.resolver.resolve(src).find { it.manifest.id == p.id } ?: error("gone")
+                        }.onSuccess { next ->
+                            busy = false
+                            when {
+                                next.manifest.version == p.manifest.version && next.ref == p.candidate.ref -> context.toast(upToDate)
+                                next.manifest.asksMoreThan(p.manifest) -> review = next
+                                else -> update(next)
+                            }
+                        }.onFailure { busy = false; if (it !is kotlinx.coroutines.CancellationException) context.toast(failed) }
                     }
                 }, Modifier.fillMaxWidth(), BtnVariant.Glass, loading = busy)
                 LwButton(stringResource(R.string.plugins_remove), { confirmRemove = true }, Modifier.fillMaxWidth().testTag("plugin-remove"), BtnVariant.Text)
@@ -436,30 +453,33 @@ fun PluginAddScreen(url: String) {
         }
     }
     confirm?.let { p ->
-        LwAlertDialog(
-            onDismissRequest = { if (!installing) confirm = null },
-            icon = { PluginIcon(null, url = p.iconUrl) },
-            title = { DialogTitle(stringResource(R.string.plugins_install_title, p.manifest.name)) },
-            text = { Permissions(p.manifest) },
-            confirmButton = {
-                ModalAction(stringResource(R.string.plugins_install), {
-                    installing = true
-                    c.scope.launch {
-                        runCatching { c.plugins.install(p) }
-                            .onSuccess {
-                                confirm = null
-                                nav.popBackStack(R0.PLUGINS, inclusive = false)
-                                // Signing in opens over the list (AppNav shows the request).
-                                if (it.manifest.permissions.webLogin != null && it.enabled) signIn(c, context, it.manifest)
-                            }
-                            .onFailure { e -> context.toastError(e, failed) }
-                        installing = false
+        InstallSheet(p, installing, { confirm = null }) {
+            installing = true
+            val update = installed.any { it.id == p.manifest.id && it.candidate.source == p.source } // it keeps its session
+            c.scope.launch {
+                runCatching { c.plugins.install(p) }
+                    .onSuccess {
+                        confirm = null
+                        nav.popBackStack(R0.PLUGINS, inclusive = false)
+                        // Signing in opens over the list (AppNav shows the request).
+                        if (!update && it.manifest.permissions.webLogin != null && it.enabled) signIn(c, context, it.manifest)
                     }
-                }, Modifier.testTag("plugin-install"), loading = installing)
-            },
-        )
+                    .onFailure { e -> context.toastError(e, failed) }
+                installing = false
+            }
+        }
     }
 }
+
+/** What [p] may do, before it is installed or an update gives it more. */
+@Composable
+private fun InstallSheet(p: PluginCandidate, installing: Boolean, onDismiss: () -> Unit, onInstall: () -> Unit) = LwAlertDialog(
+    onDismissRequest = { if (!installing) onDismiss() },
+    icon = { PluginIcon(null, url = p.iconUrl) },
+    title = { DialogTitle(stringResource(R.string.plugins_install_title, p.manifest.name)) },
+    text = { Permissions(p.manifest) },
+    confirmButton = { ModalAction(stringResource(R.string.plugins_install), onInstall, Modifier.testTag("plugin-install"), loading = installing) },
+)
 
 @Composable
 private fun CandidateRow(p: PluginCandidate, action: String?, onClick: () -> Unit) {
@@ -515,6 +535,9 @@ private fun PluginLogin(r: WebLoginRequest, cancel: () -> Unit) {
             WebStorage.getInstance().deleteAllData()
         }
     }
+    // The site's own domain (panel.example.com → example.com): its login may hop between subdomains. Anything else is blocked.
+    val site = r.url.toHttpUrlOrNull()?.topPrivateDomain()
+    fun allowed(u: android.net.Uri) = u.scheme == "https" && u.host?.let { h -> h == host || (site != null && (h == site || h.endsWith(".$site"))) } == true
     var web by remember { mutableStateOf<WebView?>(null) }
     // Polls rather than waiting for a page load: single-page logins finish without one (and a 2FA or new-device step
     // keeps the page on screen until the site stores the full session, which is what the extract script waits for).
@@ -522,7 +545,8 @@ private fun PluginLogin(r: WebLoginRequest, cancel: () -> Unit) {
         val w = web ?: return@LaunchedEffect
         var waiting = false
         while (!r.result.isCompleted) {
-            w.evaluateJavascript("(function(){ try { return (${r.extractJs}); } catch (e) { return null; } })()") { out ->
+            // Never on another site's page: a form can post its way to one without asking (shouldOverrideUrlLoading).
+            if (w.url?.toUri()?.let(::allowed) == true) w.evaluateJavascript("(function(){ try { return (${r.extractJs}); } catch (e) { return null; } })()") { out ->
                 val value = runCatching { (Json.parseToJsonElement(out) as? JsonPrimitive)?.takeIf { it.isString }?.content }.getOrNull()
                 if (value != null) { loginStep("session found, handing it to the plugin"); r.result.complete(value) }
                 else if (!waiting) { waiting = true; loginStep("waiting for the session (sign in, then any 2FA / device code)") }
@@ -530,9 +554,6 @@ private fun PluginLogin(r: WebLoginRequest, cancel: () -> Unit) {
             delay(1_000)
         }
     }
-    // The site's own domain (panel.example.com → example.com): its login may hop between subdomains. Anything else is blocked.
-    val site = r.url.toHttpUrlOrNull()?.topPrivateDomain()
-    fun allowed(u: android.net.Uri) = u.scheme == "https" && u.host?.let { h -> h == host || (site != null && (h == site || h.endsWith(".$site"))) } == true
     Column(Modifier.fillMaxSize().background(Lw.Night).systemBarsPadding().imePadding()) {
         SettingsHeader(stringResource(R.string.plugins_login_title, r.pluginName), cancel)
         MutedText(stringResource(R.string.plugins_login_host, host), Modifier.padding(horizontal = 16.dp, vertical = 4.dp), size = 12.sp)
@@ -558,7 +579,11 @@ private fun PluginLogin(r: WebLoginRequest, cancel: () -> Unit) {
                             loginStep("blocked navigation to ${req.url.safe()}")
                             return true
                         }
-                        override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) = loginStep("loading ${url.toUri().safe()}")
+                        override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
+                            if (allowed(url.toUri())) return loginStep("loading ${url.toUri().safe()}")
+                            loginStep("blocked page ${url.toUri().safe()}")
+                            view.stopLoading()
+                        }
                         override fun onPageFinished(view: WebView, url: String) = loginStep("loaded ${url.toUri().safe()}")
                         // Single-page apps change routes without a load: the login's steps (2FA, device code) show here.
                         override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) = loginStep("at ${url.toUri().safe()}")

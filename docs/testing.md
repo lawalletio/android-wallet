@@ -27,6 +27,11 @@ Run one class: `./gradlew testDebugUnitTest --tests 'io.lawallet.wallet.app.Sess
   `TestContainer.NO_SERVER` for every chain (a closed port), so a wallet never asks a public one: point it at the fake
   with `c.onchain.setElectrum(chain, server.url)`.
 - `testing/FakeTokenChain`: a USDT network in memory.
+- `testing/FakeQuickJs` and `testing/FakePluginServer` (JVM only): plugins. QuickJS publishes no desktop library, so its
+  native calls are shadowed (`@Config(shadows = [ShadowQuickJs::class, ShadowQuickJsLoader::class])`) and a test writes the
+  plugin in Kotlin: `FakeQuickJs.bundle("login" to { … })` returns the bundle's text, and `FakePluginServer` publishes it
+  under a manifest URL, a GitHub repository or the dev server. Our side is real; the engine itself (the prelude's JS, the
+  memory limit, modules) is tested on a device, in `JsPluginTest` of `androidTest`.
 - `testing/TestContainer`: a real `AppContainer` pointed at a `FakeInstance`, plus `loginThrowaway()`. On the JVM it
   installs `FakeAndroidKeyStore`, because Robolectric has no Keystore. Its HTTP client only reaches localhost, over
   IPv4 (the fakes don't listen on `::1`, and a connection to a free port there can end up connected to itself).
@@ -56,7 +61,7 @@ own `MainActivity` with an intent, and `go(route)` opens a screen over Home. Wai
 ./gradlew koverXmlReportDebug     # the same, for scripts
 ```
 
-The floor is 85% of lines, a point under the 86.3% measured in December 2026 (it moves by a few tenths between runs). It is
+The floor is 89% of lines, over a point under the 90.5% measured in December 2026 (it moves by a few tenths between runs). It is
 there so coverage doesn't drop: raise it when new tests lift the total, never lower it to get a PR through.
 
 ## Screenshots

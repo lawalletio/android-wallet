@@ -78,6 +78,8 @@ class SelfUpdateTest {
 
     @Before fun installed() {
         shadowOf(app.packageManager).getInternalMutablePackageInfo(app.packageName).apply { longVersionCode = 1_000; signingInfo = signed(ours) }
+        // Created on first use without a lock: made by the update and the test at once, each gets its own, with its own sessions.
+        app.packageManager.packageInstaller
     }
 
     private fun check(selfUpdate: Boolean = true): State {
