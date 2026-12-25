@@ -322,4 +322,41 @@ class ConvertRepositoryTest {
         move(o.id, Status.DONE)
         eventually(5_000, "the wallet's new balance") { c.tokenWallets.state(usdt.id).usdt == before + 5_000_000 }
     }
+
+    // regression: 93a1823 fix(swap): never pay a deposit whose order is gone, and never forget one still open
+    /** Backing out and paying at once: whichever comes first, no money goes out without its order saved. */
+    @Test fun regression_93a1823_anOrderDroppedAsItIsPaidSendsNothing() = runBlocking {
+        val store = ConvertStore(context)
+        val convert = ConvertRepository(context, store, c.session, c.wallet, c.onchainWallets, c.tokens, c.tokenWallets, CoroutineScope(SupervisorJob() + Dispatchers.Default).also { scopes += it })
+        convert.providers = listOf(ff)
+        val o = convert.create(quote(tron, Rail.Lightning, 25_000_000), usdt.id, null)
+        // Dropped first: the payment being prepared stops.
+        chain.duringQuote = { store.removeUnpaid(o.id) }
+        assertEquals(ConvertException.Reason.UNAVAILABLE, reason { convert.pay(o.id) })
+        assertTrue(chain.sent.isEmpty())
+        // Paying first: the order stays.
+        store.put(o)
+        store.update(o.id) { it.copy(maybePaid = true) }
+        store.removeUnpaid(o.id)
+        assertEquals(o.id, store.orders.value.single().id)
+    }
+
+    @Test fun regression_93a1823_anOrderClosedAsItIsPaidSendsNothing() = runBlocking {
+        val o = c.convert.create(quote(tron, Rail.Lightning, 25_000_000), usdt.id, null)
+        chain.duringQuote = { ff.statuses[o.id] = Status.EXPIRED; c.convert.refresh(o.id) }
+        assertEquals(ConvertException.Reason.EXPIRED, reason { c.convert.pay(o.id) })
+        assertTrue(chain.sent.isEmpty())
+        assertTrue(c.convert.order(o.id)!!.unpaid)
+    }
+
+    @Test fun regression_93a1823_anOldOrderStillOpenOutlivesTheNewestHundred() {
+        val store = ConvertStore(context)
+        val o = paid()
+        store.put(o.copy(id = "old-open", createdAt = 1, status = Status.EMERGENCY))
+        store.put(o.copy(id = "old-done", createdAt = 2, status = Status.DONE))
+        repeat(100) { store.put(o.copy(id = "new-$it", createdAt = 1_000L + it, status = Status.DONE)) }
+        val ids = store.orders.value.map { it.id }
+        assertTrue("old-open" in ids)
+        assertFalse("old-done" in ids)
+    }
 }
