@@ -142,16 +142,19 @@ class ConvertRepository(
     /** The order whose deposit is [ref] (a txid or a Lightning payment hash), for an activity row to open. */
     fun byPayin(ref: String?) = ref?.takeIf { it.isNotEmpty() }?.let { r -> orders.value.firstOrNull { it.payin == r } }
 
-    /** Every enabled provider's answer for this pair and amount: the most received first, then those that couldn't. */
-    suspend fun quotes(from: Rail, to: Rail, send: Long): List<Result<ConvertQuote>> = coroutineScope {
+    /**
+     * Every enabled provider's answer for sending [amount] on this pair, or with [receiving] for getting it: the best
+     * first (the most received, the least sent), then those that couldn't.
+     */
+    suspend fun quotes(from: Rail, to: Rail, amount: Long, receiving: Boolean = false): List<Result<ConvertQuote>> = coroutineScope {
         enabled().map { p ->
             async {
                 // Only an answer to what was asked: this provider's, for this pair and amount, exact where an invoice needs it.
-                runCatching { p.quote(from, to, send).also { require(it.provider == p.id && it.from == from && it.to == to && it.send == send && it.receive > 0 && (it.fixed || to.kind != Rail.Kind.LIGHTNING)) } }
+                runCatching { p.quote(from, to, amount, receiving).also { require(it.provider == p.id && it.from == from && it.to == to && (if (receiving) it.receive else it.send) == amount && it.send > 0 && it.receive > 0 && (it.fixed || to.kind != Rail.Kind.LIGHTNING)) } }
                     .onFailure { currentCoroutineContext().ensureActive() }
             }
         }.awaitAll()
-    }.sortedByDescending { it.getOrNull()?.receive ?: -1 }
+    }.sortedByDescending { r -> r.getOrNull()?.let { if (receiving) -it.send else it.receive } ?: Long.MIN_VALUE }
 
     /**
      * Opens [quote]'s order between [fromWallet] and [toWallet] (null: the Lightning wallet in use) and saves it. Where

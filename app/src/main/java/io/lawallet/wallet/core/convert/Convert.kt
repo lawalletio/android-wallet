@@ -28,6 +28,9 @@ data class Rail(val kind: Kind, val network: TokenNetwork? = null) {
     }
 }
 
+/** [amount] of a network's funds in sats: as it is on Bitcoin, at the going rate on USDT (null without one). */
+fun Rail.sats(amount: Long, rates: Map<String, Double>?): Long? = if (kind == Rail.Kind.USDT) Usdt.toSats(amount, rates) else amount
+
 /** Who holds the funds while they move: the provider itself, a bridge's solvers, or nobody (an atomic swap). */
 enum class Trust { EXCHANGE, BRIDGE, ATOMIC }
 
@@ -56,8 +59,7 @@ data class ConvertQuote(
      * across Bitcoin and USDT without [rates] to compare them.
      */
     fun cost(rates: Map<String, Double>?): Double? {
-        fun sats(rail: Rail, amount: Long) = if (rail.kind == Rail.Kind.USDT) Usdt.toSats(amount, rates) else amount
-        val (out, back) = if (from.kind == Rail.Kind.USDT && to.kind == Rail.Kind.USDT) send to receive else (sats(from, send) ?: return null) to (sats(to, receive) ?: return null)
+        val (out, back) = if (from.kind == Rail.Kind.USDT && to.kind == Rail.Kind.USDT) send to receive else (from.sats(send, rates) ?: return null) to (to.sats(receive, rates) ?: return null)
         return if (out <= 0) null else (out - back).toDouble() / out
     }
 }
@@ -125,8 +127,11 @@ class ConvertException(val reason: Reason, val min: Long? = null, val max: Long?
 interface ConvertProvider {
     val id: String
 
-    /** Throws [ConvertException] when it can't price [send] on this pair. A quote that lands on Lightning is fixed: its invoice needs the amount. */
-    suspend fun quote(from: Rail, to: Rail, send: Long): ConvertQuote
+    /**
+     * The price of sending exactly [amount], or with [receiving] of getting exactly that. Throws [ConvertException] when
+     * it has none for this pair. A quote that lands on Lightning is fixed: its invoice needs the amount.
+     */
+    suspend fun quote(from: Rail, to: Rail, amount: Long, receiving: Boolean = false): ConvertQuote
 
     /** [payout]: an address of the To wallet, or its invoice for exactly [ConvertQuote.receive]. [refund]: an address of the From wallet, none on Lightning. */
     suspend fun create(quote: ConvertQuote, payout: String, refund: String?): ConvertOrder

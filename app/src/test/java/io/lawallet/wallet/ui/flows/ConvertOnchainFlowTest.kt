@@ -39,7 +39,7 @@ class ConvertOnchainFlowTest : OnchainFlowTest() {
         waitForText("USDT · Tron")
         "50000".forEach { tag("key-$it").performClick() }
         // The bridge keeps 0.5%, then a dollar for the Tron payout.
-        waitForText("You'll receive 48.75 USDT")
+        waitForTagText("convert-receive-amount", "48.75")
         waitForText("Best of 2 offers · via NEAR Intents · about 30 min")
         tag("convert-continue").performClick()
         waitForTag("convert-pay")

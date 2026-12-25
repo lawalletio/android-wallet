@@ -165,14 +165,29 @@ class ConvertRepositoryTest {
     }
 
     @Test fun aQuoteForSomethingElseIsDropped() = runBlocking<Unit> {
-        val liar = object : ConvertProvider by ff { override suspend fun quote(from: Rail, to: Rail, send: Long) = ff.quote(from, to, send + 1) }
+        val liar = object : ConvertProvider by ff { override suspend fun quote(from: Rail, to: Rail, amount: Long, receiving: Boolean) = ff.quote(from, to, amount + 1, receiving) }
         c.convert.providers = listOf(liar)
         assertTrue(c.convert.quotes(tron, Rail.Lightning, 25_000_000).single().isFailure)
+        assertTrue(c.convert.quotes(tron, Rail.Lightning, 24_750, receiving = true).single().isFailure)
         // To Lightning the amount must be exact: the payout invoice carries it.
         ff.fixed = false
-        c.convert.providers = listOf(object : ConvertProvider by ff { override suspend fun quote(from: Rail, to: Rail, send: Long) = ff.quote(from, to, send).copy(fixed = false) })
+        c.convert.providers = listOf(object : ConvertProvider by ff { override suspend fun quote(from: Rail, to: Rail, amount: Long, receiving: Boolean) = ff.quote(from, to, amount).copy(fixed = false) })
         assertTrue(c.convert.quotes(tron, Rail.Lightning, 25_000_000).single().isFailure)
         assertTrue(c.convert.quotes(Rail.Lightning, tron, 20_000).single().isSuccess)
+    }
+
+    @Test fun anAmountToReceiveIsPricedPaidAndDeliveredExactly() = runBlocking<Unit> {
+        val near = FakeConvertProvider("changelly", fee = 0.02)
+        instance.settings = instance.settings + ("integration_changelly" to "true")
+        c.session.refreshSettings()
+        eventually(10_000, "both providers") { c.convert.also { it.providers = listOf(near, ff) }.enabled().size == 2 }
+        val offers = c.convert.quotes(tron, Rail.Lightning, 24_750, receiving = true).map { it.getOrThrow() }
+        assertEquals("the least sent first", listOf("fixedfloat" to 25_000_000L, "changelly" to 25_255_103L), offers.map { it.provider to it.send })
+        assertEquals(listOf(24_750L, 24_750L), offers.map { it.receive })
+        val o = c.convert.create(offers.first(), usdt.id, null)
+        Bolt11.requireAmount(ff.payouts[o.id]!!, 24_750_000)
+        c.convert.pay(o.id)
+        assertEquals(25_000_000L, chain.sent.single().amount)
     }
 
     @Test fun onlyProvidersTheInstanceSwitchedOnQuote() = runBlocking<Unit> {

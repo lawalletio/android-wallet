@@ -88,6 +88,22 @@ class SideShiftTest {
         assertTrue(""""depositAmount":"500"""" in asked[1].body.readUtf8())
     }
 
+    @Test fun anAmountToReceiveIsPricedByWhatItTakes() {
+        serve("/quotes", 201, """{"id":"3d8db7ff-3538-40d1-aa5d-b679406eeb32","createdAt":"2026-12-24T21:52:40.094Z","depositCoin":"USDT","settleCoin":"BTC","depositNetwork":"tron","settleNetwork":"bitcoin","expiresAt":"$soon","depositAmount":"63.503157","settleAmount":"0.00123456","rate":"0.000019440923"}""")
+        val q = runBlocking { provider.quote(tron, Rail.Onchain, 123_456, receiving = true) }
+        assertEquals(63_503_157L to 123_456L, q.send to q.receive)
+        val body = asked[1].body.readUtf8()
+        assertTrue(body, """"depositAmount":null,"settleAmount":"0.00123456"""" in body)
+        // Another amount than the one asked for is no answer.
+        assertEquals(Reason.UNAVAILABLE, reason { provider.quote(tron, Rail.Onchain, 123_457, receiving = true) })
+        // The limits are still those of what is sent; only SideShift's words say which one it was.
+        serve("/quotes", 500, """{"error":{"message":"Amount too low. Minimum deposit amount: 0.00049944.","depositRangeMin":"0.00049944","depositRangeMax":"1.23747125502","code":"QUOTE_UNAVAILABLE"}}""")
+        val low = runCatching { runBlocking { provider.quote(Rail.Onchain, tron, 1_000_000, receiving = true) } }.exceptionOrNull() as ConvertException
+        assertEquals(Triple(Reason.TOO_SMALL, 49_944L, 123_747_125L), Triple(low.reason, low.min, low.max))
+        serve("/quotes", 500, """{"error":{"message":"Amount too high. Maximum deposit amount: 1.23671419872","depositRangeMin":"0.00049913","depositRangeMax":"1.23671419872","code":"QUOTE_UNAVAILABLE"}}""")
+        assertEquals(Reason.TOO_LARGE, reason { provider.quote(Rail.Onchain, tron, 90_000_000_000_000, receiving = true) })
+    }
+
     @Test fun anAmountOutsideThePairsLimitsComesWithThem() {
         serve("/quotes", 500, """{"error":{"message":"Amount too low. Minimum deposit amount: 0.00050351.","depositRangeMin":"0.00050351","depositRangeMax":"1.24140848832","code":"QUOTE_UNAVAILABLE"}}""")
         val low = runCatching { runBlocking { provider.quote(Rail.Onchain, tron, 10_000) } }.exceptionOrNull() as ConvertException

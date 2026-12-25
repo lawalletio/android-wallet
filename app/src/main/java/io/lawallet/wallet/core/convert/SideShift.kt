@@ -71,38 +71,42 @@ class SideShiftProvider(
         return ok
     }
 
-    override suspend fun quote(from: Rail, to: Rail, send: Long): ConvertQuote {
+    override suspend fun quote(from: Rail, to: Rail, amount: Long, receiving: Boolean): ConvertQuote {
         val account = account() ?: throw ConvertException(Reason.UNAVAILABLE)
         if (coin(from) == null || coin(to) == null || !permitted()) throw ConvertException(Reason.UNAVAILABLE)
-        return price(from, to, send, account)
+        return price(from, to, amount, account, receiving)
     }
 
-    /** SideShift's fixed quote for exactly [send]. Only the live check leaves [account] out. */
-    internal suspend fun price(from: Rail, to: Rail, send: Long, account: String?): ConvertQuote {
+    /** SideShift's fixed quote for sending exactly [amount], or for getting it. Only the live check leaves [account] out. */
+    internal suspend fun price(from: Rail, to: Rail, amount: Long, account: String?, receiving: Boolean = false): ConvertQuote {
         val d = coin(from) ?: throw ConvertException(Reason.UNAVAILABLE)
         val s = coin(to) ?: throw ConvertException(Reason.UNAVAILABLE)
         val body = buildJsonObject {
             put("depositCoin", d.coin); put("depositNetwork", d.network); put("settleCoin", s.coin); put("settleNetwork", s.network)
-            put("depositAmount", d.text(send)); put("settleAmount", JsonNull)
+            put("depositAmount", if (receiving) JsonNull else JsonPrimitive(d.text(amount))); put("settleAmount", if (receiving) JsonPrimitive(s.text(amount)) else JsonNull)
             account?.let { put("affiliateId", it) }
         }
         val q = call("/quotes", body) { error ->
             // Outside the pair's limits SideShift names them, in the coin sent. Rounded inwards, so they hold.
             val min = runCatching { d.units(error!!.str("depositRangeMin"), RoundingMode.CEILING) }.getOrNull()
             val max = runCatching { d.units(error!!.str("depositRangeMax"), RoundingMode.FLOOR) }.getOrNull()
+            // Asked by what lands, only its words say which limit it was.
+            fun says(words: String) = receiving && error?.opt("message")?.contains(words, ignoreCase = true) == true
             when {
-                min != null && send < min -> ConvertException(Reason.TOO_SMALL, min, max)
-                max != null && send > max -> ConvertException(Reason.TOO_LARGE, min, max)
+                min != null && (says("too low") || !receiving && amount < min) -> ConvertException(Reason.TOO_SMALL, min, max)
+                max != null && (says("too high") || !receiving && amount > max) -> ConvertException(Reason.TOO_LARGE, min, max)
                 else -> ConvertException(Reason.UNAVAILABLE)
             }
         }
         return reading(Reason.UNAVAILABLE) {
-            require(d.named(q, "deposit") && s.named(q, "settle") && d.units(q.str("depositAmount")) == send)
+            val send = d.units(q.str("depositAmount"))
+            val receive = s.units(q.str("settleAmount"), RoundingMode.DOWN)
+            require(d.named(q, "deposit") && s.named(q, "settle") && (if (receiving) receive else send) == amount)
             val expires = Instant.parse(q.str("expiresAt")).toEpochMilli()
             require(expires > System.currentTimeMillis())
             // Its fees are inside the price: there is no figure for them, only what arrives.
             ConvertQuote(
-                id, from, to, send, s.units(q.str("settleAmount"), RoundingMode.DOWN), providerFee = 0, networkFee = 0, fixed = true,
+                id, from, to, send, receive, providerFee = 0, networkFee = 0, fixed = true,
                 expiresAt = expires, etaMinutes = ETA_MIN, trust = Trust.EXCHANGE, ref = q.str("id").also { require(REF.matches(it)) },
             )
         }

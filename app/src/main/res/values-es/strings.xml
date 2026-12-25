@@ -1050,11 +1050,11 @@
     <string name="convert_title">Swap</string>
     <string name="convert_from">Desde</string>
     <string name="convert_to">Hacia</string>
-    <string name="convert_receive">Recibís %1$s</string>
     <string name="convert_viaEta">vía %1$s · unos %2$d min</string>
     <string name="convert_bestOf">La mejor de %1$d ofertas</string>
     <string name="convert_offers">Ofertas</string>
-    <string name="convert_limits">Mín. %1$s · Máx. %2$s</string>
+    <string name="convert_limits">Enviá entre %1$s y %2$s</string>
+    <string name="convert_noWallets">Ninguna billetera de acá sirve para este swap.</string>
     <string name="convert_noProvider">Ningún proveedor puede hacer este swap ahora. Probá de nuevo en un rato.</string>
     <string name="convert_offline">No se pudo contactar a los proveedores de swap. Revisá tu conexión.</string>
     <string name="convert_empty_title">Todavía no hay entre qué hacer swap</string>

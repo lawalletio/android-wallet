@@ -1,7 +1,11 @@
 package io.lawallet.wallet.ui.flows
 
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -9,6 +13,8 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeRight
 import io.lawallet.wallet.app.TokenStore
 import io.lawallet.wallet.app.TokenWallet
 import io.lawallet.wallet.core.convert.ConvertOrder
@@ -52,9 +58,11 @@ class ConvertFlowTest : FlowTest() {
     /** A review counts its price down: its screenshot may differ by those digits (a thousandth of the pixels). */
     private val TICKING = 0.001f
 
+    private var rates = """{"USD":100000.0}"""
+
     /** Both providers on at $100,000 a bitcoin, then a fresh container: the first one already asked for the settings. */
     private fun withSwaps(vararg providers: FakeConvertProvider = arrayOf(ff, near)) {
-        c.prefs.ratesJson = """{"USD":100000.0}"""
+        c.prefs.ratesJson = rates
         instance.settings = instance.settings + providers.map { "integration_${it.id}" to "true" }
         c.scope.cancel()
         c = TestContainer.create(context, instance)
@@ -105,12 +113,12 @@ class ConvertFlowTest : FlowTest() {
         tag("home-swap").performClick()
         waitForTag("convert-from")
         waitForText("USDT · Polygon")
-        waitForText("Min 10,000 sats · Max 5,000,000 sats")
+        waitForText("Send between 10,000 sats and 5,000,000 sats")
         tag("convert-continue").assertIsNotEnabled()
         type("20000")
-        waitForTagText("convert-amount", "20,000")
+        waitForTagText("convert-send-amount", "20,000")
         // 1% off, then 0.10 USDT for the payout. The bridge has no Lightning: only one price.
-        waitForText("You'll receive 19.70 USDT")
+        waitForTagText("convert-receive-amount", "19.70")
         waitForText("via FixedFloat · about 5 min")
         shot("swap_form")
 
@@ -166,7 +174,7 @@ class ConvertFlowTest : FlowTest() {
         waitForTag("convert-from")
         waitForText("USDT · Tron")
         type("2500")
-        waitForText("You'll receive 24,750 sats")
+        waitForTagText("convert-receive-amount", "24,750")
         tag("convert-continue").performClick()
         waitForTag("convert-pay")
         waitForTagText("convert-review-receive", "24,750")
@@ -194,12 +202,14 @@ class ConvertFlowTest : FlowTest() {
         waitForTag("convert-from")
         // Dollars default to bitcoin; the other dollars are one tap away.
         tag("convert-to").performClick()
-        waitForTag("convert-side-usdt-polygon")
+        waitForTag("convert-tab-2")
+        tag("convert-tab-2").performClick()
+        rule.waitForIdle()
         tag("convert-side-usdt-polygon").performClick()
         waitForText("USDT · Polygon")
         type("5000")
         // The bridge takes 0.5%, the exchanges 1%, 1.2% and 2%; each keeps 0.10 for the payout. The form goes with the most received.
-        waitForText("You'll receive 49.65 USDT")
+        waitForTagText("convert-receive-amount", "49.65")
         waitForText("Best of 4 offers · via NEAR Intents · about 5 min")
         // Every offer is a tap away from the amount, and the form follows the one picked.
         tag("convert-via").performClick()
@@ -209,12 +219,12 @@ class ConvertFlowTest : FlowTest() {
         waitForText("≈ 48.90 USDT")
         shot("swap_form_offers")
         tag("convert-offer-fixedfloat").performClick()
-        waitForText("You'll receive 49.40 USDT")
+        waitForTagText("convert-receive-amount", "49.40")
         waitForText("via FixedFloat · about 5 min")
         tag("convert-via").performClick()
         waitForTag("convert-offer-nearintents")
         tag("convert-offer-nearintents").performClick()
-        waitForText("You'll receive 49.65 USDT")
+        waitForTagText("convert-receive-amount", "49.65")
         tag("convert-continue").performClick()
         waitForTag("convert-pay")
         // The review lists them again, best first, with the one in use checked.
@@ -239,7 +249,7 @@ class ConvertFlowTest : FlowTest() {
         waitForTag("convert-from")
         // Under the minimum: the limits turn to a warning, no dead end behind Continue.
         type("500")
-        waitForTagText("convert-amount", "500")
+        waitForTagText("convert-send-amount", "500")
         waitForTag("convert-limits")
         tag("convert-continue").assertIsNotEnabled()
         shot("swap_form_limits")
@@ -247,9 +257,174 @@ class ConvertFlowTest : FlowTest() {
         type("00")
         waitForText("Not enough balance")
         tag("convert-continue").assertIsNotEnabled()
-        // The two sides trade places: dollars are typed with their cents, and have their own limits.
+        // The two sides trade places and what was typed stays with its wallet: now it is what has to land.
         tag("convert-flip").performClick()
-        waitForText("Min 5.00 USDT · Max 10000.00 USDT")
+        waitForTagText("convert-receive-amount", "50,000")
+        waitForTagText("convert-send-amount", "50.505051") // 1% on top, to the last decimal
+        waitForText("Not enough USDT")
+        // The limits are always those of what leaves.
+        repeat(3) { tag("key-backspace").performClick() }
+        waitForText("Send between 5.00 USDT and 10,000.00 USDT")
+        tag("convert-continue").assertIsNotEnabled()
+    }
+
+    @Test fun whatLandsCanBeTypedInstead() {
+        withSwaps()
+        wallet(TokenNetwork.POLYGON, 12, pol)
+        started()
+        Intents.routes.trySend(R0.convert(Rail.Lightning.key))
+        waitForTag("convert-from")
+        tag("convert-send").assertIsSelected()
+        // Dollars are typed with their cents, and what it takes in sats follows.
+        tag("convert-receive").performClick()
+        tag("convert-receive").assertIsSelected()
+        type("1970")
+        waitForTagText("convert-receive-amount", "19.70")
+        waitForTagText("convert-send-amount", "20,000")
+        waitForTagText("convert-send-worth", "≈ 20.00 USD")
+        waitForTagText("convert-receive-worth", "≈ 19,700 sats")
+        shot("swap_form_receive")
+        // The switcher: the same amount in sats, still landing as dollars.
+        tag("currency-SAT").performClick()
+        waitForTagText("convert-receive-amount", "19,700")
+        waitForTagText("convert-receive-worth", "19.70 USDT")
+        // Back on what leaves: the figure it showed is the one edited, here in dollars.
+        tag("convert-send").performClick()
+        waitForTagText("convert-send-amount", "20,000")
+        tag("currency-USD").performClick()
+        waitForTagText("convert-send-amount", "20.00")
+        waitForTagText("convert-send-worth", "20,000 sats")
+        waitForTagText("convert-receive-amount", "19.70")
+        // Asked by what lands, that is exactly what the order says.
+        tag("convert-receive").performClick()
+        waitForTagText("convert-send-amount", "20,000")
+        waitUntil { runCatching { tag("convert-continue").assertIsEnabled() }.isSuccess }
+        tag("convert-continue").performClick()
+        waitForTag("convert-pay")
+        waitForTagText("convert-review-receive", "19.70")
+        tag("convert-pay").performClick()
+        waitForTag("convert-status")
+        assertEquals(20_000L to 19_700_000L, ff.created.single().quote.let { it.send to it.receive })
+    }
+
+    private fun pick(side: String, tab: Int, key: String) {
+        tag(side).performClick()
+        waitForTag("convert-tab-$tab")
+        tag("convert-tab-$tab").performClick()
+        rule.waitForIdle()
+        tag("convert-side-$key").performClick()
+        waitUntil { rule.onAllNodesWithTag("convert-wallets", useUnmergedTree = true).fetchSemanticsNodes().isEmpty() }
+    }
+
+    /** Paying from another wallet doesn't move where it lands, nor how much, even if that side was only suggested. */
+    @Test fun changingWhatPaysLeavesWhatLandsAlone() {
+        withSwaps()
+        wallet(TokenNetwork.TRON, 80, trx).also { c.tokens.setPrimary(it.id) }
+        wallet(TokenNetwork.POLYGON, 60, pol)
+        started()
+        Intents.routes.trySend(R0.convert(Rail.Lightning.key))
+        waitForTag("convert-from")
+        tag("convert-to").assert(hasAnyDescendant(hasText("USDT · Tron")))
+        tag("convert-receive").performClick()
+        type("4940")
+        pick("convert-from", 2, "usdt-polygon")
+        tag("convert-from").assert(hasAnyDescendant(hasText("USDT · Polygon")))
+        tag("convert-to").assert(hasAnyDescendant(hasText("USDT · Tron")))
+        waitForTagText("convert-receive-amount", "49.40")
+        waitUntil { runCatching { tag("convert-continue").assertIsEnabled() }.isSuccess }
+    }
+
+    @Test fun aTypedAmountFollowsToAnotherWallet() {
+        rates = """{"USD":100000.0,"ARS":150000000.0}"""
+        withSwaps()
+        wallet(TokenNetwork.TRON, 80, trx)
+        wallet(TokenNetwork.POLYGON, 12, pol)
+        started()
+        Intents.routes.trySend(R0.convert(Rail.Lightning.key))
+        waitForTag("convert-from")
+        pick("convert-to", 2, "usdt-polygon")
+        type("20000")
+        // 20,000 sats is 20 dollars, never 20,000 of them.
+        pick("convert-from", 2, "usdt-tron")
+        waitForTagText("convert-send-amount", "20.00")
+        waitForTagText("convert-send-worth", "≈ 20,000 sats")
+        // A currency both have stays, digits and all.
+        tag("currency-ARS").performClick()
+        waitForTagText("convert-send-amount", "30,000.00")
+        pick("convert-from", 1, "lightning")
+        waitForTagText("convert-send-worth", "20,000 sats")
+        waitForTagText("convert-send-amount", "30,000.00")
+    }
+
+    @Test fun askedByWhatLandsTheBestOfferTakesTheLeast() {
+        withSwaps(ff, near)
+        val from = wallet(TokenNetwork.TRON, 80, trx)
+        val to = wallet(TokenNetwork.POLYGON, 0, pol)
+        started()
+        Intents.routes.trySend(R0.convert(tronRail.key, from.id))
+        waitForTag("convert-to")
+        tag("convert-to").performClick()
+        waitForTag("convert-tab-2")
+        tag("convert-tab-2").performClick()
+        rule.waitForIdle()
+        tag("convert-side-${Rail.usdt(to.network).key}").performClick()
+        waitForText("USDT · Polygon")
+        tag("convert-receive").performClick()
+        type("4965")
+        waitForTagText("convert-send-amount", "50.00")
+        tag("convert-via").performClick()
+        waitForText("−50.00 USDT")
+        assertEquals(listOf("nearintents", "fixedfloat"), offers())
+        shot("swap_form_offers_receive")
+    }
+
+    /** Two amounts and a keypad on a short phone: the keys stay big enough to hit, and clear of the button. */
+    @Test
+    @Config(qualifiers = "w360dp-h640dp")
+    fun theFormFitsAShortPhone() {
+        withSwaps()
+        wallet(TokenNetwork.POLYGON, 12, pol)
+        started()
+        Intents.routes.trySend(R0.convert(Rail.Lightning.key))
+        waitForTag("convert-from")
+        type("20000")
+        waitForTagText("convert-receive-amount", "19.70")
+        shot("swap_form_short")
+        val density = context.resources.displayMetrics.density
+        val key = tag("key-0").fetchSemanticsNode().boundsInRoot
+        assertTrue("key height: ${key.height / density} dp", key.height / density >= 40)
+        assertTrue(key.bottom <= tag("convert-continue").fetchSemanticsNode().boundsInRoot.top)
+    }
+
+    @Test fun theWalletsComeInHomesTabs() {
+        withSwaps()
+        val tronWallet = wallet(TokenNetwork.TRON, 80, trx)
+        val primary = wallet(TokenNetwork.POLYGON, 12, pol).also { c.tokens.setPrimary(it.id) }
+        started()
+        Intents.routes.trySend(R0.convert(tronRail.key, tronWallet.id))
+        waitForTag("convert-from")
+        // It opens on the network the side is on; the wallet in use there is on top, wherever Home keeps it.
+        tag("convert-from").performClick()
+        waitForTag("convert-side-usdt-tron")
+        rule.waitForIdle()
+        fun top(key: String) = tag("convert-side-$key").fetchSemanticsNode().boundsInRoot
+        assertTrue("the primary first", top(Rail.usdt(primary.network).key).top < top("usdt-tron").top)
+        shot("swap_wallets")
+        // Swiped like Home: Lightning is the page before, onchain the first.
+        tag("convert-wallets").performTouchInput { swipeRight() }
+        rule.waitForIdle()
+        tag("convert-side-lightning").assertIsDisplayed()
+        tag("convert-side-usdt-tron").assertIsNotDisplayed()
+        tag("convert-wallets").performTouchInput { swipeRight() }
+        rule.waitForIdle()
+        rule.onNodeWithText("No wallet here can be used for this swap.").assertIsDisplayed()
+        tag("convert-tab-1").performClick()
+        rule.waitForIdle()
+        // Lightning was where it lands: the two trade places.
+        tag("convert-side-lightning").performClick()
+        waitUntil { rule.onAllNodesWithTag("convert-wallets", useUnmergedTree = true).fetchSemanticsNodes().isEmpty() }
+        tag("convert-from").assert(hasAnyDescendant(hasText("Lightning")))
+        tag("convert-to").assert(hasAnyDescendant(hasText("USDT · Tron")))
     }
 
     @Test fun providersOutOfReachSaySo() {
@@ -272,7 +447,7 @@ class ConvertFlowTest : FlowTest() {
         Intents.routes.trySend(R0.convert(tronRail.key, w.id))
         waitForTag("convert-from")
         type("2500")
-        waitForText("You'll receive 24,750 sats")
+        waitForTagText("convert-receive-amount", "24,750")
         tag("convert-continue").performClick()
         waitForTag("convert-nofee")
         waitForTag("convert-topup")
@@ -289,19 +464,23 @@ class ConvertFlowTest : FlowTest() {
         started()
         Intents.routes.trySend(R0.convert(tronRail.key, w.id))
         waitForTag("convert-from")
-        type("2500")
-        waitForText("You'll receive 24,750 sats")
+        tag("convert-receive").performClick()
+        type("24750")
+        waitForTagText("convert-send-amount", "25.00")
         tag("convert-continue").performClick()
         waitForTag("convert-requote", 15_000)
         tag("convert-pay").assertDoesNotExist() // the new price takes its place, in sight whatever is listed above
         shot("swap_review_expired")
         ff.quoteMs = 60_000
+        ff.satsPerUsd = 990.0 // dearer by now
         tag("convert-requote").performClick()
         waitForTag("convert-countdown")
         tag("convert-requote").assertDoesNotExist()
         tag("convert-pay").performClick()
         waitForTag("convert-status")
-        assertEquals(1, tron.sent.size)
+        // What was asked for is what lands: the new price moves what is sent.
+        assertEquals(24_750L, ff.created.single().quote.receive)
+        assertEquals(25_252_526L, tron.sent.single().amount)
     }
 
     @Test fun aRefusedPaymentKeepsItsOrderForTheNextTry() {
@@ -311,7 +490,7 @@ class ConvertFlowTest : FlowTest() {
         Intents.routes.trySend(R0.convert(tronRail.key, w.id))
         waitForTag("convert-from")
         type("2500")
-        waitForText("You'll receive 24,750 sats")
+        waitForTagText("convert-receive-amount", "24,750")
         tag("convert-continue").performClick()
         waitForTag("convert-pay")
         tron.duringSend = { throw TokenException(TokenException.Reason.REJECTED) }
@@ -336,7 +515,7 @@ class ConvertFlowTest : FlowTest() {
         Intents.routes.trySend(R0.convert(tronRail.key, w.id))
         waitForTag("convert-from")
         type("2500")
-        waitForText("You'll receive 24,750 sats")
+        waitForTagText("convert-receive-amount", "24,750")
         tag("convert-continue").performClick()
         waitForTag("convert-pay")
         tron.duringSend = { throw TokenException(TokenException.Reason.REJECTED) }
@@ -355,7 +534,7 @@ class ConvertFlowTest : FlowTest() {
         Intents.routes.trySend(R0.convert(tronRail.key, w.id))
         waitForTag("convert-from")
         type("2500")
-        waitForText("You'll receive 24,750 sats")
+        waitForTagText("convert-receive-amount", "24,750")
         tag("convert-continue").performClick()
         waitForTag("convert-pay")
         tron.duringSend = { throw NoAnswerException("the node went quiet") }
@@ -430,7 +609,7 @@ class ConvertFlowTest : FlowTest() {
         tag("usdt-detail-swap").performClick()
         waitForTag("convert-from")
         type("2500")
-        waitForText("You'll receive 25,000 sats")
+        waitForTagText("convert-receive-amount", "25,000")
         tag("convert-continue").performClick()
         waitForTag("convert-pay")
         tag("convert-cost").performScrollTo().performClick()
@@ -490,7 +669,9 @@ class ConvertFlowTest : FlowTest() {
         Intents.routes.trySend(R0.convert(tronRail.key, from.id))
         waitForTag("convert-from")
         tag("convert-to").performClick()
-        waitForTag("convert-side-usdt-polygon")
+        waitForTag("convert-tab-2")
+        tag("convert-tab-2").performClick()
+        rule.waitForIdle()
         tag("convert-side-usdt-polygon").performClick()
         waitForText("USDT · Polygon")
         type("5000")
@@ -511,7 +692,8 @@ class ConvertFlowTest : FlowTest() {
         Intents.routes.trySend(R0.convert(Rail.Lightning.key))
         waitForTag("convert-from")
         type("20000")
-        waitForText("Recibís 19.70 USDT")
+        waitForTagText("convert-receive-amount", "19,70")
+        waitForText("Dollars · 12,00 USDT")
         shot("swap_form")
         tag("convert-continue").performClick()
         waitForTag("convert-pay")

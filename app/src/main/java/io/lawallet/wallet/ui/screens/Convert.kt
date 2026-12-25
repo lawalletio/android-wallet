@@ -1,12 +1,13 @@
 package io.lawallet.wallet.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.annotation.StringRes
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,7 +22,10 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -40,8 +44,11 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -58,7 +65,10 @@ import io.lawallet.wallet.core.convert.ConvertOrder.Status
 import io.lawallet.wallet.core.convert.ConvertQuote
 import io.lawallet.wallet.core.convert.Rail
 import io.lawallet.wallet.core.convert.Trust
+import io.lawallet.wallet.core.convert.sats
 import io.lawallet.wallet.core.fx.Currencies
+import io.lawallet.wallet.core.fx.Keypad
+import io.lawallet.wallet.core.fx.Rates
 import io.lawallet.wallet.core.ln.BankDestination
 import io.lawallet.wallet.core.ln.BankDestination.Phase
 import io.lawallet.wallet.core.token.TokenException
@@ -77,6 +87,7 @@ import io.lawallet.wallet.ui.components.BtnSize
 import io.lawallet.wallet.ui.components.BtnVariant
 import io.lawallet.wallet.ui.components.ConfirmDialog
 import io.lawallet.wallet.ui.components.Countdown
+import io.lawallet.wallet.ui.components.CurrencyToggle
 import io.lawallet.wallet.ui.components.EmptyState
 import io.lawallet.wallet.ui.components.ErrorText
 import io.lawallet.wallet.ui.components.FieldCaption
@@ -94,6 +105,7 @@ import io.lawallet.wallet.ui.components.ProviderLogo
 import io.lawallet.wallet.ui.components.ScreenHeader
 import io.lawallet.wallet.ui.components.SettingsGroup
 import io.lawallet.wallet.ui.components.SettingsRow
+import io.lawallet.wallet.ui.components.TabSwitch
 import io.lawallet.wallet.ui.components.Txt
 import io.lawallet.wallet.ui.components.keypadDisplay
 import io.lawallet.wallet.ui.components.providerName
@@ -110,13 +122,17 @@ import io.lawallet.wallet.ui.theme.glass
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.IOException
+import java.math.BigDecimal
+import java.math.RoundingMode
 import java.text.DateFormat
+import java.text.NumberFormat
 import java.util.Date
+import kotlin.math.roundToLong
 import com.composables.icons.lucide.R as L
 
 /*
  * Swap: moving funds between the user's own wallets on different networks (onchain, Lightning, USDT) through a
- * provider. One form (from, to, how much), a review that says what it costs and who is trusted with it, then the
+ * provider. One form (what leaves, what lands, either typed), a review that says what it costs and who is trusted with it, then the
  * order's progress. `Convert` in code: `Swap` is the ARS cash-out. The engine is ConvertRepository.
  */
 
@@ -126,7 +142,9 @@ internal data class ConvertSide(val rail: Rail, val walletId: String?, val name:
 }
 
 internal val Rail.unit get() = if (kind == Rail.Kind.USDT) "USDT" else "sats"
-internal fun Rail.text(amount: Long) = (if (kind == Rail.Kind.USDT) Usdt.format(amount) else Currencies.formatSats(amount)) + " " + unit
+/** "20,000 sats", "19.70 USDT" (the decimals it has past the cents, too), as the phone's language writes numbers. */
+internal fun Rail.text(amount: Long): String =
+    (if (kind == Rail.Kind.USDT) NumberFormat.getNumberInstance().apply { minimumFractionDigits = 2; maximumFractionDigits = Usdt.DECIMALS }.format(BigDecimal.valueOf(amount, Usdt.DECIMALS)) else Currencies.formatSats(amount)) + " " + unit
 private fun ConvertQuote.receiveText() = (if (fixed) "" else "≈ ") + to.text(receive)
 
 /** A network by its name, the asset first where it isn't bitcoin: "Lightning", "Bitcoin", "USDT · Tron". */
@@ -149,7 +167,8 @@ private fun trustLabel(t: Trust) = when (t) { Trust.EXCHANGE -> R.string.convert
 private fun trustBody(t: Trust) = when (t) { Trust.EXCHANGE -> R.string.convert_trust_EXCHANGE_body; Trust.BRIDGE -> R.string.convert_trust_BRIDGE_body; Trust.ATOMIC -> R.string.convert_trust_ATOMIC_body }
 
 /**
- * The wallets a swap can use: the Lightning wallet in use, mainnet onchain wallets and USDT wallets, primaries first.
+ * The wallets a swap can use: the Lightning wallet in use, mainnet onchain wallets and USDT wallets. Home's decks
+ * upside down: the one in use on top, then the rest from the front of the deck to its back.
  * [paying]: only those that can sign alone (an order's price holds for minutes: no time for other signers).
  */
 @Composable
@@ -164,9 +183,9 @@ private fun convertSides(paying: Boolean): List<ConvertSide> {
     val lightning = stringResource(R.string.convert_lightningWallet)
     return buildList {
         if (ln != null) add(ConvertSide(Rail.Lightning, null, lightning, lnBalance))
-        onchain.filter { if (paying) it.paysSwaps else it.chain == Chain.MAINNET }.sortedByDescending { it.isPrimary }
+        onchain.filter { if (paying) it.paysSwaps else it.chain == Chain.MAINNET }.sortedBy { it.isPrimary }.asReversed()
             .forEach { add(ConvertSide(Rail.Onchain, it.id, it.name, onchainStates[it.id]?.balance?.total)) }
-        usdt.sortedByDescending { it.isPrimary }.forEach { add(ConvertSide(Rail.usdt(it.network), it.id, it.name, usdtStates[it.id]?.usdt)) }
+        usdt.sortedBy { it.isPrimary }.asReversed().forEach { add(ConvertSide(Rail.usdt(it.network), it.id, it.name, usdtStates[it.id]?.usdt)) }
     }
 }
 
@@ -190,15 +209,48 @@ internal fun convertFromHome(c: AppContainer): String = when (HomePager.page) {
 
 // ---------- form ----------
 
-/** From, to and how much, with what it gives right now. [fromKey] and [fromWallet]: the side the user came from. */
+/** The currency a network's amounts are in, as the currency switcher names it. */
+private val Rail.own get() = if (kind == Rail.Kind.USDT) "USDT" else "SAT"
+
+/** What an amount on this network can be typed in: the user's currencies, USDT standing for the dollar on its own side. */
+private fun Rail.codes(active: List<String>) =
+    if (kind != Rail.Kind.USDT) active else active.map { if (it == "USD") "USDT" else it }.let { if ("USDT" in it) it else listOf("USDT") + it }
+
+/** [raw] typed in [code], in base units; 0 while it isn't an amount or there's no rate for it. Another currency's worth of USDT is to the cent. */
+internal fun Rail.typed(raw: String, code: String, rates: Rates?): Long = when {
+    code == "USDT" -> Usdt.parse(raw)
+    kind != Rail.Kind.USDT -> Currencies.parseToSats(raw, code, rates)
+    else -> Keypad.parse(raw)?.let { v ->
+        // Straight to dollars: by way of whole sats, a round amount would land a cent off.
+        val perBtc = when (code) { "SAT" -> 1e8; "BTC" -> 1.0; else -> rates?.get(code) } ?: return@let null
+        rates?.get("USD")?.let { v / perBtc * it }?.takeIf { it.isFinite() }?.let { (it * 100).roundToLong().coerceAtLeast(1) * (Usdt.UNIT / 100) }
+    }
+} ?: 0L
+
+/** [amount] as the keypad would have it typed in [code]. */
+internal fun Rail.input(amount: Long, code: String, rates: Rates?): String = when {
+    amount <= 0 -> "0"
+    code == "USDT" -> BigDecimal.valueOf(amount, Usdt.DECIMALS).setScale(2, RoundingMode.DOWN).toPlainString()
+    else -> Currencies.inputFromSats(sats(amount, rates), code, rates)
+}
+
+/** What [amount] is worth in [code]: "≈ 19.98 USD". Null without a rate. */
+private fun Rail.worth(amount: Long, code: String, rates: Rates?): String? =
+    sats(amount, rates)?.takeIf { it > 0 }?.let { Currencies.format(it, code, rates) }?.takeIf { it != "—" }?.let { "≈ $it ${Currencies.unitLabel(code)}" }
+
+/**
+ * What leaves and what lands, each in its own unit: either one can be typed (in any of the user's currencies) and the
+ * other comes from the best offer. [fromKey] and [fromWallet]: the side the user came from.
+ */
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun ConvertScreen(fromKey: String?, fromWallet: String?) {
     val c = LocalContainer.current
     val nav = LocalNav.current
-    val tone = LocalTone.current
     val payers = convertSides(paying = true)
     val receivers = convertSides(paying = false)
+    val currencies by c.prefs.currencies.collectAsState()
+    val rates by c.rates.rates.collectAsState()
     var fromSel by rememberSaveable { mutableStateOf(fromKey?.let { "$it|${fromWallet.orEmpty()}" }) }
     var toSel by rememberSaveable { mutableStateOf<String?>(null) }
     val from = payers.firstOrNull { it.key == fromSel } ?: payers.firstOrNull { it.rail.key == fromKey } ?: payers.firstOrNull()
@@ -207,23 +259,32 @@ fun ConvertScreen(fromKey: String?, fromWallet: String?) {
         receivers.filter { it.rail != f.rail }.let { r -> r.firstOrNull { it.key == toSel } ?: r.firstOrNull { (it.rail.kind == Rail.Kind.USDT) != (f.rail.kind == Rail.Kind.USDT) } ?: r.firstOrNull() }
     }
     var picking by remember { mutableStateOf<Boolean?>(null) } // true: the From side
+    val short = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() } < 780.dp // the two sides give up height, not the keys
     Column(Modifier.fillMaxSize()) {
         ScreenHeader(stringResource(R.string.convert_title), { nav.popBackStack() })
         if (from == null || to == null) {
             EmptyState(L.drawable.lucide_ic_repeat, stringResource(R.string.convert_empty_title), stringResource(R.string.convert_empty_body), Modifier.padding(horizontal = 32.dp, vertical = 48.dp).testTag("convert-empty"))
             return@Column
         }
-        val usdt = from.rail.kind == Rail.Kind.USDT
-        var raw by rememberSaveable(usdt) { mutableStateOf("0") }
-        val amount = (if (usdt) Usdt.parse(raw) else raw.toLongOrNull()) ?: 0L
+        // The amount being typed: on which side, its digits, and in which currency. Digits typed for the other asset are never read as this one's.
+        var receiving by rememberSaveable { mutableStateOf(false) }
+        val side = (if (receiving) to else from).rail
+        var typedFor by rememberSaveable { mutableStateOf("") }
+        var typedRaw by rememberSaveable { mutableStateOf("0") }
+        var typedCode by rememberSaveable { mutableStateOf("") }
+        val codes = side.codes(currencies.active)
+        val code = typedCode.takeIf { typedFor == side.own && it in codes } ?: side.own
+        val raw = if (typedFor == side.own && code == typedCode) typedRaw else "0"
+        val amount = side.typed(raw, code, rates)
+        fun type(on: Rail, digits: String, cur: String) { typedFor = on.own; typedRaw = digits; typedCode = cur }
         // The pair's limits, from the providers that turned an amount down: they stay while the next amount is asked.
         var limits by remember(from.rail, to.rail) { mutableStateOf<Pair<Long, Long>?>(null) }
-        val quotes by produceState<List<Result<ConvertQuote>>?>(null, from.rail, to.rail, amount) {
+        val quotes by produceState<List<Result<ConvertQuote>>?>(null, from.rail, to.rail, amount, receiving) {
             value = null
             nav.awaitSettled()
             delay(300) // still typing
             while (true) {
-                val got = c.convert.quotes(from.rail, to.rail, amount)
+                val got = c.convert.quotes(from.rail, to.rail, amount, receiving && amount > 0)
                 val refused = got.mapNotNull { it.exceptionOrNull() as? ConvertException }
                 val lo = refused.mapNotNull { it.min }.minOrNull()
                 val hi = refused.mapNotNull { it.max }.maxOrNull()
@@ -234,109 +295,150 @@ fun ConvertScreen(fromKey: String?, fromWallet: String?) {
         }
         val got = quotes
         val good = got.orEmpty().mapNotNull { it.getOrNull() }
-        // The offer in use: the one picked while it still answers, else the best (the most received).
+        // The offer in use: the one picked while it still answers, else the best.
         var pick by rememberSaveable(from.rail, to.rail) { mutableStateOf<String?>(null) }
         var offers by remember { mutableStateOf(false) }
         val best = good.firstOrNull { it.provider == pick } ?: good.firstOrNull()
+        val sending = if (receiving) best?.send else amount
         val lim = limits
-        val over = from.balance != null && amount > from.balance
-        val outside = lim != null && amount > 0 && (amount < lim.first || amount > lim.second)
+        val over = from.balance != null && sending != null && sending > from.balance
+        val outside = lim != null && amount > 0 && if (sending != null) sending < lim.first || sending > lim.second
+        else got.orEmpty().any { (it.exceptionOrNull() as? ConvertException)?.min != null }
         val problem = when {
-            over -> stringResource(if (usdt) R.string.usdt_err_noUsdt else R.string.send_preview_notEnoughBalance)
+            over -> stringResource(if (from.rail.kind == Rail.Kind.USDT) R.string.usdt_err_noUsdt else R.string.send_preview_notEnoughBalance)
             got == null || best != null || outside -> null
             got.isEmpty() -> stringResource(R.string.convert_noProvider)
             amount == 0L -> null
             got.all { it.exceptionOrNull() is IOException } -> stringResource(R.string.convert_offline)
             else -> stringResource(R.string.convert_noProvider)
         }
-        Column(Modifier.weight(1f).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        /** The two sides trade places. What was typed stays with its wallet, and nothing typed starts over on what leaves. */
+        fun trade(newFrom: String, newTo: String) { fromSel = newFrom; toSel = newTo; receiving = !receiving && amount > 0 }
+        /** The side being typed moves to [on]: the same amount there, in the currency it was typed in where both have it. */
+        fun carry(on: Rail) {
+            if (on.own == side.own) return
+            val cur = code.takeIf { Currencies.isFiat(it) && it in on.codes(currencies.active) } ?: on.own
+            type(on, if (cur == code) raw else side.input(amount, if (cur == "USDT") "USD" else cur, rates), cur)
+        }
+        @Composable
+        fun Side(s: ConvertSide, receive: Boolean) {
+            val active = receiving == receive
+            val computed = best?.let { if (receive) it.receive else it.send }
+            val shown = if (active) amount else computed ?: 0L
+            // Under its own unit, what it's worth: in the currency typed, else in the other asset's, so the two sides compare.
+            val other = code.takeIf { Currencies.isFiat(it) && it in s.rail.codes(currencies.active) && it != s.rail.own } ?: if (s.rail.kind == Rail.Kind.USDT) "SAT" else "USD"
+            SidePanel(
+                if (receive) R.string.convert_youReceive else R.string.convert_youSend, s,
+                figure = when {
+                    active -> keypadDisplay(raw, code)
+                    computed != null -> (if (receive && !best.fixed) "≈ " else "") + s.rail.text(computed).substringBeforeLast(' ')
+                    amount > 0 -> if (got == null) "…" else "—"
+                    else -> "0"
+                },
+                unit = if (active) Currencies.unitLabel(code) else s.rail.unit,
+                worth = if (active && code != s.rail.own) s.rail.text(amount) else s.rail.worth(shown, other, rates),
+                active = active, short = short, tag = if (receive) "convert-receive" else "convert-send", pickTag = if (receive) "convert-to" else "convert-from",
+                onPick = { picking = !receive },
+                // What it showed is what gets edited, in the same currency where this side has it too.
+                onType = { val cur = code.takeIf { Currencies.isFiat(it) && it in s.rail.codes(currencies.active) } ?: s.rail.own; type(s.rail, s.rail.input(shown, cur, rates), cur); receiving = receive },
+            )
+        }
+        Column(Modifier.weight(1f).padding(horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(if (short) 6.dp else 10.dp)) {
             Box(contentAlignment = Alignment.Center) {
-                Column(Modifier.fillMaxWidth().card()) {
-                    SideRow(stringResource(R.string.convert_from), from, "convert-from") { picking = true }
-                    Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.06f)))
-                    SideRow(stringResource(R.string.convert_to), to, "convert-to") { picking = false }
-                }
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { Side(from, receive = false); Side(to, receive = true) }
                 // Only when what's on the To side can pay too.
-                if (payers.any { it.key == to.key }) GlassIconButton(L.drawable.lucide_ic_arrow_up_down, { fromSel = to.key; toSel = from.key }, Modifier.testTag("convert-flip"), size = 36.dp)
+                if (payers.any { it.key == to.key }) GlassIconButton(L.drawable.lucide_ic_arrow_up_down, { trade(to.key, from.key) }, Modifier.testTag("convert-flip"), size = if (short) 28.dp else 36.dp)
             }
-            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                AmountDisplay(keypadDisplay(raw, if (usdt) "USD" else "SAT"), from.rail.unit, figureTag = "convert-amount")
-                Txt(best?.let { stringResource(R.string.convert_receive, it.receiveText()) } ?: " ", Modifier.testTag("convert-receive"), size = 17.sp, weight = FontWeight.SemiBold, color = tone.light, maxLines = 1)
-                when {
-                    problem != null -> ErrorText(problem, Modifier.testTag("convert-problem"))
-                    // Several answered: the line says this is the best of them, and opens them all.
-                    best != null -> Row(Modifier.clickable(enabled = good.size > 1) { offers = true }.testTag("convert-via"), verticalAlignment = Alignment.CenterVertically) {
-                        val via = stringResource(R.string.convert_viaEta, providerName(best.provider), best.etaMinutes)
-                        MutedText(if (good.size > 1 && best == good.first()) "${stringResource(R.string.convert_bestOf, good.size)} · $via" else via, size = 13.sp)
-                        if (good.size > 1) LwIcon(L.drawable.lucide_ic_chevron_down, Modifier.padding(start = 4.dp), size = 14.dp, tint = Lw.Text3)
-                    }
-                    lim != null -> Txt(stringResource(R.string.convert_limits, from.rail.text(lim.first), from.rail.text(lim.second)), Modifier.testTag("convert-limits"), size = 13.sp, color = if (outside) Lw.Warning else Lw.Text3, maxLines = 1)
-                    else -> MutedText(" ", size = 13.sp)
+            when {
+                problem != null -> ErrorText(problem, Modifier.testTag("convert-problem"))
+                // Several answered: the line says this is the best of them, and opens them all.
+                best != null -> Row(Modifier.clickable(enabled = good.size > 1) { offers = true }.testTag("convert-via"), verticalAlignment = Alignment.CenterVertically) {
+                    val via = stringResource(R.string.convert_viaEta, providerName(best.provider), best.etaMinutes)
+                    MutedText(if (good.size > 1 && best == good.first()) "${stringResource(R.string.convert_bestOf, good.size)} · $via" else via, size = 13.sp)
+                    if (good.size > 1) LwIcon(L.drawable.lucide_ic_chevron_down, Modifier.padding(start = 4.dp), size = 14.dp, tint = Lw.Text3)
                 }
+                lim != null -> Txt(stringResource(R.string.convert_limits, from.rail.text(lim.first), from.rail.text(lim.second)), Modifier.testTag("convert-limits"), size = 13.sp, color = if (outside) Lw.Warning else Lw.Text3, maxLines = 1)
+                else -> MutedText(" ", size = 13.sp)
             }
-            AmountKeypad(raw, { raw = it }, Currencies.keypadMode(if (usdt) "USD" else "SAT"), Modifier.weight(1f).fillMaxWidth())
+            CurrencyToggle(codes, code, { next -> type(side, side.input(amount, next, rates), next) })
+            AmountKeypad(raw, { type(side, it, code) }, Currencies.keypadMode(code), Modifier.weight(1f).fillMaxWidth())
         }
         LwButton(
             stringResource(R.string.common_continue), {
-                best?.let { c.flow.startConvert(FlowStore.Convert(from.rail, from.walletId, to.rail, to.walletId, it, good)); nav.navigate(R0.CONVERT_REVIEW) }
+                best?.let { c.flow.startConvert(FlowStore.Convert(from.rail, from.walletId, to.rail, to.walletId, it, good, receiving)); nav.navigate(R0.CONVERT_REVIEW) }
             }, Modifier.fillMaxWidth().padding(16.dp).navigationBarsPadding().testTag("convert-continue"), BtnVariant.Primary, enabled = best != null && !over, size = BtnSize.Lg,
         )
         if (offers) LwBottomSheet({ offers = false }, "convert-offers") {
             MonoLabel(stringResource(R.string.convert_offers), Modifier.padding(start = 20.dp, top = 12.dp, bottom = 4.dp))
-            Offers(good, best?.provider) { offers = false; pick = it.provider }
+            Offers(good, best?.provider, receiving) { offers = false; pick = it.provider }
             Spacer(Modifier.height(16.dp).navigationBarsPadding())
         }
         picking?.let { isFrom ->
-            SideSheet(if (isFrom) payers else receivers, (if (isFrom) from else to).key, if (isFrom) "convert-from-sheet" else "convert-to-sheet", { picking = null }) { s ->
+            SideSheet(if (isFrom) payers else receivers, if (isFrom) from else to, if (isFrom) "convert-from-sheet" else "convert-to-sheet", { picking = null }) { s ->
                 // The other side's network: the two trade places (or From moves on, when what was there can't pay).
-                if (isFrom) { if (s.rail == to.rail) toSel = from.key; fromSel = s.key }
-                else {
-                    if (s.rail == from.rail) fromSel = (payers.firstOrNull { it.key == to.key } ?: payers.firstOrNull { it.rail != s.rail })?.key ?: return@SideSheet
-                    toSel = s.key
-                }
+                if (isFrom) { if (s.rail == to.rail) trade(s.key, from.key) else { if (!receiving) carry(s.rail); fromSel = s.key; toSel = to.key } } // the other side stays put
+                else if (s.rail == from.rail) trade((payers.firstOrNull { it.key == to.key } ?: payers.firstOrNull { it.rail != s.rail })?.key ?: return@SideSheet, s.key)
+                else { if (receiving) carry(s.rail); toSel = s.key }
             }
         }
     }
 }
 
+/** One side of the swap: how much leaves or lands, and the wallet it does. [active]: this is the amount being typed; tapping the other one types there. */
 @Composable
-private fun SideRow(caption: String, s: ConvertSide, tag: String, onClick: () -> Unit) = Row(
-    Modifier.fillMaxWidth().heightIn(min = 68.dp).clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 10.dp).testTag(tag),
-    verticalAlignment = Alignment.CenterVertically,
+private fun SidePanel(
+    @StringRes caption: Int, s: ConvertSide, figure: String, unit: String, worth: String?, active: Boolean, short: Boolean, tag: String, pickTag: String, onPick: () -> Unit, onType: () -> Unit,
 ) {
-    RailMark(s.rail, 36)
-    Spacer(Modifier.width(12.dp))
-    Column(Modifier.weight(1f)) {
-        Txt(caption, size = 12.sp, color = Lw.Text3)
-        Txt(railLabel(s.rail), size = 16.sp, weight = FontWeight.Medium, maxLines = 1)
+    val tone = LocalTone.current
+    Column(
+        Modifier.fillMaxWidth().card().then(if (active) Modifier.border(1.5.dp, tone.base, LwShape.Card) else Modifier)
+            .selectable(active, onClick = { if (!active) onType() }).padding(start = 16.dp, end = 12.dp).padding(vertical = if (short) 7.dp else 12.dp).testTag(tag),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Txt(stringResource(caption), Modifier.weight(1f), size = 13.sp, weight = FontWeight.Medium, color = if (active) tone.light else Lw.Text3)
+            Row(Modifier.glass(LwShape.Pill, GlassLevel.Thin).clickable(role = Role.Button, onClick = onPick).padding(start = 6.dp, end = 10.dp, top = 5.dp, bottom = 5.dp).testTag(pickTag), verticalAlignment = Alignment.CenterVertically) {
+                RailMark(s.rail, 24)
+                Txt(railLabel(s.rail), Modifier.padding(start = 8.dp, end = 4.dp), size = 14.sp, weight = FontWeight.Medium, maxLines = 1)
+                LwIcon(L.drawable.lucide_ic_chevron_down, size = 14.dp, tint = Lw.Text3)
+            }
+        }
+        AmountDisplay(figure, unit, size = if (short) 25.sp else 32.sp, unitSize = 16.sp, figureTag = "$tag-amount")
+        Row(Modifier.padding(end = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Txt(worth ?: " ", Modifier.testTag("$tag-worth"), size = 13.sp, color = Lw.Text2, maxLines = 1)
+            Txt(listOfNotNull(s.name.takeIf { s.walletId != null }, s.balance?.let { s.rail.text(it) }).joinToString(" · "), Modifier.weight(1f), size = 13.sp, color = Lw.Text3, maxLines = 1, align = TextAlign.End)
+        }
     }
-    Column(horizontalAlignment = Alignment.End) {
-        if (s.walletId != null) Txt(s.name, size = 13.sp, color = Lw.Text2, maxLines = 1)
-        s.balance?.let { Txt(s.rail.text(it), size = 13.sp, color = Lw.Text3, maxLines = 1) }
-    }
-    Spacer(Modifier.width(6.dp))
-    LwIcon(L.drawable.lucide_ic_chevron_down, size = 16.dp, tint = Lw.Text3)
 }
 
-/** The wallets to pick a side from, under their network. */
+/** The wallets to pick a side from: a tab per network in Home's order, swiped like its pages. The one in use on each comes first. */
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
-private fun SideSheet(sides: List<ConvertSide>, selected: String, tag: String, onDismiss: () -> Unit, onPick: (ConvertSide) -> Unit) = LwBottomSheet(onDismiss, tag) {
-    sides.groupBy { it.rail }.forEach { (rail, list) ->
-        MonoLabel(railLabel(rail), Modifier.padding(start = 20.dp, top = 12.dp, bottom = 4.dp))
-        list.forEach { s ->
-            SettingsRow(
-                s.name, { onDismiss(); onPick(s) }, Modifier.testTag("convert-side-${s.rail.key}"), leading = { RailMark(s.rail, 36) }, value = s.balance?.let { s.rail.text(it) },
-                trailing = { if (s.key == selected) LwIcon(L.drawable.lucide_ic_check, size = 18.dp, tint = LocalTone.current.light) },
-            )
+private fun SideSheet(sides: List<ConvertSide>, selected: ConvertSide, tag: String, onDismiss: () -> Unit, onPick: (ConvertSide) -> Unit) = LwBottomSheet(onDismiss, tag) {
+    val scope = rememberCoroutineScope()
+    val kinds = Rail.Kind.entries // onchain, Lightning, USDT: Home's pages
+    val pager = rememberPagerState(selected.rail.kind.ordinal) { kinds.size }
+    Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+        TabSwitch(listOf(stringResource(R.string.receive_tab_onchain), stringResource(R.string.network_lightning), "USDT"), pager.currentPage, "convert-tab") { scope.launch { pager.animateScrollToPage(it) } }
+    }
+    // Every page is laid out, so the sheet keeps the tallest one's height from tab to tab.
+    HorizontalPager(pager, Modifier.fillMaxWidth().testTag("convert-wallets"), beyondViewportPageCount = kinds.size - 1, verticalAlignment = Alignment.Top) { page ->
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+            val list = sides.filter { it.rail.kind == kinds[page] }
+            if (list.isEmpty()) MutedText(stringResource(R.string.convert_noWallets), Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 24.dp), align = TextAlign.Center)
+            list.forEach { s ->
+                SettingsRow(
+                    s.name, { onDismiss(); onPick(s) }, Modifier.testTag("convert-side-${s.rail.key}"), leading = { RailMark(s.rail, 36) }, value = s.balance?.let { s.rail.text(it) },
+                    subtitle = s.rail.network?.label, trailing = { if (s.key == selected.key) LwIcon(L.drawable.lucide_ic_check, size = 18.dp, tint = LocalTone.current.light) },
+                )
+            }
         }
     }
     Spacer(Modifier.height(16.dp).navigationBarsPadding())
 }
 
-/** Every provider's offer for this swap, the most received first: the first is the best rate, the check is the one in use. */
+/** Every provider's offer for this swap, the best first; the check is the one in use. [receiving]: they all land the same, so each shows what it takes. */
 @Composable
-private fun Offers(quotes: List<ConvertQuote>, selected: String?, enabled: Boolean = true, onPick: (ConvertQuote) -> Unit) = quotes.forEachIndexed { i, o ->
+private fun Offers(quotes: List<ConvertQuote>, selected: String?, receiving: Boolean, enabled: Boolean = true, onPick: (ConvertQuote) -> Unit) = quotes.forEachIndexed { i, o ->
     val mine = o.provider == selected
     Row(
         Modifier.fillMaxWidth().heightIn(min = 60.dp).clickable(enabled = enabled) { onPick(o) }.alpha(if (enabled || mine) 1f else 0.4f)
@@ -348,7 +450,7 @@ private fun Offers(quotes: List<ConvertQuote>, selected: String?, enabled: Boole
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Txt(providerName(o.provider), Modifier.weight(1f), size = 16.sp, weight = FontWeight.Medium, maxLines = 1)
-                Txt(o.receiveText(), Modifier.padding(start = 8.dp), size = 15.sp, weight = FontWeight.Medium, maxLines = 1)
+                Txt(if (receiving) "−" + o.from.text(o.send) else o.receiveText(), Modifier.padding(start = 8.dp), size = 15.sp, weight = FontWeight.Medium, maxLines = 1)
                 Box(Modifier.width(26.dp), contentAlignment = Alignment.CenterEnd) {
                     if (mine) LwIcon(L.drawable.lucide_ic_check, Modifier.testTag("convert-offer-picked"), size = 18.dp, tint = LocalTone.current.light)
                 }
@@ -460,7 +562,7 @@ fun ConvertReviewScreen() {
         requoting = true
         scope.launch {
             f.orderId?.let { c.convert.abandon(it) }
-            val fresh = c.convert.quotes(q.from, q.to, q.send).mapNotNull { it.getOrNull() }
+            val fresh = c.convert.quotes(q.from, q.to, if (f.receiving) q.receive else q.send, f.receiving).mapNotNull { it.getOrNull() }
             val pick = fresh.firstOrNull { it.provider == q.provider } ?: fresh.firstOrNull()
             requoteFailed = pick == null
             if (pick != null) { run.clearError(); c.flow.convert.value = f.copy(quote = pick, quotes = fresh, orderId = null) }
@@ -496,7 +598,7 @@ fun ConvertReviewScreen() {
             // Every offer that answered, the best first. They can be told apart until this one's order is open.
             val compared = f.quotes.size > 1
             if (compared) SettingsGroup(stringResource(R.string.convert_offers)) {
-                Offers(f.quotes, q.provider, enabled = f.orderId == null && !run.paying) { run.clearError(); c.flow.convert.value = f.copy(quote = it) }
+                Offers(f.quotes, q.provider, f.receiving, enabled = f.orderId == null && !run.paying) { run.clearError(); c.flow.convert.value = f.copy(quote = it) }
             }
             if (onchainWallet != null) Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 FieldCaption(stringResource(R.string.convert_sendFee))

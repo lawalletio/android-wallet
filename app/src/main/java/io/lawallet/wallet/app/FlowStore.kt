@@ -78,8 +78,8 @@ class FlowStore {
         private set
 
     /**
-     * A swap between the user's wallets being set up: its two sides (wallet ids; null on Lightning), the amount in From
-     * units, the quotes it got and the one picked, then its order.
+     * A swap between the user's wallets being set up: its two sides (wallet ids; null on Lightning), the quotes it got
+     * and the one picked, whether the amount asked for is the one to receive ([receiving]), then its order.
      */
     data class Convert(
         val from: Rail,
@@ -88,6 +88,7 @@ class FlowStore {
         val toWallet: String?,
         val quote: ConvertQuote,
         val quotes: List<ConvertQuote> = listOf(quote),
+        val receiving: Boolean = false,
         val orderId: String? = null,
     )
     val convert = MutableStateFlow<Convert?>(null)

@@ -1046,11 +1046,11 @@
     <string name="convert_title">Swap</string>
     <string name="convert_from">From</string>
     <string name="convert_to">To</string>
-    <string name="convert_receive">You\'ll receive %1$s</string>
     <string name="convert_viaEta">via %1$s · about %2$d min</string>
     <string name="convert_bestOf">Best of %1$d offers</string>
     <string name="convert_offers">Offers</string>
-    <string name="convert_limits">Min %1$s · Max %2$s</string>
+    <string name="convert_limits">Send between %1$s and %2$s</string>
+    <string name="convert_noWallets">No wallet here can be used for this swap.</string>
     <string name="convert_noProvider">No provider can make this swap right now. Try again in a while.</string>
     <string name="convert_offline">Couldn\'t reach the swap providers. Check your connection.</string>
     <string name="convert_empty_title">Nothing to swap between yet</string>

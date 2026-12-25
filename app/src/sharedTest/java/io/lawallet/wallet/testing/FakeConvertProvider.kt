@@ -10,6 +10,7 @@ import io.lawallet.wallet.core.token.TokenNetwork
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.math.ceil
 
 /**
  * A swap provider in memory: a price from a fixed rate and its [fee], orders whose deposit is a real invoice or a
@@ -50,23 +51,25 @@ class FakeConvertProvider(
     /** Min and max of what is sent, in its own units: 10,000 sats to 0.05 BTC, 5 to 10,000 USDT. */
     fun limits(from: Rail) = if (from.kind == Rail.Kind.USDT) 5_000_000L to 10_000_000_000L else 10_000L to 5_000_000L
 
-    private fun change(from: Rail, to: Rail, amount: Long): Long = when {
-        (from.kind == Rail.Kind.USDT) == (to.kind == Rail.Kind.USDT) -> amount
-        from.kind == Rail.Kind.USDT -> (amount / 1e6 * satsPerUsd).toLong()
-        else -> (amount / satsPerUsd * 1e6).toLong()
+    private fun change(from: Rail, to: Rail, amount: Long): Double = when {
+        (from.kind == Rail.Kind.USDT) == (to.kind == Rail.Kind.USDT) -> amount.toDouble()
+        from.kind == Rail.Kind.USDT -> amount / 1e6 * satsPerUsd
+        else -> amount / satsPerUsd * 1e6
     }
 
-    override suspend fun quote(from: Rail, to: Rail, send: Long): ConvertQuote {
+    override suspend fun quote(from: Rail, to: Rail, amount: Long, receiving: Boolean): ConvertQuote {
         if (down) throw IOException("fake provider down")
         if (!lightning && Rail.Kind.LIGHTNING in listOf(from.kind, to.kind)) throw ConvertException(ConvertException.Reason.UNAVAILABLE)
+        // What the payout's network takes: nothing on Lightning, 500 sats onchain, 1 USDT on Tron, 0.10 on Polygon.
+        val network = when (to.kind) { Rail.Kind.LIGHTNING -> 0L; Rail.Kind.ONCHAIN -> 500L; Rail.Kind.USDT -> if (to.network == TokenNetwork.TRON) 1_000_000L else 100_000L }
+        // For what has to land, the price backwards: the least to send that gives it.
+        val send = if (receiving) ceil(change(to, from, amount + network) / (1 - fee) - 1e-6).toLong() else amount
         val (min, max) = limits(from)
         if (send < min) throw ConvertException(ConvertException.Reason.TOO_SMALL, min, max)
         if (send > max) throw ConvertException(ConvertException.Reason.TOO_LARGE, min, max)
         val cut = (send * fee).toLong()
-        // What the payout's network takes: nothing on Lightning, 500 sats onchain, 1 USDT on Tron, 0.10 on Polygon.
-        val network = when (to.kind) { Rail.Kind.LIGHTNING -> 0L; Rail.Kind.ONCHAIN -> 500L; Rail.Kind.USDT -> if (to.network == TokenNetwork.TRON) 1_000_000L else 100_000L }
         return ConvertQuote(
-            id, from, to, send, (change(from, to, send - cut) - network).coerceAtLeast(1), cut, network,
+            id, from, to, send, if (receiving) amount else (change(from, to, send - cut).toLong() - network).coerceAtLeast(1), cut, network,
             fixed = fixed || to.kind == Rail.Kind.LIGHTNING, expiresAt = System.currentTimeMillis() + quoteMs,
             etaMinutes = if (Rail.Kind.ONCHAIN in listOf(from.kind, to.kind)) 30 else 5, trust = trust,
         )

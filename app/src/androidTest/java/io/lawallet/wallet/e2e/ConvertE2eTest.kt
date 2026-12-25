@@ -50,7 +50,7 @@ class ConvertE2eTest : E2eTest() {
         waitForTag("convert-from")
         look()
         "20000".forEach { tag("key-$it").performClick() }
-        waitForText(string(R.string.convert_receive, "19.70 USDT"))
+        waitForTagText("convert-receive-amount", "19.70")
         look()
         tag("convert-continue").performClick()
         waitForTag("convert-pay")
