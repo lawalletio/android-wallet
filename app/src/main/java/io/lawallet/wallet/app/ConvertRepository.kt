@@ -64,7 +64,8 @@ class ConvertStore(context: Context) {
     val orders: StateFlow<List<ConvertOrder>> = _orders
 
     @Synchronized private fun save(list: List<ConvertOrder>) {
-        val kept = list.sortedByDescending { it.createdAt }.take(MAX)
+        // The newest [MAX], and any older one still open: it holds the way back to its funds.
+        val kept = list.sortedByDescending { it.createdAt }.filterIndexed { i, o -> i < MAX || o.status.open }
         (_orders.value.map { it.id } - kept.map { it.id }.toSet()).forEach { sp.edit { remove("secret:$it") } }
         _orders.value = kept
         sp.edit { putString("orders", json.encodeToString(ser, kept)) }
@@ -82,7 +83,8 @@ class ConvertStore(context: Context) {
         return now
     }
 
-    @Synchronized fun remove(id: String) = save(_orders.value.filter { it.id != id })
+    /** Drops [id] unless it is paid, or about to be: checked and dropped in one step, a payment may be starting. */
+    @Synchronized fun removeUnpaid(id: String) = save(_orders.value.filter { it.id != id || !it.unpaid })
 
     fun token(id: String): String? = sp.getString("secret:$id", null)?.let { runCatching { SecretStore.decrypt(it) }.getOrNull() }
 
@@ -186,7 +188,10 @@ class ConvertRepository(
         if (!o.unpaid) return@withLock
         if (o.statusAt(System.currentTimeMillis()) != Status.AWAITING) throw ConvertException(ConvertException.Reason.EXPIRED)
         suspend fun <T> sending(certain: (Exception) -> Boolean, send: suspend () -> T): T {
-            withContext(Dispatchers.IO) { store.update(id) { it.copy(maybePaid = true) } }
+            // Dropped or closed while the payment was being prepared: nothing goes out without an open order behind it.
+            val marked = withContext(Dispatchers.IO) { store.update(id) { if (it.status == Status.AWAITING) it.copy(maybePaid = true) else it } }
+                ?: throw ConvertException(ConvertException.Reason.UNAVAILABLE)
+            if (!marked.maybePaid) throw ConvertException(ConvertException.Reason.EXPIRED)
             return try { send() } catch (e: Exception) {
                 if (e !is CancellationException && certain(e)) store.update(id) { it.copy(maybePaid = false) }
                 throw e
@@ -219,7 +224,7 @@ class ConvertRepository(
     }
 
     /** Drops an order nobody paid (the user backed out of its review); the provider lets it expire. */
-    fun abandon(id: String) { if (!paying.isLocked && order(id)?.unpaid == true) store.remove(id) }
+    fun abandon(id: String) { if (!paying.isLocked) store.removeUnpaid(id) }
 
     suspend fun refresh(id: String) {
         val o = order(id) ?: return
