@@ -137,13 +137,6 @@ class FlowStore {
         private set
     var activityDetail: Tx? = null
 
-    /** Who asks for which name, and where. In memory only: never logged or saved. */
-    data class Buyer(val instance: String, val pubkey: String?, val username: String)
-    /** An invoice for a Lightning address, and its payment. [buyer]: the only one it can claim for. */
-    class AddressPurchase(val buyer: Buyer, val invoice: io.lawallet.wallet.core.api.RegistrationInvoice) { val run = PayRun() }
-    /** One that may be paid is what claims the address, however its buyer comes back to it. */
-    val addressPurchases = mutableMapOf<Buyer, AddressPurchase>()
-
     fun resetSend() { send = Send() }
     fun resetReceive() { receive = Receive() }
 }

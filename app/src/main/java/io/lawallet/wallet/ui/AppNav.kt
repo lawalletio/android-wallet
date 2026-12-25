@@ -462,7 +462,7 @@ private fun AppNavHost(container: AppContainer, loggedIn: Boolean) {
     pluginLogin?.let { PluginLoginDialog(it) }
     // A plugin waiting on an answer (a security code before a payment…): asked right where the user is.
     val pluginPrompt by container.plugins.promptRequest.collectAsState()
-    pluginPrompt?.let { PluginPromptDialog(it) }
+    pluginPrompt?.let { CompositionLocalProvider(LocalNav provides nav) { PluginPromptDialog(it) } } // its field focuses itself
 
     // Logging in navigates from the auth screens themselves (welcome / pending activation);
     // here we only bounce to the landing page when the session ends.

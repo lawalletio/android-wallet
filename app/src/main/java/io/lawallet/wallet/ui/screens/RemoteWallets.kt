@@ -304,8 +304,7 @@ internal fun addWalletOptimistic(c: AppContainer, appContext: android.content.Co
         runCatching { create(isDefault) }.onSuccess { made ->
             // Named while it was being set up: the card keeps that name (local first) and LaWallet gets it after.
             val wanted = c.flow.pendingWallet.value?.takeIf { it.key == pending.key && it.renamed }?.name
-            val created = if (wanted != null) made.copy(name = wanted) else made
-            c.remoteWallets.upsert(created)
+            val created = c.remoteWallets.upsert(if (wanted != null) made.copy(name = wanted) else made).let { if (wanted != null) it.copy(name = wanted) else it }
             // Routed before the card turns real, so it never flickers unselected in between.
             if (link != null) runCatching { c.session.api.value.routeAddressToWallet(link, created.id) }.onSuccess { c.wallet.refreshAddresses() }
             c.flow.pendingWallet.update { p -> if (p?.key == pending.key) p.copy(created = created) else p }
@@ -605,7 +604,7 @@ fun RemoteWalletDetailScreen(id: String) {
                 }
             }
             if (!w.isDefault && w.isActive) SettingsGroup {
-                SettingsRow(stringResource(R.string.remoteWallets_list_setPrimary), { scope.launch { runCatching { c.remoteWallets.setPrimary(id) }; load() } }, icon = L.drawable.lucide_ic_check)
+                SettingsRow(stringResource(R.string.remoteWallets_list_setPrimary), { scope.launch { runCatching { c.remoteWallets.setPrimary(id) }.onFailure { context.toastError(it) }; load() } }, icon = L.drawable.lucide_ic_check)
             }
             connection?.let { cs ->
                 if (showConn) SecureWindow()
@@ -658,7 +657,7 @@ fun RemoteWalletDetailScreen(id: String) {
                 if (notifications.isEmpty()) MutedText(stringResource(R.string.notifications_empty), Modifier.padding(16.dp), size = 13.sp)
                 notifications.forEachIndexed { i, n ->
                     if (i > 0) GroupDivider()
-                    SettingsSwitchRow(n.name.ifBlank { n.channel }, n.enabled, { on -> scope.launch { runCatching { c.session.api.value.setNotificationEnabled(id, n.id, on) }; load() } }, value = n.channel)
+                    SettingsSwitchRow(n.name.ifBlank { n.channel }, n.enabled, { on -> scope.launch { runCatching { c.session.api.value.setNotificationEnabled(id, n.id, on) }.onFailure { context.toastError(it) }; load() } }, value = n.channel)
                 }
                 GroupDivider()
                 SettingsRow(stringResource(R.string.notifications_add_webhook), { addingHook = true }, icon = L.drawable.lucide_ic_plus)

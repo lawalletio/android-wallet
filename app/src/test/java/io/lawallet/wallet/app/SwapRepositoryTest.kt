@@ -94,6 +94,16 @@ class SwapRepositoryTest {
         assertNull(swaps.recipientFor("mercado pago"))
     }
 
+    // regression: 9def59b fix(cashout): keep a finished order finished when an older answer lands late
+    @Test fun regression_9def59b_anOlderAnswerDoesNotReopenAFinishedOrder() = runBlocking {
+        loggedIn()
+        for (status in listOf("PENDING", "COMPLETED", "PENDING")) {
+            h.instance.on("GET /api/wallet/swaps/s1", """{"id":"s1","provider":"wapu","status":"$status","paidAt":"2026-11-23T12:00:00Z"}""")
+            swaps.refresh("s1")
+        }
+        assertEquals("COMPLETED", swaps.byId("s1")?.status)
+    }
+
     @Test fun byHashFindsTheOrderButNeverForAnEmptyHash() {
         loggedIn()
         order(ana, "Ana", id = "s1", hash = "abc")

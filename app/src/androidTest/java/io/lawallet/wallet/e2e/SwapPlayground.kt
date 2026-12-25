@@ -68,7 +68,7 @@ class SwapPlayground {
         instance.settings = instance.settings + providers.map { "integration_${it.id}" to "true" }
         instance.wallet.apply {
             balanceMsat = 500_000_000
-            history.clear()
+            ledger.clear()
             paidHash = { Bolt11.decode(it).paymentHash!! }
             paidMsat = { Bolt11.decode(it).amountMsat!! }
             repeat(200) { server.enqueue(MockResponse().withWebSocketUpgrade(this)) } // hours of coming and going
@@ -129,7 +129,7 @@ class SwapPlayground {
         }
         val at = since.getOrPut("$id $now") { System.currentTimeMillis() }
         if (System.currentTimeMillis() - at < if (now == Status.REVIEW) 25_000 else 8_000) return
-        if (next == Status.CONFIRMING && o.quote.from.kind == Rail.Kind.LIGHTNING) instance.wallet.history.add(0, tx("outgoing", o.depositAmount, o.payin!!))
+        if (next == Status.CONFIRMING && o.quote.from.kind == Rail.Kind.LIGHTNING) instance.wallet.ledger.add(0, tx("outgoing", o.depositAmount, o.payin!!))
         if (next == Status.DONE) land(o.quote.to, o.quote.receive, p.payouts[id]!!, id)
         if (next == Status.REFUNDED) land(o.quote.from, o.depositAmount, o.refund!!, id)
         p.statuses[id] = next
@@ -139,7 +139,7 @@ class SwapPlayground {
     private fun land(rail: Rail, amount: Long, address: String, id: String) = when (rail.kind) {
         Rail.Kind.LIGHTNING -> instance.wallet.run {
             balanceMsat += amount * 1000
-            tx("incoming", amount, "landed-$id").let { history.add(0, it); notify(it) }
+            tx("incoming", amount, "landed-$id").let { ledger.add(0, it); notify(it) }
         }
         Rail.Kind.USDT -> FakeTokenChain.of(rail.network!!).run { usdt += amount; txs.add(0, TokenTx("landed-$id", amount, FakeConvertProvider.EVM_DEPOSIT, System.currentTimeMillis())); Unit }
         Rail.Kind.ONCHAIN -> {

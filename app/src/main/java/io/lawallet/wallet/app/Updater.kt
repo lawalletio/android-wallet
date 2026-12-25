@@ -45,7 +45,7 @@ import kotlin.coroutines.resumeWithException
  *   package name and signing certificate, then install it with PackageInstaller. Other builds
  *   (F-Droid, local) open the release page instead.
  */
-class Updater(private val context: Context, private val http: OkHttpClient) {
+class Updater(private val context: Context, private val http: OkHttpClient, private val selfUpdate: Boolean = BuildConfig.SELF_UPDATE) {
     sealed interface State {
         data object Idle : State
         data object Checking : State
@@ -113,7 +113,7 @@ class Updater(private val context: Context, private val http: OkHttpClient) {
         release = r
         val latest = r.tagName.removePrefix("v")
         if (!isNewer(latest, BuildConfig.VERSION_NAME)) return State.UpToDate
-        val via = if (BuildConfig.SELF_UPDATE && pickApk(r.assets.map { it.name }, Build.SUPPORTED_ABIS.toList()) != null) Via.DOWNLOAD else Via.RELEASE_PAGE
+        val via = if (selfUpdate && pickApk(r.assets.map { it.name }, Build.SUPPORTED_ABIS.toList()) != null) Via.DOWNLOAD else Via.RELEASE_PAGE
         return State.Available(latest, via)
     }
 

@@ -34,7 +34,8 @@ GitHub sources are pinned to the commit the ref pointed at when the user browsed
 IP). Debug builds also accept `http://` URLs (see [Developing plugins locally](#developing-plugins-locally)).
 
 On install the app downloads `main`, records its sha256, and refuses to run it if the file on disk ever stops matching.
-**Update** re-reads the same source and installs it if the version or commit changed. Remove deletes the bundle and
+**Update** re-reads the same source and installs it if the version or commit changed, asking again first when it wants more
+permissions than before. Remove deletes the bundle and
 everything the plugin stored.
 
 ## Install links and QR codes

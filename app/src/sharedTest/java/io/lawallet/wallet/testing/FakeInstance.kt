@@ -9,6 +9,7 @@ import io.lawallet.wallet.core.api.Swap
 import io.lawallet.wallet.core.api.SwapQuote
 import io.lawallet.wallet.core.api.UsdtQuote
 import io.lawallet.wallet.core.api.WalletAddress
+import io.lawallet.wallet.core.api.WalletCard
 import io.lawallet.wallet.core.apiJson
 import io.lawallet.wallet.core.nostr.Bech32
 import io.lawallet.wallet.core.nostr.NostrEvent
@@ -86,6 +87,10 @@ class FakeInstance(nip44: Boolean = true) : Closeable {
     @Volatile var remoteWallets: List<RemoteWallet> = listOf(RemoteWallet("w1", "Main", isDefault = true))
     /** NWC connection per remote wallet id (`w1` → [wallet]). */
     @Volatile var connections: Map<String, String> = emptyMap()
+    /** What each remote wallet holds; one not here has [wallet]'s balance. */
+    @Volatile var walletSats: Map<String, Long> = emptyMap()
+    /** The account's cards. */
+    @Volatile var cards: List<WalletCard> = emptyList()
     /** Kind-0 profiles `/api/nostr/profiles` knows, by pubkey. */
     @Volatile var profiles: Map<String, NostrProfile> = emptyMap()
 
@@ -109,6 +114,7 @@ class FakeInstance(nip44: Boolean = true) : Closeable {
     /** Asked first: a test's own answer to a request (a refusal, a route this doesn't have), or null for the usual one. */
     @Volatile var answer: (Req) -> MockResponse? = { null }
     private val swapIds = AtomicInteger()
+    private val walletIds = AtomicInteger()
 
     val url: String get() = server.url("/").toString().trimEnd('/')
     val host: String get() = server.url("/").let { "${it.host}:${it.port}" }
@@ -149,18 +155,22 @@ class FakeInstance(nip44: Boolean = true) : Closeable {
                 ok(buildJsonObject { put("profiles", apiJson.encodeToJsonElement(ListSerializer(NostrProfile.serializer()), wanted.mapNotNull { profiles[it] })) }.toString())
             }
             path == "/api/wallet/addresses" && method == "GET" -> ok(apiJson.encodeToString(ListSerializer(WalletAddress.serializer()), addresses))
-            path == "/api/wallet/cards" -> ok("[]")
+            seg.size in 4..5 && seg[1] == "wallet" && seg[2] == "addresses" -> changeAddress(method, seg[3], req)
+            path == "/api/wallet/cards" -> ok(apiJson.encodeToString(ListSerializer(WalletCard.serializer()), cards))
+            seg.size == 4 && seg[2] == "cards" && method == "PATCH" -> changeCard(seg[3], req)
             path == "/withdraw" -> ok("""{"status":"OK"}""") // an LNURL withdraw callback
             path.startsWith("/api/lightning-addresses/check") -> ok("""{"available":true}""")
             path == "/api/wallet/addresses" && method == "POST" && registration != null -> error(402, "Payment required")
             path == "/api/invoices" && method == "POST" -> registration?.let { ok(apiJson.encodeToString(io.lawallet.wallet.core.api.RegistrationInvoice.serializer(), it)) } ?: error(404, "not found")
             seg.size == 4 && seg[1] == "invoices" && seg[3] == "claim" -> ok("""{"lightningAddress":"ana@$host"}""")
-            path == "/api/remote-wallets" && method == "GET" -> ok(apiJson.encodeToString(ListSerializer(RemoteWallet.serializer()), remoteWallets))
-            seg.size == 3 && seg[1] == "remote-wallets" && method == "GET" ->
+            path == "/api/remote-wallets" && method == "GET" -> ok(apiJson.encodeToString(ListSerializer(RemoteWallet.serializer()), remoteWallets.filter { it.status != "REVOKED" }))
+            (path == "/api/remote-wallets" || path == "/api/remote-wallets/lncurl") && method == "POST" -> createWallet(req)
+            seg.size == 3 && seg[1] == "remote-wallets" && method != "GET" -> changeWallet(method, seg[2], req)
+            seg.size == 3 && seg[1] == "remote-wallets" ->
                 remoteWallets.find { it.id == seg[2] }?.let { ok(apiJson.encodeToString(RemoteWallet.serializer(), it)) } ?: error(404, "not found")
             seg.size == 4 && seg[1] == "remote-wallets" && seg[3] == "connection-string" ->
                 connections[seg[2]]?.let { ok(buildJsonObject { put("connectionString", it) }.toString()) } ?: error(404, "not found")
-            seg.size == 4 && seg[1] == "remote-wallets" && seg[3] == "balance" -> ok("""{"balanceSats":${wallet.balanceMsat / 1000}}""")
+            seg.size == 4 && seg[1] == "remote-wallets" && seg[3] == "balance" -> ok("""{"balanceSats":${walletSats[seg[2]] ?: (wallet.balanceMsat / 1000)}}""")
             seg.size == 4 && seg[1] == "remote-wallets" && seg[3] == "notifications" -> ok("[]")
             path == "/api/users/me/currency-prefs" -> ok("{}")
             path == "/api/wallet/swaps/quote" -> {
@@ -225,6 +235,62 @@ class FakeInstance(nip44: Boolean = true) : Closeable {
                 ?.let { ok(apiJson.encodeToString(BankAccount.serializer(), it)) } ?: error(404, "Account not found")
             else -> error(404, "not found")
         }
+    }
+
+    private fun json(req: Req) = req.body.ifEmpty { "{}" }.let { apiJson.parseToJsonElement(it).jsonObject }
+    private fun JsonObject.text(key: String) = get(key)?.jsonPrimitive?.content
+
+    /** Names are unique per account; the first wallet, or one asked to be, is the primary. A made one's connection is [wallet]'s. */
+    private fun createWallet(req: Req): MockResponse {
+        val b = json(req)
+        val config = b["config"]?.jsonObject
+        val lncurl = req.path.endsWith("lncurl") || config?.text("provider") == "lncurl"
+        val name = b.text("name") ?: "lncurl.lol"
+        if (remoteWallets.any { it.name == name }) return error(409, "A wallet with that name already exists")
+        val id = "made-${walletIds.incrementAndGet()}"
+        val w = RemoteWallet(id, name, provider = if (lncurl) "lncurl" else null, lncurlServerUrl = if (lncurl) config?.text("lncurlServerUrl") ?: "https://lncurl.lol" else null)
+        remoteWallets += w
+        connections += id to (config?.text("connectionString") ?: wallet.connectionString)
+        if (b.text("isDefault") == "true") primaryWallet(id)
+        return ok(apiJson.encodeToString(RemoteWallet.serializer(), remoteWallets.last()))
+    }
+
+    private fun primaryWallet(id: String) { remoteWallets = remoteWallets.map { it.copy(isDefault = it.id == id) } }
+
+    /** PATCH: name, status and primary. DELETE: an active wallet is only revoked; `permanent` takes a stopped one away. */
+    private fun changeWallet(method: String, id: String, req: Req): MockResponse {
+        val w = remoteWallets.find { it.id == id } ?: return error(404, "not found")
+        if (method == "DELETE") {
+            val permanent = req.query == "permanent=true"
+            if (permanent && w.isActive) return error(409, "Disable or delete the wallet before removing it permanently")
+            remoteWallets = if (permanent) remoteWallets - w else remoteWallets.map { if (it.id == id) it.copy(status = "REVOKED", isDefault = false) else it }
+            return MockResponse().setResponseCode(204)
+        }
+        val b = json(req)
+        if (remoteWallets.any { it.id != id && it.name == b.text("name") }) return error(409, "A wallet with that name already exists")
+        remoteWallets = remoteWallets.map { if (it.id == id) it.copy(name = b.text("name") ?: it.name, status = b.text("status") ?: it.status) else it }
+        if (b.text("isDefault") == "true") primaryWallet(id)
+        return ok(apiJson.encodeToString(RemoteWallet.serializer(), remoteWallets.first { it.id == id }))
+    }
+
+    private fun changeAddress(method: String, name: String, req: Req): MockResponse {
+        if (addresses.none { it.username == name }) return error(404, "not found")
+        val b = json(req)
+        when {
+            method == "DELETE" -> addresses = addresses.filter { it.username != name }
+            req.path.endsWith("/primary") -> addresses = addresses.map { it.copy(isPrimary = it.username == name) }
+            else -> addresses = addresses.map { a ->
+                if (a.username != name) a
+                else b.text("remoteWalletId").let { id -> a.copy(mode = b.text("mode")!!, redirect = b.text("redirect"), remoteWalletId = id, remoteWalletName = remoteWallets.find { it.id == id }?.name) }
+            }
+        }
+        return ok("{}")
+    }
+
+    private fun changeCard(id: String, req: Req): MockResponse {
+        val b = json(req)
+        cards = cards.map { if (it.id != id) it else it.copy(disabled = b.text("enabled")?.let { on -> on == "false" } ?: it.disabled, remoteWalletId = b.text("remoteWalletId") ?: it.remoteWalletId) }
+        return cards.find { it.id == id }?.let { ok(apiJson.encodeToString(WalletCard.serializer(), it)) } ?: error(404, "not found")
     }
 
     private fun satsFor(ars: Double) = Math.round(ars / arsPerBtc * 100_000_000)

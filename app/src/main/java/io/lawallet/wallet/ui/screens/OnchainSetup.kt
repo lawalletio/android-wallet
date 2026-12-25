@@ -180,7 +180,7 @@ fun CreateMultisigScreen() {
         }
         Spacer(Modifier.height(16.dp).navigationBarsPadding())
     }
-    if (addingKey) CosignerKeySheet(chain, { addingKey = false }) { key -> if (add(Cosigner(key))) addingKey = false }
+    if (addingKey) CosignerKeySheet(chain, { addingKey = false }) { key -> add(Cosigner(key)); addingKey = false } // refused: the page under the sheet says why
 }
 
 /** A cosigner's key, pasted or scanned (`[fingerprint/48'/c'/0'/2']xpub`, or a bare xpub/Zpub/Vpub). */

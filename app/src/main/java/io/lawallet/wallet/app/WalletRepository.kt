@@ -137,7 +137,9 @@ class WalletRepository(
     val addresses: StateFlow<List<WalletAddress>> = _addresses
     fun setAddresses(list: List<WalletAddress>) { _addresses.value = list; prefs.setCached("addresses", addressesSer, list) }
     suspend fun refreshAddresses() {
-        runCatching { session.api.value.addresses() }.onSuccess { setAddresses(it) }
+        val api = session.api.value
+        // Not the account that asked any more: its list isn't the one here's.
+        runCatching { api.addresses() }.onSuccess { if (api === session.api.value) setAddresses(it) }
             .onFailure { e -> io.lawallet.wallet.core.diag.Trail.add("address", "refresh failed: ${e::class.simpleName} ${(e as? io.lawallet.wallet.core.api.ApiException)?.status ?: ""}", error = true) }
     }
 
@@ -168,10 +170,10 @@ class WalletRepository(
         scope.launch {
             session.me.filterNotNull().distinctUntilChanged { a, b -> a.userId == b.userId && a.lightningAddress == b.lightningAddress }.collect { refreshAddresses() }
         }
-        // Logout or an instance switch (the account goes away): its addresses and pick go too, not just from disk.
+        // Logout, an instance switch or another account in its place: its addresses and pick go too, not just from disk.
         scope.launch {
-            var had = false
-            session.me.collect { m -> if (had && m == null) { _addresses.value = emptyList(); _selected.value = null }; had = m != null }
+            var had: String? = null
+            session.me.collect { m -> if (had != null && m?.userId != had) { _addresses.value = emptyList(); _selected.value = null }; had = m?.userId }
         }
         scope.launch { active.filter { it }.collect { refreshBalance() } }
     }

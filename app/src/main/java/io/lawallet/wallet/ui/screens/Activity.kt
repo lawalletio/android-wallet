@@ -44,6 +44,7 @@ import io.lawallet.wallet.R
 import io.lawallet.wallet.app.Tx
 import io.lawallet.wallet.app.paymentKey
 import io.lawallet.wallet.core.fx.Currencies
+import io.lawallet.wallet.core.nwc.NwcException
 import io.lawallet.wallet.ui.LocalContainer
 import io.lawallet.wallet.ui.LocalNav
 import io.lawallet.wallet.ui.awaitSettled
@@ -78,6 +79,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlin.math.roundToInt
 
 /** Older pages load as the list nears its end (25 per page); [enabled] gates it (e.g. Home's docked sheet). */
@@ -326,6 +328,8 @@ fun ActivityDetailScreen(hash: String) {
     val destinations by c.prefs.paymentDestinations.collectAsState()
     val scope = rememberCoroutineScope()
     var opening by remember { mutableStateOf(false) }
+    val wallet by c.wallet.client.collectAsState()
+    var failed by remember { mutableStateOf<Int?>(null) }
     // Tapping the recipient starts a fresh send to the same address.
     fun payAgain(address: String) {
         opening = true
@@ -335,11 +339,19 @@ fun ActivityDetailScreen(hash: String) {
             nav.navigate(next)
         }
     }
-    LaunchedEffect(hash) {
+    LaunchedEffect(hash, wallet) {
+        failed = null
         nav.awaitSettled() // the answer repaints the receipt: not mid-slide
+        // The app may have just started: its wallet restarts this when it connects.
+        val w = wallet ?: run { delay(10_000); failed = R.string.activity_loadFailed; return@LaunchedEffect }
         // Refreshes the row's state. A payment between two addresses on one wallet has both sides under this hash:
         // a lookup that answers with the other side never turns the tapped "received" into "sent" (or back).
-        val looked = runCatching { c.wallet.client.value?.lookupInvoice(hash) }.getOrNull()?.let(Tx::from) ?: return@LaunchedEffect
+        val looked = runCatching { Tx.from(w.lookupInvoice(hash)) }.getOrElse { e ->
+            ensureActive()
+            // Only the wallet can say there's no such payment; no answer says nothing about it.
+            failed = if ((e as? NwcException)?.code == "NOT_FOUND") R.string.activity_detail_notFound else R.string.activity_loadFailed
+            return@LaunchedEffect
+        }
         val shown = tx
         if (shown == null) tx = looked
         else if (looked.type == shown.type) tx = looked.copy(description = looked.description ?: shown.description)
@@ -347,7 +359,9 @@ fun ActivityDetailScreen(hash: String) {
     Column(Modifier.fillMaxSize()) {
         ScreenHeader(null, { nav.popBackStack() }, close = true)
         val t = tx
-        if (t == null) LoadingBox(Modifier.weight(1f))
+        val error = failed
+        if (t == null && error != null) MutedText(stringResource(error), Modifier.fillMaxWidth().padding(24.dp), align = TextAlign.Center)
+        else if (t == null) LoadingBox(Modifier.weight(1f))
         else {
             val title = stringResource(when { t.state == "pending" -> R.string.activity_detail_pending; t.state == "failed" -> R.string.activity_detail_failed; t.incoming -> R.string.activity_detail_received; else -> R.string.activity_detail_sent })
             val dest = if (t.incoming) null else destinations[t.paymentHash]

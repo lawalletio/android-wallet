@@ -12,6 +12,8 @@ import androidx.test.core.app.ActivityScenario
 import android.content.ComponentName
 import org.robolectric.Shadows.shadowOf
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.github.takahirom.roborazzi.RoborazziOptions
@@ -41,6 +43,8 @@ import java.util.TimeZone
 abstract class FlowTest {
     @get:Rule val rule = createEmptyComposeRule()
     private var scenario: ActivityScenario<FragmentActivity>? = null
+    private var main = false
+    protected fun onActivity(block: (FragmentActivity) -> Unit) { scenario!!.onActivity(block); rule.waitForIdle() }
     protected val context: Context = ApplicationProvider.getApplicationContext()
     protected lateinit var instance: FakeInstance
     protected lateinit var c: AppContainer
@@ -67,8 +71,11 @@ abstract class FlowTest {
         instance.close()
     }
 
-    /** Shows the app; [loggedIn] first logs in with a fixed throwaway key (the same avatar in every screenshot). */
-    protected fun launch(loggedIn: Boolean = true) {
+    /**
+     * Shows the app; [loggedIn] first logs in with a fixed throwaway key (the same avatar in every screenshot).
+     * [activity]: the app's own activity, started with this intent (it shows the content itself), instead of a bare one.
+     */
+    protected fun launch(loggedIn: Boolean = true, activity: android.content.Intent? = null) {
         if (loggedIn) runBlocking { c.loginThrowaway(TEST_SECRET) }
         // In the foreground, as LaWalletApp's process observer sets it: balance polling runs.
         c.wallet.active.value = true
@@ -76,6 +83,7 @@ abstract class FlowTest {
         c.scope.launch(kotlinx.coroutines.Dispatchers.Unconfined) { c.wallet.balance.collect { balances += it } }
         io.lawallet.wallet.core.diag.Trail.open(java.nio.file.Files.createTempDirectory("trail").toFile(), "flow test")
         // Screens prompt for the device lock through a FragmentActivity, as MainActivity is.
+        if (activity != null) { main = true; scenario = ActivityScenario.launch(activity); return }
         shadowOf(context.packageManager).addActivityIfNotPresent(ComponentName(context, FragmentActivity::class.java))
         scenario = ActivityScenario.launch(FragmentActivity::class.java).onActivity(::show)
     }
@@ -88,7 +96,7 @@ abstract class FlowTest {
 
     /** Android recreates the activity (font size, language, dark mode): screens come back from their saved state. */
     protected fun recreate() {
-        scenario!!.recreate().onActivity(::show)
+        scenario!!.recreate().let { if (!main) it.onActivity(::show) }
         rule.waitForIdle()
     }
 
@@ -125,6 +133,9 @@ abstract class FlowTest {
     /** The system back button. */
     protected fun back() { scenario!!.onActivity { it.onBackPressedDispatcher.onBackPressed() }; rule.waitForIdle() }
 
+    /** A dialog is a window of its own, which [back] doesn't reach: its close button. */
+    protected fun closeDialog() { tag("modal-close").performClick(); waitUntil { !tagged("modal-close") } }
+
     /** Android destroys the activity (the user left it): every screen and its scope are gone, the app's stay. */
     protected fun leaveApp() { scenario?.close(); scenario = null }
 
@@ -145,6 +156,24 @@ abstract class FlowTest {
 
     /** The node tagged [tag], looked up in the unmerged tree (clickable rows merge their children's tags away). */
     protected fun tag(tag: String): SemanticsNodeInteraction = rule.onNode(hasTestTag(tag), useUnmergedTree = true)
+
+    protected fun str(@androidx.annotation.StringRes id: Int, vararg args: Any): String = context.getString(id, *args)
+    protected fun tap(@androidx.annotation.StringRes text: Int) = rule.onNode(hasText(str(text)) and androidx.compose.ui.test.hasClickAction()).performClick()
+    /** By its own click action: scrolled into view, a control can still sit under a bar. */
+    protected fun press(tag: String) = tag(tag).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+    protected fun pressRes(@androidx.annotation.StringRes text: Int) =
+        rule.onNode(hasText(str(text)) and androidx.compose.ui.test.hasClickAction()).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+    protected fun disabled(tag: String) = rule.onAllNodes(hasTestTag(tag) and androidx.compose.ui.test.isNotEnabled(), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+    protected fun textShown(text: String, substring: Boolean = false) = rule.onAllNodes(hasText(text, substring = substring), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+    protected fun waitForRes(@androidx.annotation.StringRes text: Int) = waitForText(str(text))
+    protected fun tagged(tag: String) = rule.onAllNodes(hasTestTag(tag), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+    /** The node tagged [tag] is there and takes taps (nothing it does is still under way). */
+    protected fun waitForEnabled(tag: String) = waitUntil { rule.onAllNodes(hasTestTag(tag) and androidx.compose.ui.test.isEnabled(), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+    protected fun toast(text: String) = waitUntil { org.robolectric.shadows.ShadowToast.getTextOfLatestToast() == text }
+    /** The requests [call] ("METHOD /path") got so far. */
+    protected fun sent(call: String) = instance.requests.filter { "${it.method} ${it.path}" == call }
+    /** Opens a route over Home, as a notification or a link does. */
+    protected fun go(route: String) { io.lawallet.wallet.ui.Intents.routes.trySend(route); rule.waitForIdle() }
 
     /** Waits until the node tagged [tag] shows exactly [text]. */
     protected fun waitForTagText(tag: String, text: String, timeoutMs: Long = 10_000) = await(timeoutMs) {

@@ -89,6 +89,8 @@ class PluginRegistry(context: Context, http: OkHttpClient, private val scope: Co
     )
 
     private val wallets = mutableMapOf<String, Pair<JsPlugin, JsWallet>>()
+    /** Running one [call] each, not in [wallets]: a sign-in, mostly. */
+    private val oneOffs: MutableSet<JsPlugin> = java.util.concurrent.ConcurrentHashMap.newKeySet()
 
     private val _iconVersion = MutableStateFlow(0)
     /** Bumps when an icon lands on the device, so whatever shows it picks it up. */
@@ -109,40 +111,58 @@ class PluginRegistry(context: Context, http: OkHttpClient, private val scope: Co
     /**
      * Downloads [c]'s bundle and installs it. An update from the same source keeps what the plugin stored (its login);
      * the same id from a *different* source starts clean, so a look-alike plugin can never read another's session.
+     * One removed while its update downloads stays removed.
      */
-    suspend fun install(c: PluginCandidate): InstalledPlugin = withContext(Dispatchers.IO) {
+    suspend fun install(c: PluginCandidate): InstalledPlugin {
+        val update = get(c.manifest.id) != null // before leaving the caller's thread: a removal from here on counts
+        return withContext(Dispatchers.IO) { download(c).let { store(c, it, update) }.also { if (c.iconUrl != null) fetchIcon(c) } }
+    }
+
+    private fun download(c: PluginCandidate): ByteArray {
         val url = c.mainUrl.toHttpUrlOrNull() ?: throw PluginSourceException("Bad bundle URL")
         if (!url.isHttps && !allowHttp) throw PluginSourceException("Plugins must be served over HTTPS")
-        val bytes = http.newCall(Request.Builder().url(url).build()).execute().use { r ->
+        return http.newCall(Request.Builder().url(url).build()).execute().use { r ->
             if (!r.isSuccessful) throw PluginSourceException("HTTP ${r.code}")
-            r.body.bytes().also { if (it.size > MAX_BUNDLE) throw PluginSourceException("Plugin is too large") }
+            r.bytesUpTo(MAX_BUNDLE) ?: throw PluginSourceException("Plugin is too large")
         }
+    }
+
+    /** Whole, or not at all: a removal or an off switch comes before or after it, never in between. */
+    @Synchronized
+    private fun store(c: PluginCandidate, bytes: ByteArray, update: Boolean): InstalledPlugin {
         val hash = sha256(bytes).toHex()
-        get(c.manifest.id)?.takeIf { it.candidate.source != c.source }?.let { other ->
-            unload(other.id)
-            host.clear(other.id)
-            forgetAccount(other.id)
-            File(dir, other.id).resolve("icon").delete() // the other plugin's: never shown under this one
-            Trail.add("plugin", "${other.id} installed from another source: its data was wiped")
+        val old = get(c.manifest.id)
+        if (update && old == null) throw PluginSourceException("${c.manifest.name} was removed")
+        // Also when none is installed: whatever an earlier one under this id may have left isn't this one's to read.
+        if (old?.candidate?.source != c.source) {
+            wipe(c.manifest.id)
+            if (old != null) Trail.add("plugin", "${old.id} installed from another source: its data was wiped")
         }
         val folder = File(dir, c.manifest.id).apply { mkdirs() }
         folder.resolve("index.js").writeBytes(bytes)
-        if (c.iconUrl == null) folder.resolve("icon").delete() else fetchIcon(c)
         unload(c.manifest.id)
-        val p = InstalledPlugin(c, hash, enabled = get(c.manifest.id)?.enabled ?: true)
+        val p = InstalledPlugin(c, hash, enabled = old?.enabled ?: true)
         save(_installed.value.filter { it.id != p.id } + p)
         Trail.add("plugin", "installed ${p.id} ${p.manifest.version}")
-        p
+        if (c.iconUrl == null) folder.resolve("icon").delete()
+        return p
     }
 
     /** Uninstalls [id] and wipes everything it stored (session, tokens, caches). */
     fun remove(id: String) {
+        wipe(id)
+        Trail.add("plugin", "removed $id")
+    }
+
+    /** Out of the list first, so nothing starts it again; then stopped, so nothing it still runs writes after the wipe. */
+    @Synchronized
+    private fun wipe(id: String) {
+        save(_installed.value.filter { it.id != id })
         unload(id)
+        oneOffs.filter { it.manifest.id == id }.forEach { it.close() }
         forgetAccount(id)
         File(dir, id).deleteRecursively()
         host.clear(id)
-        save(_installed.value.filter { it.id != id })
-        Trail.add("plugin", "removed $id")
     }
 
     /** The plugin's icon on this device, if it has one. */
@@ -157,11 +177,12 @@ class PluginRegistry(context: Context, http: OkHttpClient, private val scope: Co
         val folder = File(dir, c.manifest.id).takeIf { it.isDirectory } ?: return
         runCatching {
             http.newCall(Request.Builder().url(url).build()).execute().use { r ->
-                if (r.isSuccessful) r.body.bytes().takeIf { it.size <= MAX_ICON }?.let { folder.resolve("icon").writeBytes(it); _iconVersion.update { v -> v + 1 } }
+                if (r.isSuccessful) r.bytesUpTo(MAX_ICON)?.let { folder.resolve("icon").writeBytes(it); _iconVersion.update { v -> v + 1 } }
             }
         }
     }
 
+    @Synchronized
     fun setEnabled(id: String, on: Boolean) {
         if (!on) unload(id)
         save(_installed.value.map { if (it.id == id) it.copy(enabled = on) else it })
@@ -178,6 +199,7 @@ class PluginRegistry(context: Context, http: OkHttpClient, private val scope: Co
         val code = withContext(Dispatchers.IO) { load(p) } ?: return null
         synchronized(this) {
             wallets[id]?.takeIf { !it.first.dead }?.let { return it.second } // another caller loaded it meanwhile
+            if (get(id)?.takeIf { it.enabled }?.sha256 != p.sha256) return null // removed, replaced or turned off while it was read
             unload(id)
             val plugin = JsPlugin(p.manifest, code, host, scope)
             return JsWallet(plugin) { signedOut(id) }.also { wallets[id] = plugin to it }
@@ -220,11 +242,12 @@ class PluginRegistry(context: Context, http: OkHttpClient, private val scope: Co
 
     /** Asks [id] who it's signed in as (Plugins screen, after a login). A plugin without `account()` shows nothing. */
     suspend fun refreshAccount(id: String) {
-        val sha = get(id)?.sha256
+        val sha = get(id)?.takeIf { it.enabled }?.sha256 ?: return // removed, or turned off: its code doesn't run on its own
         // A bundle without `account()` is asked once per process: each ask may start a JS engine just to learn that.
         val a = if (sha in noAccount) null else runCatching { json.decodeFromString(PluginAccount.serializer(), call(id, "account", 10_000)) }
-            .onFailure { if ((it as? io.lawallet.wallet.core.nwc.NwcException)?.code == "NOT_IMPLEMENTED" && sha != null) noAccount += sha }
+            .onFailure { if ((it as? io.lawallet.wallet.core.nwc.NwcException)?.code == "NOT_IMPLEMENTED") noAccount += sha }
             .getOrNull()
+        if (get(id)?.sha256 != sha) return // removed or replaced while it answered
         // No answer keeps a known sign-out (only a login clears it); otherwise unknown.
         val next = if (a == null) _accounts.value.takeIf { it[id]?.signedIn == false } ?: (_accounts.value - id) else _accounts.value + (id to a)
         setAccounts(next)
@@ -252,8 +275,9 @@ class PluginRegistry(context: Context, http: OkHttpClient, private val scope: Co
     private suspend fun call(id: String, fn: String, timeoutMs: Long): String {
         val p = get(id) ?: throw PluginSourceException("Not installed")
         val plugin = wallets[id]?.first?.takeIf { !it.dead }
-            ?: JsPlugin(p.manifest, withContext(Dispatchers.IO) { load(p) } ?: throw PluginSourceException("Bundle changed"), host, scope)
-        return try { plugin.call(fn, JsonArray(emptyList()), timeoutMs) } finally { if (wallets[id]?.first !== plugin) plugin.close() }
+            ?: JsPlugin(p.manifest, withContext(Dispatchers.IO) { load(p) } ?: throw PluginSourceException("Bundle changed"), host, scope).also { oneOffs += it }
+        if (get(id)?.sha256 != p.sha256) { if (oneOffs.remove(plugin)) plugin.close(); throw PluginSourceException("Not installed") }
+        return try { plugin.call(fn, JsonArray(emptyList()), timeoutMs) } finally { if (oneOffs.remove(plugin)) plugin.close() }
     }
 
     @Synchronized
@@ -268,6 +292,9 @@ class PluginRegistry(context: Context, http: OkHttpClient, private val scope: Co
         }
         return String(bytes)
     }
+
+    /** The body, or null past [max]: read no further than that, whatever the server sends. */
+    private fun okhttp3.Response.bytesUpTo(max: Int) = peekBody(max + 1L).bytes().takeIf { it.size <= max }
 
     private companion object {
         const val MAX_BUNDLE = 2 * 1024 * 1024

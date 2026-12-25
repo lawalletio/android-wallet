@@ -78,6 +78,14 @@ class Prefs(context: Context) {
         get() = sp.getString("bunker", null)?.let { runCatching { json.decodeFromString(io.lawallet.wallet.core.auth.BunkerSession.serializer(), it) }.getOrNull() }
         set(v) = sp.edit { putString("bunker", v?.let { json.encodeToString(io.lawallet.wallet.core.auth.BunkerSession.serializer(), it) }) }
 
+    /**
+     * Lightning addresses being bought (app/AddressPurchases), Keystore-wrapped. Goes with the session; an instance
+     * switch keeps it, each entry knows its own. On disk when the set returns: the payment comes next. Blocking.
+     */
+    var addressPurchases: String?
+        get() = sp.getString("address-purchases", null)?.let { runCatching { SecretStore.decrypt(it) }.getOrNull() }
+        set(v) = sp.edit(commit = true) { putString("address-purchases", v?.let(SecretStore::encrypt)) }
+
     /** Relays the nostrconnect:// QR lists — a device preference, kept across logouts. */
     var bunkerRelays: List<String>?
         get() = sp.getString("bunker-relays", null)?.let { runCatching { json.decodeFromString(ListSerializer(String.serializer()), it) }.getOrNull() }
@@ -252,16 +260,18 @@ class Prefs(context: Context) {
         cache.edit { clear() }
         sp.edit { sp.all.keys.filter { it !in keep }.forEach { remove(it) } }
         _destinations.value = emptyMap()
+        _lockedAddresses.value = emptySet()
         _lock.value = LockPrefs()
         _nfcAutoPay.value = NfcAutoPay()
     }
 
     /** Instance switch: the session and every per-instance cache go; the key stays. */
     fun clearInstanceCaches() {
-        val keep = setOf("instance", "payment-sound", "currencies", "bg-listener", "slide-to-pay", "login-method", "signer-secret", "ext-signer-pubkey", "ext-signer-pkg", "bunker", "bunker-relays", "lock", "nfc-autopay", "nfc-autopay-spent", "lncurl-provider") + DIAGNOSTICS_KEYS
+        val keep = setOf("instance", "payment-sound", "currencies", "bg-listener", "slide-to-pay", "login-method", "signer-secret", "ext-signer-pubkey", "ext-signer-pkg", "bunker", "bunker-relays", "lock", "nfc-autopay", "nfc-autopay-spent", "lncurl-provider", "address-purchases") + DIAGNOSTICS_KEYS
         cache.edit { clear() }
         sp.edit { sp.all.keys.filter { it !in keep && !it.startsWith("settings:") }.forEach { remove(it) } }
         _destinations.value = emptyMap()
+        _lockedAddresses.value = emptySet()
     }
 
     private companion object {

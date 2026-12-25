@@ -2,20 +2,27 @@ package io.lawallet.wallet.ui.flows
 
 import android.hardware.biometrics.BiometricManager
 import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.captureRoboImage
+import io.lawallet.wallet.R
 import io.lawallet.wallet.app.AuthState
+import io.lawallet.wallet.app.Diagnostics
+import io.lawallet.wallet.app.Updater
+import io.lawallet.wallet.core.store.CurrencyState
 import io.lawallet.wallet.core.store.LockPrefs
+import io.lawallet.wallet.core.store.NfcAutoPay
+import io.lawallet.wallet.ui.R0
+import java.util.Locale
+import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.annotation.Config
-import java.util.Locale
 
 class SettingsFlowTest : FlowTest() {
     private fun openSettings() {
@@ -105,5 +112,135 @@ class SettingsFlowTest : FlowTest() {
         waitUntil { secure() }
         rule.onNode(androidx.compose.ui.test.hasText("Reveal")).performClick()
         waitUntil { !secure() }
+    }
+
+    // ---------- instance ----------
+
+    private fun page(route: String, tag: String) { launch(); waitForTag("home-root"); go(route); waitForTag(tag) }
+
+    @Test fun anotherInstanceIsCheckedBeforeTheWalletMovesToIt() {
+        val before = instance.url.trimEnd('/')
+        page(R0.INSTANCE, "instance-input")
+        fun refused(url: String) {
+            tag("instance-input").performTextReplacement(url)
+            press("instance-save")
+            waitForText(str(R.string.instance_invalid), substring = true)
+            assertEquals(before, c.session.instanceUrl)
+            assertEquals(AuthState.LoggedIn, c.session.auth.value)
+        }
+        refused("not a url")
+        val closed = java.net.ServerSocket(0).use { it.localPort }
+        refused("http://localhost:$closed")
+        // Up, but not a LaWallet: its settings answer isn't one.
+        okhttp3.mockwebserver.MockWebServer().use { web ->
+            repeat(4) { web.enqueue(okhttp3.mockwebserver.MockResponse().setBody("<html>")) }
+            web.start()
+            refused(web.url("/").toString())
+        }
+        assertTrue(instance.wallet.requests.isNotEmpty() && c.wallet.client.value != null) // the wallet is still there
+    }
+
+    // regression: b0899f5 fix(instance): finish signing in to the new instance once its settings page is gone
+    @Test fun regression_b0899f5_switchingInstanceSignsInThereWithTheSameKey() {
+        val other = io.lawallet.wallet.testing.FakeInstance().start()
+        try {
+            other.wallet.balanceMsat = 7_000_000
+            page(R0.INSTANCE, "instance-input")
+            waitUntil { c.wallet.balance.value == 21_000L }
+            val key = c.session.secretHex()
+            tag("instance-input").performTextReplacement(other.url)
+            press("instance-save")
+            waitForTag("home-root")
+            waitUntil { c.wallet.balance.value == 7_000L } // the account there, not the old one's figure
+            assertEquals(other.url.trimEnd('/'), c.session.instanceUrl)
+            assertEquals(key, c.session.secretHex())
+            assertEquals(AuthState.LoggedIn, c.session.auth.value)
+            assertTrue(other.requests.any { it.path == "/api/jwt" })
+        } finally { other.close() }
+    }
+
+    // ---------- currencies ----------
+
+    private fun currencyPrefs() = instance.requests.filter { it.path == "/api/users/me/currency-prefs" && it.method == "PUT" }.map { it.body }
+
+    @Test fun currenciesAreAddedAndRemovedButNeverSats() {
+        c.prefs.setCurrencies(CurrencyState(active = listOf("SAT", "USD"), selected = "USD"))
+        page(R0.CURRENCIES, "active-SAT")
+        assertFalse(tagged("remove-SAT"))
+        rule.onNode(androidx.compose.ui.test.hasSetTextAction()).performTextReplacement("zzz")
+        waitForRes(R.string.settings_currenciesScreen_noMatch)
+        rule.onNode(androidx.compose.ui.test.hasSetTextAction()).performTextReplacement("ars")
+        waitForTag("add-ARS")
+        press("add-ARS")
+        waitForTag("active-ARS")
+        assertEquals(listOf("SAT", "USD", "ARS"), c.prefs.currencies.value.active)
+        assertEquals("USD", c.prefs.currencies.value.selected)
+        waitUntil { currencyPrefs().any { "ARS" in it } }
+        // Taking away the one amounts are shown in goes back to sats, not to a currency that isn't there.
+        instance.answer = { if (it.path == "/api/users/me/currency-prefs") instance.error(500, "down") else null }
+        press("remove-USD")
+        waitUntil { !tagged("active-USD") }
+        assertEquals(listOf("SAT", "ARS") to "SAT", c.prefs.currencies.value.let { it.active to it.selected })
+        assertTrue(c.prefs.currencies.value.localEdit) // the server missed it: the phone's choice stands
+    }
+
+    // A USDT wallet is shown in dollars.
+    @Test fun dollarsStayWhileThereIsADollarWallet() {
+        val address = "0x" + "11".repeat(20)
+        c.tokens.add(io.lawallet.wallet.app.TokenWallet(name = "Dollars", network = io.lawallet.wallet.core.token.TokenNetwork.POLYGON, address = address, createdAt = 0), io.lawallet.wallet.app.TokenStore.KEY + "00".repeat(31) + "01")
+        page(R0.CURRENCIES, "active-SAT")
+        waitForTag("locked-USD")
+        assertFalse(tagged("remove-USD"))
+        assertTrue("USD" in c.prefs.currencies.value.active)
+    }
+
+    // ---------- the rest ----------
+
+    @Test fun theTapToPayLimitIsAWholeNumberAndNoneMeansNever() {
+        page(R0.PAYMENTS, "nfc-autopay")
+        press("nfc-autopay")
+        waitForTag("nfc-autopay-max")
+        tag("nfc-autopay-max").performTextReplacement("1.500 sats")
+        waitUntil { c.prefs.nfcAutoPay.value == NfcAutoPay(enabled = true, maxSats = 1_500) }
+        assertTrue(c.prefs.reserveNfcAutoPay(1_499))
+        tag("nfc-autopay-max").performTextReplacement("")
+        waitUntil { c.prefs.nfcAutoPay.value.maxSats == 0L }
+        assertFalse(c.prefs.reserveNfcAutoPay(1))
+        press("sound-off")
+        waitUntil { c.prefs.paymentSound.value == "off" }
+    }
+
+    @Test fun theAppExitsAreListedAndTheReportCopied() {
+        c.prefs.exitLog = listOf(
+            Diagnostics.ExitRecord(1_700_000_000_000, "low_memory", 400, 0, 150_000, "", ""),
+            Diagnostics.ExitRecord(1_700_000_100_000, "anr", 125, 0, 300_000, "fgs=1", "slow"),
+        ).map { it.line() }
+        page(R0.DIAGNOSTICS, "exit-1")
+        waitForText("ANR") // newest first
+        assertTrue(textShown("LOW MEMORY"))
+        press("diag-copy")
+        val copied = context.getSystemService(android.content.ClipboardManager::class.java).primaryClip!!.getItemAt(0).text.toString()
+        assertEquals(Diagnostics.report(c.prefs).lines().first(), copied.lines().first())
+        assertTrue(copied, "anr" in copied && TEST_SECRET !in copied)
+    }
+
+    // Nothing answers the update check in a test: it says so, and asking again asks again.
+    @Test fun anUpdateCheckThatFailsCanBeRepeated() {
+        page(R0.UPDATES, "update-status")
+        waitUntil { c.updater.state.value is Updater.State.Failed }
+        waitForText(str(R.string.update_failed, (c.updater.state.value as Updater.State.Failed).reason))
+        assertFalse(tagged("update-start"))
+        val seen = java.util.concurrent.CopyOnWriteArrayList<Updater.State>()
+        c.scope.launch(kotlinx.coroutines.Dispatchers.Unconfined) { c.updater.state.collect { seen += it } }
+        waitForEnabled("update-check")
+        press("update-check")
+        waitUntil { seen.any { it is Updater.State.Checking } && seen.last() is Updater.State.Failed }
+    }
+
+    @Test fun notificationsInTheBackgroundCanBeTurnedOff() {
+        openSettings()
+        assertTrue(c.prefs.backgroundListener.value)
+        pressRes(R.string.bg_listener_title)
+        waitUntil { !c.prefs.backgroundListener.value }
     }
 }
