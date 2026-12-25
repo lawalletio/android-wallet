@@ -483,6 +483,43 @@ class ConvertFlowTest : FlowTest() {
         assertEquals(25_252_526L, tron.sent.single().amount)
     }
 
+    // regression: bfdf617 fix(swap): follow the best offer unless another was picked
+    /** The best offer is whoever has it now: when the amount changes, and when a price runs out. */
+    @Test fun regression_bfdf617_theBestOfferIsFollowedUnlessAnotherWasPicked() {
+        withSwaps(ff, near)
+        wallet(TokenNetwork.TRON, 80, trx)
+        wallet(TokenNetwork.POLYGON, 12, pol)
+        started()
+        fun via(name: String) = waitUntil { runCatching { tag("convert-via").assert(hasAnyDescendant(hasText(name, substring = true))) }.isSuccess }
+        Intents.routes.trySend(R0.convert(tronRail.key))
+        waitForTag("convert-from")
+        pick("convert-to", 2, "usdt-polygon")
+        type("500")
+        via("NEAR Intents")
+        // Tapping the one already in use isn't choosing it for good.
+        tag("convert-via").performClick()
+        waitForTag("convert-offer-nearintents")
+        tag("convert-offer-nearintents").performClick()
+        near.fee = 0.03
+        tag("key-0").performClick()
+        waitForTagText("convert-send-amount", "50.00")
+        via("FixedFloat")
+        waitForTagText("convert-receive-amount", "49.40")
+        // In the review, a price that ran out is asked of everyone again.
+        listOf(ff, near).forEach { it.quoteMs = 1_500 }
+        tag("key-backspace").performClick()
+        tag("key-0").performClick()
+        via("FixedFloat")
+        waitUntil { runCatching { tag("convert-continue").assertIsEnabled() }.isSuccess }
+        tag("convert-continue").performClick()
+        waitForTag("convert-requote")
+        near.fee = 0.002
+        listOf(ff, near).forEach { it.quoteMs = 60_000 }
+        tag("convert-requote").performClick()
+        waitForTagText("convert-review-receive", "49.80")
+        assertEquals(listOf("nearintents", "fixedfloat"), offers())
+    }
+
     @Test fun aRefusedPaymentKeepsItsOrderForTheNextTry() {
         withSwaps()
         val w = wallet(TokenNetwork.TRON, 80, trx)

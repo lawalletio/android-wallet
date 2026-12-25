@@ -21,7 +21,7 @@ import kotlin.math.ceil
 class FakeConvertProvider(
     override val id: String = "fixedfloat",
     private val trust: Trust = Trust.EXCHANGE,
-    private val fee: Double = 0.01,
+    @Volatile var fee: Double = 0.01,
     private val lightning: Boolean = true,
 ) : ConvertProvider {
     /** Sats a dollar buys: 1,000 at $100,000 a bitcoin. */
