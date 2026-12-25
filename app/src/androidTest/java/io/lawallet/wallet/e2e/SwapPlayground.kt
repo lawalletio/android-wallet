@@ -40,7 +40,8 @@ import java.math.BigInteger
 
 /**
  * Not a test: the app left open in somebody's hands, with made-up funds in every wallet and four made-up providers, to
- * try the swap by touch. Nothing in it is real or can reach a real wallet, network or provider. Skipped unless asked for:
+ * try the swap by touch. Only the price of bitcoin is real, read where the app reads it: nothing here can reach a real
+ * wallet, network or provider. Skipped unless asked for:
  *
  *     adb shell pm clear io.lawallet.wallet.e2e
  *     adb shell am instrument -e play 1 -e class io.lawallet.wallet.e2e.SwapPlayground io.lawallet.wallet.e2e.test/androidx.test.runner.AndroidJUnitRunner
@@ -72,8 +73,10 @@ class SwapPlayground {
             paidMsat = { Bolt11.decode(it).amountMsat!! }
             repeat(200) { server.enqueue(MockResponse().withWebSocketUpgrade(this)) } // hours of coming and going
         }
-        Prefs(app).ratesJson = """{"USD":100000.0,"ARS":150000000.0}""" // read when the container is built
-        InstrumentationRegistry.getInstrumentation().runOnMainSync { c = TestContainer.create(app, instance) }
+        // Where the price was on 2026-12-25, until today's arrives. Never a round one: at $100,000 a dollar is 1,000 sats
+        // and every USDT amount reads like its sats.
+        Prefs(app).ratesJson = """{"USD":49390.49,"ARS":86798890.18}""" // read when the container is built
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { c = TestContainer.create(app, instance, http = TestContainer.localOnlyHttp("api.yadio.io")) }
         app.container = c
         c.convert.providers = providers
 
@@ -96,10 +99,12 @@ class SwapPlayground {
         c.onchainWallets.start()
         c.tokenWallets.start()
         c.wallet.active.value = true
+        c.rates.active.value = true
         app.startActivity(Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
 
         val since = HashMap<String, Long>()
         while (true) { // until the process is stopped
+            c.rates.rates.value?.get("USD")?.let { usd -> providers.forEach { it.satsPerUsd = 1e8 / usd } } // they sell at the going rate
             Thread.sleep(500)
             // An order's id is unique across providers, or the app refuses it.
             providers.forEach { p -> p.nextId = "${p.id.uppercase()}${p.created.size + 1}" }

@@ -22,6 +22,14 @@ class ConvertAmountTest {
         assertEquals(0L, usdt.typed("20000", "SAT", null))
     }
 
+    /** 9.999999 to land never reads as 10, nor 10.000001 to send as 10. */
+    @Test fun centsNeverPromiseMoreNorAskForLess() {
+        assertEquals(9_990_000L, usdt.cents(9_999_999))
+        assertEquals(10_010_000L, usdt.cents(10_000_001, up = true))
+        assertEquals(10_000_000L, usdt.cents(10_000_000, up = true))
+        assertEquals(20_593L, Rail.Lightning.cents(20_593, up = true))
+    }
+
     /** Going around the switcher doesn't wear a dollar amount down. */
     @Test fun switchingCurrencyKeepsTheAmount() {
         for (micro in listOf(10_000L, 5_000_000L, 19_700_000L, 48_750_000L, 9_999_990_000L)) for (code in listOf("USDT", "SAT", "ARS"))

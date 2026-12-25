@@ -48,13 +48,13 @@ object TestContainer {
         return AppContainer(context, scope, http).also { c -> c.tokenWallets.chainFactory = { n, _, _ -> FakeTokenChain.of(n) } }
     }
 
-    /** Plain OkHttp, short timeouts, and any host but localhost refused. */
-    fun localOnlyHttp(): OkHttpClient = OkHttpClient.Builder()
+    /** Plain OkHttp, short timeouts, and any host but localhost (and [open]) refused. */
+    fun localOnlyHttp(vararg open: String): OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(5, TimeUnit.SECONDS)
         .readTimeout(10, TimeUnit.SECONDS)
         .addInterceptor { chain ->
             val host = chain.request().url.host
-            if (host != "localhost" && host != "127.0.0.1" && host != "10.0.2.2") throw IOException("tests only reach localhost")
+            if (host != "localhost" && host != "127.0.0.1" && host != "10.0.2.2" && host !in open) throw IOException("tests only reach localhost")
             chain.proceed(chain.request())
         }
         .build()

@@ -1051,6 +1051,8 @@
     <string name="convert_from">Desde</string>
     <string name="convert_to">Hacia</string>
     <string name="convert_viaEta">vía %1$s · unos %2$d min</string>
+    <string name="convert_rate">1 USDT = %1$s sats</string>
+    <string name="convert_costs">cuesta cerca del %1$s</string>
     <string name="convert_bestOf">La mejor de %1$d ofertas</string>
     <string name="convert_offers">Ofertas</string>
     <string name="convert_limits">Enviá entre %1$s y %2$s</string>

@@ -260,7 +260,7 @@ class ConvertFlowTest : FlowTest() {
         // The two sides trade places and what was typed stays with its wallet: now it is what has to land.
         tag("convert-flip").performClick()
         waitForTagText("convert-receive-amount", "50,000")
-        waitForTagText("convert-send-amount", "50.505051") // 1% on top, to the last decimal
+        waitForTagText("convert-send-amount", "50.51") // 1% on top, up to the cent
         waitForText("Not enough USDT")
         // The limits are always those of what leaves.
         repeat(3) { tag("key-backspace").performClick() }
@@ -354,6 +354,40 @@ class ConvertFlowTest : FlowTest() {
         pick("convert-from", 1, "lightning")
         waitForTagText("convert-send-worth", "20,000 sats")
         waitForTagText("convert-send-amount", "30,000.00")
+    }
+
+    /** At a price where a dollar isn't a thousand sats, so an amount can't pass for its worth in the other unit. */
+    @Test fun theRateAndTheCostAreThoseOfTheOffer() {
+        rates = """{"USD":49390.49}"""
+        listOf(ff, near).forEach { it.satsPerUsd = 1e8 / 49_390.49 }
+        withSwaps()
+        wallet(TokenNetwork.TRON, 80, trx)
+        wallet(TokenNetwork.POLYGON, 12, pol)
+        started()
+        Intents.routes.trySend(R0.convert(Rail.Lightning.key))
+        waitForTag("convert-from")
+        pick("convert-to", 2, "usdt-polygon")
+        tag("convert-receive").performClick()
+        type("1000")
+        // 10 USDT is 20,246 sats; with 1% and 0.10 for the network it takes 20,656.
+        waitForTagText("convert-receive-worth", "≈ 20,246 sats")
+        waitForTagText("convert-send-amount", "20,656")
+        waitForTagText("convert-send-worth", "≈ 10.20 USD")
+        waitForTagText("convert-rate", "1 USDT = 2,066 sats · costs about 2%")
+        shot("swap_form_rate")
+        tag("convert-continue").performClick()
+        waitForText("1 USDT = 2,066 sats")
+        back()
+        // The other way round a dollar buys less than that.
+        waitForTag("convert-from")
+        pick("convert-from", 2, "usdt-tron")
+        pick("convert-to", 1, "lightning")
+        tag("convert-send").performClick()
+        repeat(6) { tag("key-backspace").performClick() }
+        type("5000")
+        waitForTagText("convert-send-amount", "50.00")
+        waitForTagText("convert-receive-amount", "100,221")
+        waitForTagText("convert-rate", "1 USDT = 2,004 sats · costs about 1%")
     }
 
     @Test fun askedByWhatLandsTheBestOfferTakesTheLeast() {

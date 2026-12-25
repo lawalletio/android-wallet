@@ -145,7 +145,22 @@ internal val Rail.unit get() = if (kind == Rail.Kind.USDT) "USDT" else "sats"
 /** "20,000 sats", "19.70 USDT" (the decimals it has past the cents, too), as the phone's language writes numbers. */
 internal fun Rail.text(amount: Long): String =
     (if (kind == Rail.Kind.USDT) NumberFormat.getNumberInstance().apply { minimumFractionDigits = 2; maximumFractionDigits = Usdt.DECIMALS }.format(BigDecimal.valueOf(amount, Usdt.DECIMALS)) else Currencies.formatSats(amount)) + " " + unit
-private fun ConvertQuote.receiveText() = (if (fixed) "" else "≈ ") + to.text(receive)
+/** [amount] to the cent on USDT, where "10.001" would read as ten thousand: what is sent rounds [up], what lands down. The exact figure is the review's. */
+internal fun Rail.cents(amount: Long, up: Boolean = false): Long {
+    val cent = Usdt.UNIT / 100
+    return if (kind != Rail.Kind.USDT) amount else (if (up) amount + cent - 1 else amount) / cent * cent
+}
+private fun ConvertQuote.receiveText() = (if (fixed) "" else "≈ ") + to.text(to.cents(receive))
+
+/** What a dollar goes for in this offer, all its fees in: sats per USDT. Null between two networks of the same asset. */
+internal fun ConvertQuote.satsPerUsdt(): Long? = when {
+    (from.kind == Rail.Kind.USDT) == (to.kind == Rail.Kind.USDT) -> null
+    from.kind == Rail.Kind.USDT -> (receive * Usdt.UNIT.toDouble() / send).roundToLong()
+    else -> (send * Usdt.UNIT.toDouble() / receive).roundToLong()
+}
+
+@Composable
+private fun rateText(q: ConvertQuote): String? = q.satsPerUsdt()?.let { stringResource(R.string.convert_rate, Currencies.formatSats(it)) }
 
 /** A network by its name, the asset first where it isn't bitcoin: "Lightning", "Bitcoin", "USDT · Tron". */
 @Composable
@@ -323,7 +338,7 @@ fun ConvertScreen(fromKey: String?, fromWallet: String?) {
         @Composable
         fun Side(s: ConvertSide, receive: Boolean) {
             val active = receiving == receive
-            val computed = best?.let { if (receive) it.receive else it.send }
+            val computed = best?.let { if (receive) s.rail.cents(it.receive) else s.rail.cents(it.send, up = true) }
             val shown = if (active) amount else computed ?: 0L
             // Under its own unit, what it's worth: in the currency typed, else in the other asset's, so the two sides compare.
             val other = code.takeIf { Currencies.isFiat(it) && it in s.rail.codes(currencies.active) && it != s.rail.own } ?: if (s.rail.kind == Rail.Kind.USDT) "SAT" else "USD"
@@ -352,10 +367,17 @@ fun ConvertScreen(fromKey: String?, fromWallet: String?) {
             when {
                 problem != null -> ErrorText(problem, Modifier.testTag("convert-problem"))
                 // Several answered: the line says this is the best of them, and opens them all.
-                best != null -> Row(Modifier.clickable(enabled = good.size > 1) { offers = true }.testTag("convert-via"), verticalAlignment = Alignment.CenterVertically) {
-                    val via = stringResource(R.string.convert_viaEta, providerName(best.provider), best.etaMinutes)
-                    MutedText(if (good.size > 1 && best == good.first()) "${stringResource(R.string.convert_bestOf, good.size)} · $via" else via, size = 13.sp)
-                    if (good.size > 1) LwIcon(L.drawable.lucide_ic_chevron_down, Modifier.padding(start = 4.dp), size = 14.dp, tint = Lw.Text3)
+                best != null -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    // What the change comes to: the price it is made at, and how far that is from the going rate.
+                    val cost = best.cost(rates)
+                    listOfNotNull(rateText(best), cost?.let { stringResource(R.string.convert_costs, pct(it)) }).takeIf { it.isNotEmpty() }?.let {
+                        Txt(it.joinToString(" · "), Modifier.testTag("convert-rate"), size = 13.sp, color = if (cost != null && cost > COSTLY) Lw.Warning else Lw.Text2, maxLines = 1)
+                    }
+                    Row(Modifier.clickable(enabled = good.size > 1) { offers = true }.testTag("convert-via"), verticalAlignment = Alignment.CenterVertically) {
+                        val via = stringResource(R.string.convert_viaEta, providerName(best.provider), best.etaMinutes)
+                        MutedText(if (good.size > 1 && best == good.first()) "${stringResource(R.string.convert_bestOf, good.size)} · $via" else via, size = 13.sp)
+                        if (good.size > 1) LwIcon(L.drawable.lucide_ic_chevron_down, Modifier.padding(start = 4.dp), size = 14.dp, tint = Lw.Text3)
+                    }
                 }
                 lim != null -> Txt(stringResource(R.string.convert_limits, from.rail.text(lim.first), from.rail.text(lim.second)), Modifier.testTag("convert-limits"), size = 13.sp, color = if (outside) Lw.Warning else Lw.Text3, maxLines = 1)
                 else -> MutedText(" ", size = 13.sp)
@@ -450,7 +472,7 @@ private fun Offers(quotes: List<ConvertQuote>, selected: String?, receiving: Boo
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Txt(providerName(o.provider), Modifier.weight(1f), size = 16.sp, weight = FontWeight.Medium, maxLines = 1)
-                Txt(if (receiving) "−" + o.from.text(o.send) else o.receiveText(), Modifier.padding(start = 8.dp), size = 15.sp, weight = FontWeight.Medium, maxLines = 1)
+                Txt(if (receiving) "−" + o.from.text(o.from.cents(o.send, up = true)) else o.receiveText(), Modifier.padding(start = 8.dp), size = 15.sp, weight = FontWeight.Medium, maxLines = 1)
                 Box(Modifier.width(26.dp), contentAlignment = Alignment.CenterEnd) {
                     if (mine) LwIcon(L.drawable.lucide_ic_check, Modifier.testTag("convert-offer-picked"), size = 18.dp, tint = LocalTone.current.light)
                 }
@@ -584,7 +606,7 @@ fun ConvertReviewScreen() {
                 ConvertMarks(q, active = !run.done)
                 Spacer(Modifier.height(18.dp))
                 Txt(stringResource(R.string.convert_youReceive), size = 14.sp, color = Lw.Text3)
-                AmountDisplay((if (q.fixed) "" else "≈ ") + q.to.text(q.receive).substringBeforeLast(' '), q.to.unit, figureTag = "convert-review-receive")
+                AmountDisplay((if (q.fixed) "" else "≈ ") + q.to.text(q.to.cents(q.receive)).substringBeforeLast(' '), q.to.unit, figureTag = "convert-review-receive")
                 MutedText("${stringResource(R.string.convert_youSend)} ${q.from.text(q.send)}", Modifier.testTag("convert-review-send"))
                 if (leftMs != null) {
                     Spacer(Modifier.height(10.dp))
@@ -621,6 +643,7 @@ fun ConvertReviewScreen() {
                         }
                     }
                 }
+                rateText(q)?.let { KeyValueRow(stringResource(R.string.swap_rateLabel), it) }
                 // One figure for everything it costs, opening into its parts. Without rates to compare both sides, just the parts.
                 if (cost != null) Box(Modifier.clickable { costOpen = !costOpen }.testTag("convert-cost")) {
                     KeyValueRow(stringResource(R.string.convert_cost), "") {
@@ -759,7 +782,7 @@ fun ConvertOrderScreen(id: String) {
                     MutedText(statusBody(status, paid, name), align = TextAlign.Center, size = 13.sp)
                 }
                 Spacer(Modifier.height(14.dp))
-                AmountDisplay((if (o.received != null || q.fixed) "" else "≈ ") + q.to.text(o.received ?: q.receive).substringBeforeLast(' '), q.to.unit, figureTag = "convert-order-receive")
+                AmountDisplay((if (o.received != null || q.fixed) "" else "≈ ") + q.to.text(q.to.cents(o.received ?: q.receive)).substringBeforeLast(' '), q.to.unit, figureTag = "convert-order-receive")
                 MutedText("−" + q.from.text(o.depositAmount))
             }
             if (unsure) Note(L.drawable.lucide_ic_triangle_alert, stringResource(R.string.convert_maybePaid), Lw.Warning, Modifier.testTag("convert-maybe"))
