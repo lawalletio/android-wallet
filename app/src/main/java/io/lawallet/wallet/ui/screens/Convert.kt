@@ -370,7 +370,7 @@ fun ConvertScreen(fromKey: String?, fromWallet: String?) {
         )
         if (offers) LwBottomSheet({ offers = false }, "convert-offers") {
             MonoLabel(stringResource(R.string.convert_offers), Modifier.padding(start = 20.dp, top = 12.dp, bottom = 4.dp))
-            Offers(good, best?.provider, receiving) { offers = false; pick = it.provider }
+            Offers(good, best?.provider, receiving) { offers = false; pick = it.provider.takeIf { p -> p != good.first().provider } } // the best one is followed, not held
             Spacer(Modifier.height(16.dp).navigationBarsPadding())
         }
         picking?.let { isFrom ->
@@ -563,7 +563,8 @@ fun ConvertReviewScreen() {
         scope.launch {
             f.orderId?.let { c.convert.abandon(it) }
             val fresh = c.convert.quotes(q.from, q.to, if (f.receiving) q.receive else q.send, f.receiving).mapNotNull { it.getOrNull() }
-            val pick = fresh.firstOrNull { it.provider == q.provider } ?: fresh.firstOrNull()
+            // Whoever is best by now, unless the user had gone for another.
+            val pick = fresh.firstOrNull { it.provider == q.provider && q.provider != f.quotes.first().provider } ?: fresh.firstOrNull()
             requoteFailed = pick == null
             if (pick != null) { run.clearError(); c.flow.convert.value = f.copy(quote = pick, quotes = fresh, orderId = null) }
             requoting = false
