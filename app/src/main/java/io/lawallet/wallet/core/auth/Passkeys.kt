@@ -73,6 +73,9 @@ class Passkeys(
         val json = (result.credential as? PublicKeyCredential)?.authenticationResponseJson
             ?: throw PasskeyException("failed", "No passkey was returned")
         val resp = NostrEvent.json.parseToJsonElement(json).jsonObject
+        // A handle that can't be read can't be told apart from an imported key's, so it isn't one of ours either.
+        val ours = runCatching { PasskeyPrf.derivesOurKey(userHandle(resp)?.let(::b64uDecode)) }.getOrDefault(false)
+        if (!ours) throw PasskeyException("foreign", FOREIGN)
         val first = prfFirst(resp) ?: throw PasskeyException("prf-unsupported", PRF_UNSUPPORTED)
         return Identity(PasskeyPrf.deriveSecretHex(b64uDecode(first)), resp["id"]!!.jsonPrimitive.content)
     }
@@ -128,6 +131,9 @@ class Passkeys(
         return identity
     }
 
+    private fun userHandle(resp: JsonObject): String? =
+        (resp["response"] as? JsonObject)?.get("userHandle")?.jsonPrimitive?.contentOrNull
+
     private fun prfFirst(resp: JsonObject): String? =
         (resp["clientExtensionResults"] as? JsonObject)?.get("prf")?.let { it as? JsonObject }
             ?.get("results")?.let { it as? JsonObject }?.get("first")?.jsonPrimitive?.contentOrNull
@@ -135,6 +141,7 @@ class Passkeys(
     companion object {
         /** What the proof is for: the server refuses one without it (apps/web/lib/account/proof-format.ts). */
         internal const val PROOF_CONTENT = "lawallet:register-passkey"
+        private const val FOREIGN = "This passkey can't open your account in this app"
         const val PRF_UNSUPPORTED = "This passkey provider can't derive keys (PRF). Use Google Password Manager or another provider with PRF support."
 
         /**

@@ -213,6 +213,7 @@ fun CreatePasskeyScreen() {
     var error by remember { mutableStateOf<String?>(null) }
     val cancelled = stringResource(R.string.onboarding_passkey_cancelled)
     val prfMsg = stringResource(R.string.auth_passkeyErrors_prf_unsupported)
+    val foreignMsg = stringResource(R.string.passkey_foreign)
     Column(Modifier.fillMaxSize()) {
         ScreenHeader(null, { nav.popBackStack() })
         Column(Modifier.weight(1f).padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(24.dp)) {
@@ -242,7 +243,7 @@ fun CreatePasskeyScreen() {
                         val id = c.passkeys.register(activity, null, authenticated = false)
                         c.session.loginWithSecret(id.secretHex, "passkey")
                     }.onSuccess { nav.afterAuth(c, R0.WELCOME) }
-                        .onFailure { error = passkeyError(it, cancelled, prfMsg); loading = false }
+                        .onFailure { error = passkeyError(it, cancelled, prfMsg, foreignMsg); loading = false }
                 }
             },
             Modifier.fillMaxWidth().padding(24.dp), BtnVariant.Primary, loading = loading, icon = L.drawable.lucide_ic_fingerprint_pattern, size = BtnSize.Lg,
@@ -250,9 +251,10 @@ fun CreatePasskeyScreen() {
     }
 }
 
-fun passkeyError(e: Throwable, cancelled: String, prf: String): String = when ((e as? PasskeyException)?.kind) {
+fun passkeyError(e: Throwable, cancelled: String, prf: String, foreign: String): String = when ((e as? PasskeyException)?.kind) {
     "cancelled" -> cancelled
     "prf-unsupported" -> prf
+    "foreign" -> foreign
     else -> e.message ?: "Passkey error"
 }
 
@@ -267,6 +269,7 @@ fun LoginScreen() {
     var error by remember { mutableStateOf<String?>(null) }
     val cancelled = stringResource(R.string.auth_passkeyErrors_cancelled)
     val prfMsg = stringResource(R.string.auth_passkeyErrors_prf_unsupported)
+    val foreignMsg = stringResource(R.string.passkey_foreign)
     Column(Modifier.fillMaxSize()) {
         ScreenHeader(null, { nav.popBackStack() })
         Column(Modifier.weight(1f).padding(horizontal = 24.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.SpaceBetween) {
@@ -285,7 +288,7 @@ fun LoginScreen() {
                                 runCatching {
                                     val id = c.passkeys.authenticate(activity)
                                     c.session.loginWithSecret(id.secretHex, "passkey")
-                                }.onSuccess { nav.afterAuth(c) }.onFailure { error = passkeyError(it, cancelled, prfMsg); loading = false }
+                                }.onSuccess { nav.afterAuth(c) }.onFailure { error = passkeyError(it, cancelled, prfMsg, foreignMsg); loading = false }
                             }
                         },
                         Modifier.fillMaxWidth(), BtnVariant.Primary, loading = loading, icon = L.drawable.lucide_ic_fingerprint_pattern, size = BtnSize.Lg,
