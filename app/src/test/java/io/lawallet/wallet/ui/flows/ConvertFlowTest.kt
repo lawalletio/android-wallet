@@ -15,8 +15,14 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeRight
+import fr.acinq.secp256k1.Secp256k1
+import io.lawallet.wallet.app.OnchainWallet
 import io.lawallet.wallet.app.TokenStore
 import io.lawallet.wallet.app.TokenWallet
+import io.lawallet.wallet.core.btc.Chain
+import io.lawallet.wallet.core.btc.ScriptType
+import io.lawallet.wallet.core.btc.SilentPayment
+import io.lawallet.wallet.core.btc.WatchKind
 import io.lawallet.wallet.core.convert.ConvertOrder
 import io.lawallet.wallet.core.convert.ConvertOrder.Status
 import io.lawallet.wallet.core.convert.Rail
@@ -32,9 +38,12 @@ import io.lawallet.wallet.ui.Intents
 import io.lawallet.wallet.ui.R0
 import io.lawallet.wallet.ui.screens.HomePager
 import io.lawallet.wallet.ui.screens.USDT
+import io.lawallet.wallet.ui.screens.paysSwaps
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import androidx.compose.ui.test.onAllNodesWithText
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -775,5 +784,25 @@ class ConvertFlowTest : FlowTest() {
         waitForText("Haciendo el swap")
         shot("swap_order_exchanging")
         assertEquals(w.address, ff.payouts.values.single())
+    }
+
+    // regression: 3cc3911 fix(swap): leave silent payment wallets out
+    @Test fun regression_3cc3911_aSilentPaymentWalletIsNotOffered() {
+        withSwaps()
+        val w = wallet(TokenNetwork.TRON, 80, trx)
+        c.onchain.setFrigate(Chain.MAINNET, "tcp://127.0.0.1:9")
+        fun add(name: String, script: ScriptType, kind: WatchKind, source: String, address: String?) = c.onchain.add(OnchainWallet(name = name, script = script, watch = kind, source = source, address = address))
+        val keys = SilentPayment.Keys(ByteArray(32) { 1 }, Secp256k1.pubKeyCompress(Secp256k1.pubkeyCreate(ByteArray(32) { 2 })), null, Chain.MAINNET)
+        add("Donations", ScriptType.SILENT, WatchKind.SILENT, keys.export(), keys.address())
+        add("Cold", ScriptType.P2WPKH, WatchKind.ADDRESS, "bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu", null)
+        started()
+        Intents.routes.trySend(R0.convert(tronRail.key, w.id))
+        waitForTag("convert-to")
+        tag("convert-to").performClick()
+        waitForTag("convert-side-onchain")
+        waitForText("Cold")
+        assertTrue(rule.onAllNodesWithText("Donations", useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
+        // Nor can one with its key here pay.
+        assertFalse(OnchainWallet(name = "Private", script = ScriptType.SILENT).paysSwaps)
     }
 }

@@ -6,6 +6,7 @@ import androidx.test.core.app.ApplicationProvider
 import io.lawallet.wallet.core.btc.Chain
 import io.lawallet.wallet.core.btc.Descriptors
 import io.lawallet.wallet.core.btc.ScriptType
+import io.lawallet.wallet.core.btc.WatchKind
 import io.lawallet.wallet.core.convert.ConvertException
 import io.lawallet.wallet.core.convert.ConvertOrder
 import io.lawallet.wallet.core.convert.ConvertOrder.Status
@@ -26,6 +27,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -373,5 +375,35 @@ class ConvertRepositoryTest {
         val ids = store.orders.value.map { it.id }
         assertTrue("old-open" in ids)
         assertFalse("old-done" in ids)
+    }
+
+    // regression: 0d74831 fix(swap): stop using up a wallet's new addresses, and land on a watched one
+    @Test fun regression_0d74831_manyOrdersLeaveTheWalletItsNewAddresses() = runBlocking<Unit> {
+        val abandon = ("abandon ".repeat(11) + "about").split(" ")
+        val btc = c.onchain.add(OnchainWallet(name = "Savings", script = ScriptType.P2WPKH, descriptors = Descriptors.fromPhrase(abandon, null, ScriptType.P2WPKH, Chain.MAINNET)))
+        eventually(20_000, "the onchain wallet") { runBlocking { c.onchainWallets.newAddress(btc.id) } != null }
+        repeat(OnchainRepository.GAP + 5) { c.convert.abandon(c.convert.create(quote(Rail.Onchain, tron, 50_000), btc.id, usdt.id).id) }
+        assertEquals("one address for every refund", 1, ff.refunds.values.toSet().size)
+        assertTrue(c.onchainWallets.newAddress(btc.id)!!.startsWith("bc1q"))
+        // Landing takes a new one each time, while there are; then the one in use.
+        repeat(OnchainRepository.GAP + 5) { c.convert.abandon(c.convert.create(quote(tron, Rail.Onchain, 50_000_000), usdt.id, btc.id).id) }
+        assertTrue(ff.payouts.values.filter { it.startsWith("bc1q") }.toSet().size > 10)
+    }
+
+    @Test fun regression_0d74831_aWatchedAddressReceivesASwap() = runBlocking<Unit> {
+        val address = "bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu"
+        val watched = c.onchain.add(OnchainWallet(name = "Cold", watch = WatchKind.ADDRESS, source = address))
+        val o = c.convert.create(quote(tron, Rail.Onchain, 50_000_000), usdt.id, watched.id)
+        assertEquals(address, ff.payouts[o.id])
+    }
+
+    // regression: 46005c8 fix(swap): never send a deposit its order has no time left for
+    @Test fun regression_46005c8_aDepositThatWouldArriveLateIsNotSent() = runBlocking {
+        ff.orderMs = 13_000
+        val o = c.convert.create(quote(tron, Rail.Lightning, 25_000_000), usdt.id, null)
+        chain.duringQuote = { delay(3_500) }
+        assertEquals(ConvertException.Reason.EXPIRED, reason { c.convert.pay(o.id) })
+        assertTrue(chain.sent.isEmpty())
+        assertTrue(c.convert.order(o.id)!!.unpaid)
     }
 }

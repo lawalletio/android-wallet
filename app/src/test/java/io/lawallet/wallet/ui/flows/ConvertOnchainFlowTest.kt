@@ -4,13 +4,17 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.performClick
 import io.lawallet.wallet.app.TokenStore
 import io.lawallet.wallet.app.TokenWallet
+import io.lawallet.wallet.core.convert.Rail
 import io.lawallet.wallet.core.convert.Trust
 import io.lawallet.wallet.core.token.TokenNetwork
 import io.lawallet.wallet.testing.FakeConvertProvider
 import io.lawallet.wallet.testing.TestContainer
+import io.lawallet.wallet.ui.Intents
+import io.lawallet.wallet.ui.R0
 import io.lawallet.wallet.ui.screens.HomePager
 import io.lawallet.wallet.ui.screens.ONCHAIN
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -57,5 +61,28 @@ class ConvertOnchainFlowTest : OnchainFlowTest() {
         assertTrue("a refund comes back to the wallet that paid", near.refunds[order.id]!!.startsWith("bc1q"))
         assertEquals(tx.txid, c.convert.order(order.id)?.payin)
         waitForText("Payment sent")
+    }
+
+    // regression: dba7054 fix(swap): keep a sped-up deposit with its order
+    @Test fun regression_dba7054_aSpedUpDepositKeepsItsOrder() {
+        instance.settings = instance.settings + ("integration_fixedfloat" to "true")
+        c.scope.cancel()
+        c = TestContainer.create(context, instance)
+        c.convert.providers = listOf(ff)
+        val dollars = c.tokens.add(TokenWallet(name = "Tron dollars", network = TokenNetwork.TRON, address = "TPL66VK2gCXNCD7EJg9pgJRfqcRazjhUZY", createdAt = 0), TokenStore.KEY + "00".repeat(31) + "01")
+        fundedWallet()
+        waitUntil { c.session.settings.value?.convertOn("fixedfloat") == true }
+        val id = runBlocking {
+            c.convert.create(c.convert.quotes(Rail.Onchain, Rail.usdt(TokenNetwork.TRON), 50_000).single().getOrThrow(), w.id, dollars.id).id.also { c.convert.pay(it, 2.0) }
+        }
+        Intents.routes.trySend(R0.onchainTx(w.id, c.convert.order(id)!!.payin!!))
+        waitForTag("onchain-speedup")
+        tag("onchain-speedup").performClick()
+        waitForTag("onchain-speedup-confirm")
+        waitForText("New fee", substring = true)
+        tag("onchain-speedup-confirm").performClick()
+        waitUntil { server.broadcast.size == 2 }
+        val new = server.broadcast.last().txid
+        waitUntil { c.convert.byPayin(new)?.id == id }
     }
 }
