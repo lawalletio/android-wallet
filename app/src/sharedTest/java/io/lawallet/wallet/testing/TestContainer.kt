@@ -60,8 +60,8 @@ object TestContainer {
         }
     }
 
-    /** Plain OkHttp, short timeouts, and any host but localhost refused. */
-    fun localOnlyHttp(): OkHttpClient = OkHttpClient.Builder()
+    /** Plain OkHttp, short timeouts, and any host but localhost (and [open]) refused. */
+    fun localOnlyHttp(vararg open: String): OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(5, TimeUnit.SECONDS)
         .readTimeout(10, TimeUnit.SECONDS)
         // The fakes listen on 127.0.0.1 only. Trying ::1 first, about one connect in 20,000 got its own port as the
@@ -69,7 +69,7 @@ object TestContainer {
         .dns { host -> Dns.SYSTEM.lookup(host).let { all -> all.filterIsInstance<java.net.Inet4Address>().ifEmpty { all } } }
         .addInterceptor { chain ->
             val host = chain.request().url.host
-            if (host != "localhost" && host != "127.0.0.1" && host != "10.0.2.2") throw IOException("tests only reach localhost")
+            if (host != "localhost" && host != "127.0.0.1" && host != "10.0.2.2" && host !in open) throw IOException("tests only reach localhost")
             chain.proceed(chain.request())
         }
         .build()

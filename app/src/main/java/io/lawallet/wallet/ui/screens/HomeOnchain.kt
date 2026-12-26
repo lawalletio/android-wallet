@@ -2,6 +2,7 @@ package io.lawallet.wallet.ui.screens
 
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
+import io.lawallet.wallet.core.convert.Rail
 import io.lawallet.wallet.ui.components.SectionHeader
 import io.lawallet.wallet.ui.components.BtnSize
 import io.lawallet.wallet.ui.theme.LwShape
@@ -289,6 +290,7 @@ internal fun OnchainPage(current: Boolean, anchors: HomePages) {
                             onLongPress = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); nav.navigate(R0.CURRENCIES) { launchSingleTop = true } },
                             enabled = current,
                         )
+                        HomeSwap(anchors, ONCHAIN, current)
                         DotsSlot(anchors, ONCHAIN)
                     }
                 }
@@ -313,7 +315,7 @@ internal fun OnchainPage(current: Boolean, anchors: HomePages) {
                     alpha = (1f - reveal.progress * 1.6f).coerceIn(0f, 1f)
                 }) {
                     val txs = primary?.let { states[it.id]?.txs }.orEmpty()
-                    if (primary == null || txs.isEmpty()) AssetActivity(sheet, stringResource(if (wallets.isNotEmpty()) R.string.onchain_activity_empty else R.string.onchain_activity_noWallet), Modifier.pinned(anchors, ONCHAIN))
+                    if (primary == null || (txs.isEmpty() && pendingConverts(Rail.Kind.ONCHAIN, primary.id).isEmpty())) AssetActivity(sheet, stringResource(if (wallets.isNotEmpty()) R.string.onchain_activity_empty else R.string.onchain_activity_noWallet), Modifier.pinned(anchors, ONCHAIN))
                     else OnchainActivity(sheet, primary, txs, Modifier.pinned(anchors, ONCHAIN), current)
                 }
             },
@@ -480,6 +482,10 @@ private fun OnchainActionsSheet(w: OnchainWallet, onDismiss: () -> Unit, onDetai
         Box(Modifier.fillMaxWidth().padding(vertical = 8.dp).height(1.dp).background(Lw.RimSoft))
         SheetAction(L.drawable.lucide_ic_info, stringResource(R.string.sweep_menu_details), Lw.Text, "onchain-menu-details") { then(onDetails) }
         SheetAction(L.drawable.lucide_ic_pencil, stringResource(R.string.rw_rename), Lw.Text, "onchain-menu-rename") { then(onRename) }
+        if (w.paysSwaps && convertAvailable()) {
+            val nav = LocalNav.current
+            SheetAction(L.drawable.lucide_ic_repeat, stringResource(R.string.convert_title), Lw.Text, "onchain-menu-swap") { then { nav.navigate(R0.convert(Rail.Onchain.key, w.id)) } }
+        }
         if (w.seed && !w.keyOnly) SheetAction(L.drawable.lucide_ic_key_round, stringResource(if (w.backedUp) R.string.onchain_showPhrase else R.string.onchain_backupNow), tone.light, "onchain-menu-backup") { then(onBackup) }
         SheetAction(L.drawable.lucide_ic_trash_2, stringResource(R.string.onchain_remove), Lw.Danger, "onchain-menu-remove", Lw.Danger) { then(onDelete) }
         Spacer(Modifier.height(16.dp).navigationBarsPadding())
@@ -522,7 +528,9 @@ private fun OnchainActivity(sheet: ActivitySheet, w: OnchainWallet, txs: List<On
     val pinned = remember(swaps, payins, w.id) {
         swaps.filter { it.onchain && it.status == "PENDING" && (it.paidAt != null || it.id in payins) && payins[it.id]?.walletId.let { id -> id == null || id == w.id } }
     }
-    val hidden = remember(pinned, payins) { pinned.mapNotNull { payins[it.id]?.txid }.toSet() }
+    // Swaps to or from it too.
+    val converts = pendingConverts(Rail.Kind.ONCHAIN, w.id)
+    val hidden = remember(pinned, payins, converts) { (pinned.mapNotNull { payins[it.id]?.txid } + converts.mapNotNull { it.payin }).toSet() }
     val pending = remember(txs, tip, hidden) { txs.filter { confirming(it) && it.txid !in hidden } }
     val done = remember(txs, tip) { txs.filterNot(::confirming).map { it.toTx() } }
     val rows = remember(done) { activityRows(done, months = true) { true } }
@@ -533,13 +541,14 @@ private fun OnchainActivity(sheet: ActivitySheet, w: OnchainWallet, txs: List<On
         Box(Modifier.weight(1f).sheetTailFade(sheet)) {
             LazyColumn(Modifier.fillMaxSize().testTag("onchain-activity"), contentPadding = PaddingValues(bottom = 260.dp)) {
                 items(pinned.size, key = { "s:" + pinned[it].id }) { i -> PendingSwapCard(pinned[i]) { nav.navigate(R0.cashOutOrder(pinned[i].id)) } }
+                items(converts.size, key = { "c:" + converts[it].id }) { i -> PendingConvertCard(converts[i]) { nav.navigate(R0.convertOrder(converts[i].id)) } }
                 if (pending.isNotEmpty()) {
                     // The day headers' look (the list's other section titles).
                     item("pending-title") { SectionHeader(stringResource(R.string.onchain_confirming), Modifier.padding(start = 16.dp, top = 12.dp, bottom = 8.dp)) }
                     items(pending.size, key = { "p:" + pending[it].txid }) { i -> PendingRow(pending[i], pending[i].confirmations(tip), current) { nav.navigate(R0.onchainTx(w.id, pending[i].txid)) } }
                 }
                 // A cash-out's tx opens its order (where the pesos went); the tx is a tap away from there.
-                if (done.isNotEmpty()) activityList(rows, done, labels, paging) { t -> nav.navigate(c.swaps.byHash(t.paymentHash)?.let { R0.cashOutOrder(it.id) } ?: R0.onchainTx(w.id, t.paymentHash)) }
+                if (done.isNotEmpty()) activityList(rows, done, labels, paging) { t -> nav.navigate(c.swaps.byHash(t.paymentHash)?.let { R0.cashOutOrder(it.id) } ?: c.convert.byPayin(t.paymentHash)?.let { R0.convertOrder(it.id) } ?: R0.onchainTx(w.id, t.paymentHash)) }
             }
         }
     }

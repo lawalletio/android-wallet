@@ -45,6 +45,12 @@ class FakeNwcWallet(private val nip44: Boolean) : WebSocketListener() {
     @Volatile var history: List<JsonObject>? = null
     /** How lookup_invoice describes a payment: a NIP-47 state, or null for [lookupError]. */
     @Volatile var lookupState: String? = "settled"
+    /** The payment hash a paid invoice is recorded under: a fixed one, unless a test needs the invoice's own. */
+    @Volatile var paidHash: (invoice: String) -> String = { "paid-hash" }
+    /** What a paid invoice takes from the balance: 1,000 sats, unless a session somebody watches needs the invoice's own. */
+    @Volatile var paidMsat: (invoice: String) -> Long = { 1_000_000 }
+    /** What list_transactions answers, the newest first. */
+    val ledger = CopyOnWriteArrayList(listOf(tx("incoming", 1000, "h1"), tx("outgoing", 2000, "h2")))
     @Volatile var lookupError = "NOT_FOUND"
     /** Every invoice pay_invoice was asked to pay, in order. */
     val payRequests = CopyOnWriteArrayList<String>()
@@ -122,14 +128,14 @@ class FakeNwcWallet(private val nip44: Boolean) : WebSocketListener() {
             "list_transactions" -> buildJsonObject {
                 val span = (params["from"]?.jsonPrimitive?.long ?: 0)..(params["until"]?.jsonPrimitive?.long ?: Long.MAX_VALUE)
                 val limit = params["limit"]?.jsonPrimitive?.long?.toInt() ?: Int.MAX_VALUE
-                put("transactions", JsonArray(history?.filter { it["created_at"]!!.jsonPrimitive.long in span }?.take(limit) ?: listOf(tx("incoming", 1000, "h1"), tx("outgoing", 2000, "h2"))))
+                put("transactions", JsonArray(history?.filter { it["created_at"]!!.jsonPrimitive.long in span }?.take(limit) ?: ledger.toList()))
             }
-            "pay_invoice" -> if (balanceMsat < 1_000_000) null else {
-                balanceMsat -= 1_000_000
-                payRequests += params["invoice"]!!.jsonPrimitive.content
-                notify(tx("outgoing", 1_000_000, "paid-hash"), "payment_sent")
+            "pay_invoice" -> params["invoice"]!!.jsonPrimitive.content.let { invoice -> invoice to paidMsat(invoice) }.let { (invoice, msat) -> if (balanceMsat < msat) null else {
+                balanceMsat -= msat
+                payRequests += invoice
+                notify(tx("outgoing", msat, paidHash(invoice)), "payment_sent")
                 if (payError != null) { error = payError!!; null } else buildJsonObject { put("preimage", "ff".repeat(32)); put("fees_paid", 1000) }
-            }
+            } }
             else -> null
         }
         val body = if (result != null) buildJsonObject { put("result_type", method); put("result", result) }

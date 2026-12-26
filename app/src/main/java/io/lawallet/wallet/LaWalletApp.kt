@@ -12,6 +12,7 @@ import coil3.memory.MemoryCache
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.crossfade
 import coil3.svg.SvgDecoder
+import io.lawallet.wallet.core.convert.ConvertOrder
 import okio.Path.Companion.toOkioPath
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.Lifecycle
@@ -138,6 +139,14 @@ class LaWalletApp : Application(), SingletonImageLoader.Factory {
                 else if (c.swaps.watching.value != swap.id) android.widget.Toast.makeText(this@LaWalletApp,
                     if (swap.status == "COMPLETED") getString(R.string.swap_notifCompleted, io.lawallet.wallet.core.fx.Currencies.formatSats(Math.round(swap.amountArs))) else getString(R.string.cashOut_status_FAILED),
                     android.widget.Toast.LENGTH_LONG).show()
+            }
+        }
+
+        c.scope.launch {
+            c.convert.notices.collect { order ->
+                val text = getString(if (order.status == ConvertOrder.Status.DONE) R.string.convert_notifDone else R.string.convert_notifStopped)
+                if (!inForeground) runCatching { Notifications.showConvert(this@LaWalletApp, order) }.onFailure { Diagnostics.nonFatal(it) }
+                else if (c.convert.watching.value != order.id) android.widget.Toast.makeText(this@LaWalletApp, text, android.widget.Toast.LENGTH_LONG).show()
             }
         }
 

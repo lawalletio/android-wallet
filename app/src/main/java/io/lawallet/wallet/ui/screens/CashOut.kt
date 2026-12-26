@@ -776,7 +776,7 @@ internal fun ExchangeFlow(provider: String, bankIcon: String?, active: Boolean, 
 }
 
 @Composable
-private fun Chevrons(t: androidx.compose.runtime.State<Float>?) = Box(Modifier.width(44.dp).height(20.dp), contentAlignment = Alignment.Center) {
+internal fun Chevrons(t: androidx.compose.runtime.State<Float>?) = Box(Modifier.width(44.dp).height(20.dp), contentAlignment = Alignment.Center) {
     LwIcon(L.drawable.lucide_ic_chevrons_right, Modifier.graphicsLayer {
         val v = t?.value ?: 0.5f
         translationX = (v - 0.5f) * 14.dp.toPx(); alpha = if (t == null) 0.6f else 0.35f + 0.65f * (1f - kotlin.math.abs(v - 0.5f) * 2f)
@@ -899,7 +899,7 @@ private fun phaseBody(p: Phase, usdt: Boolean = false) = when (p) {
 }
 
 @Composable
-private fun CopyRow(key: String, value: String) {
+internal fun CopyRow(key: String, value: String) {
     val context = LocalContext.current
     val copied = stringResource(R.string.common_copied)
     Row(Modifier.fillMaxWidth().clickable { context.copyToClipboard(value, copied) }, verticalAlignment = Alignment.CenterVertically) {
@@ -916,7 +916,7 @@ private fun CopyRow(key: String, value: String) {
  * rings and a buzz) when the pesos land live, an X when it stopped.
  */
 @Composable
-private fun StatusHero(phase: Phase, provider: String) {
+internal fun StatusHero(phase: Phase, provider: String) {
     val tone = LocalTone.current
     val haptics = LocalHapticFeedback.current
     // Landing while on screen is celebrated; an order opened already done just shows its check.
@@ -960,7 +960,6 @@ private fun StatusHero(phase: Phase, provider: String) {
  */
 @Composable
 private fun Timeline(swap: Swap, phase: Phase, payin: io.lawallet.wallet.app.OnchainPayin?) {
-    val tone = LocalTone.current
     val unseen = (swap.onchain || swap.usdt) && swap.paidAt == null && swap.payinTx == null && payin != null
     // Steps done; the one after them is live (or where it stopped).
     val done = when (phase) {
@@ -971,7 +970,6 @@ private fun Timeline(swap: Swap, phase: Phase, payin: io.lawallet.wallet.app.Onc
         Phase.Expired, Phase.Canceled -> 1
     }
     val stopped = phase == Phase.Failed || phase == Phase.Expired || phase == Phase.Canceled
-    val fill = animateFloatAsState(done.toFloat(), tween(Motion.Slow, easing = Motion.InOut), label = "timeline")
     val usdtNet = swap.usdtNetwork
     val steps = listOf(
         stringResource(R.string.swap_step_created) to null,
@@ -983,6 +981,14 @@ private fun Timeline(swap: Swap, phase: Phase, payin: io.lawallet.wallet.app.Onc
         stringResource(R.string.swap_step_bank, providerName(swap.provider)) to listOfNotNull(swap.providerStatus, stringResource(etaRes(swap.provider, swap.onchain)).takeIf { phase == Phase.Transferring }).joinToString(" · ").ifEmpty { null },
         stringResource(R.string.swap_step_delivered) to null,
     )
+    StepTimeline(steps, done, stopped, failed = phase == Phase.Failed)
+}
+
+/** Steps (title, note) down a line that fills as they finish: the one after [done] is live, or where it [stopped]. */
+@Composable
+internal fun StepTimeline(steps: List<Pair<String, String?>>, done: Int, stopped: Boolean, failed: Boolean) {
+    val tone = LocalTone.current
+    val fill = animateFloatAsState(done.toFloat(), tween(Motion.Slow, easing = Motion.InOut), label = "timeline")
     // Only while a step is live: a finished or stopped order animates nothing.
     val pulse = if (!stopped && done < steps.size) rememberInfiniteTransition(label = "step").animateFloat(0.4f, 1f, infiniteRepeatable(tween(900), androidx.compose.animation.core.RepeatMode.Reverse), label = "pulse") else null
     Column(Modifier.fillMaxWidth().card().padding(horizontal = 16.dp, vertical = 14.dp)) {
@@ -1004,7 +1010,7 @@ private fun Timeline(swap: Swap, phase: Phase, payin: io.lawallet.wallet.app.Onc
                     val dot = Modifier.padding(top = 4.dp)
                     when {
                         isDone -> IconDisc(L.drawable.lucide_ic_check, dot, size = 20.dp, tint = Lw.Success)
-                        isStop -> IconDisc(L.drawable.lucide_ic_x, dot, size = 20.dp, tint = if (phase == Phase.Failed) Lw.Danger else Lw.Text2)
+                        isStop -> IconDisc(L.drawable.lucide_ic_x, dot, size = 20.dp, tint = if (failed) Lw.Danger else Lw.Text2)
                         else -> Box(dot.size(20.dp).graphicsLayer { if (isLive) alpha = pulse?.value ?: 1f }.clip(CircleShape).background(if (isLive) tone.base else Color.White.copy(alpha = 0.08f)))
                     }
                 }

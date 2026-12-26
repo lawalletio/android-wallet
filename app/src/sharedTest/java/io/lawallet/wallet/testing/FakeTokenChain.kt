@@ -33,6 +33,9 @@ class FakeTokenChain(override val network: TokenNetwork) : TokenChain {
     /** Runs inside [history]: a test can do something while a refresh is under way. */
     @Volatile var duringHistory: suspend () -> Unit = {}
 
+    /** Runs inside [quote]: a test can do something while a payment is being prepared. */
+    @Volatile var duringQuote: suspend () -> Unit = {}
+
     /** Runs before a send goes out: a test can hold it. */
     @Volatile var duringSend: suspend () -> Unit = {}
 
@@ -40,6 +43,7 @@ class FakeTokenChain(override val network: TokenNetwork) : TokenChain {
     override suspend fun feeModel(address: String) = FeeModel(perTransfer, price = when (network) { TokenNetwork.TRON -> BigInteger.valueOf(100); TokenNetwork.POLYGON -> BigInteger.TEN.pow(11) })
     override suspend fun quote(from: String, to: String, amount: Long): Quote {
         if (amount > usdt) throw TokenException(TokenException.Reason.NO_USDT)
+        duringQuote()
         return Quote(from, to, amount, perTransfer, native)
     }
     override suspend fun quoteNative(from: String, to: String, amount: java.math.BigInteger?) =

@@ -154,7 +154,7 @@ internal fun linkPayload(intent: Intent): Payload? = when {
     else -> null
 }?.let { Payload(it) }
 
-private val ENTRY_ROUTE = Regex("(activity|usdt/wallet|cashout/order|(onchain|usdt)/tx/[\\w-]+)/[\\w-]+")
+private val ENTRY_ROUTE = Regex("(activity|usdt/wallet|cashout/order|convert/order|(onchain|usdt)/tx/[\\w-]+)/[\\w-]+")
 
 /** The routes our own notifications open. Debug builds take any: scripts jump to screens with `--es route`. */
 internal fun isEntryRoute(route: String, debug: Boolean = BuildConfig.DEBUG) = debug || ENTRY_ROUTE.matches(route)

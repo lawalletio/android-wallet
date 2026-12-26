@@ -1,6 +1,8 @@
 package io.lawallet.wallet.app
 
 import io.lawallet.wallet.core.api.RemoteWallet
+import io.lawallet.wallet.core.convert.ConvertQuote
+import io.lawallet.wallet.core.convert.Rail
 import io.lawallet.wallet.core.ln.Destination
 import io.lawallet.wallet.core.ln.PayMetadata
 import io.lawallet.wallet.core.ln.WithdrawParams
@@ -74,6 +76,27 @@ class FlowStore {
     /** The payment of [cashOut]'s order. */
     var cashOutRun = PayRun()
         private set
+
+    /**
+     * A swap between the user's wallets being set up: its two sides (wallet ids; null on Lightning), the quotes it got
+     * and the one picked, whether the amount asked for is the one to receive ([receiving]), then its order.
+     */
+    data class Convert(
+        val from: Rail,
+        val fromWallet: String?,
+        val to: Rail,
+        val toWallet: String?,
+        val quote: ConvertQuote,
+        val quotes: List<ConvertQuote> = listOf(quote),
+        val receiving: Boolean = false,
+        val orderId: String? = null,
+    )
+    val convert = MutableStateFlow<Convert?>(null)
+    /** The payment of [convert]'s order. */
+    var convertRun = PayRun()
+        private set
+    /** A swap to review, with a payment of its own. */
+    fun startConvert(v: Convert) { convertRun = PayRun(); convert.value = v }
 
     /**
      * An onchain payment in progress: who pays, where to, how much ([max]: everything), the receiver's payjoin endpoint,

@@ -6,6 +6,7 @@ import kotlinx.coroutines.launch
 import android.content.Context
 import io.lawallet.wallet.core.auth.AmberSigner
 import io.lawallet.wallet.core.auth.Passkeys
+import io.lawallet.wallet.core.convert.SideShiftProvider
 import io.lawallet.wallet.core.fx.YadioRates
 import io.lawallet.wallet.core.ln.BoltcardPay
 import io.lawallet.wallet.core.ln.Lnurl
@@ -55,6 +56,8 @@ class AppContainer(
     val onchainWallets = OnchainRepository(context.applicationContext, onchain, scope, http)
     val tokens = TokenStore(context.applicationContext)
     val tokenWallets = TokenRepository(context.applicationContext, tokens, scope, http)
+    val convert = ConvertRepository(context.applicationContext, ConvertStore(context.applicationContext), session, wallet, onchainWallets, tokens, tokenWallets, scope)
+        .also { it.providers = listOf(SideShiftProvider(http) { session.settings.value?.sideshift_affiliate_id }) }
     init {
         // USD rides along with the USDT wallets: added with the first, gone with the last (if it came with them).
         scope.launch { tokens.wallets.map { it.isNotEmpty() }.distinctUntilChanged().collect { need ->

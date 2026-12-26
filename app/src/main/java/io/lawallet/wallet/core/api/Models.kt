@@ -27,7 +27,20 @@ data class InstanceSettings(
     val integration_bullbitcoin: String? = null,
     val integration_wapu: String? = null,
     val integration_alias: String? = null,
+    /** Swap providers (between onchain, Lightning and USDT). */
+    val integration_fixedfloat: String? = null,
+    val integration_nearintents: String? = null,
+    val integration_sideshift: String? = null,
+    val integration_changelly: String? = null,
+    /** The SideShift account swaps are credited to: its public id, never its secret. */
+    val sideshift_affiliate_id: String? = null,
 ) {
+    /** Whether the instance has swap provider [id] on. */
+    fun convertOn(id: String) = when (id) {
+        "fixedfloat" -> integration_fixedfloat; "nearintents" -> integration_nearintents
+        "sideshift" -> integration_sideshift; "changelly" -> integration_changelly
+        else -> null
+    } == "true"
     val swapsEnabled get() = integration_bullbitcoin == "true" || integration_wapu == "true"
     val bankLookupEnabled get() = integration_alias == "true"
     /** Onchain BTC → ARS: Bull Bitcoin only. */

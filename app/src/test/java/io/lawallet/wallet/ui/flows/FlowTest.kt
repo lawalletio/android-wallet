@@ -16,6 +16,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.captureRoboImage
 import io.lawallet.wallet.app.AppContainer
 import io.lawallet.wallet.testing.FakeInstance
@@ -145,10 +146,12 @@ abstract class FlowTest {
         throw AssertionError("condition not met")
     }
 
-    /** Settles animations, then records/compares `<name>_<lang>.png`. */
-    protected fun shot(name: String) {
+    /** Settles animations, then records/compares `<name>_<lang>.png`. [slack]: the share of pixels allowed to differ, for a screen with a running countdown. */
+    protected fun shot(name: String, slack: Float? = null) {
         rule.waitForIdle()
-        rule.onRoot().captureRoboImage("src/test/screenshots/${name}_${Locale.getDefault().language}.png")
+        val file = "src/test/screenshots/${name}_${Locale.getDefault().language}.png"
+        if (slack == null) rule.onRoot().captureRoboImage(file)
+        else rule.onRoot().captureRoboImage(file, RoborazziOptions(compareOptions = RoborazziOptions.CompareOptions(changeThreshold = slack)))
     }
 
     /** The node tagged [tag], looked up in the unmerged tree (clickable rows merge their children's tags away). */

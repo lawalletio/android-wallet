@@ -199,6 +199,10 @@ object R0 {
     const val CASHOUT_AMOUNT = "cashout/amount"
     const val CASHOUT_REVIEW = "cashout/review"
     fun cashOutOrder(id: String) = "cashout/order/$id"
+    /** A swap between the user's wallets; [from]: the rail it starts on (`onchain`, `lightning`, `usdt-tron`) and its [wallet]. */
+    fun convert(from: String? = null, wallet: String? = null) = "convert" + (from?.let { "?from=$it" + (wallet?.let { w -> "&wallet=$w" } ?: "") } ?: "")
+    const val CONVERT_REVIEW = "convert/review"
+    fun convertOrder(id: String) = "convert/order/$id"
     const val RECEIVE = "receive"
     /** Receive opened on its Onchain page. */
     const val RECEIVE_ONCHAIN = "receive/onchain"
@@ -553,6 +557,11 @@ private fun AppNavHost(container: AppContainer, loggedIn: Boolean) {
                 screen(R0.CASHOUT_AMOUNT) { CashOutAmountScreen() }
                 screen(R0.CASHOUT_REVIEW) { CashOutReviewScreen() }
                 screen("cashout/order/{id}") { CashOutOrderScreen(it.arguments?.getString("id").orEmpty()) }
+                screen("convert?from={from}&wallet={wallet}", arguments = listOf(navArgument("from") { nullable = true; defaultValue = null }, navArgument("wallet") { nullable = true; defaultValue = null })) {
+                    ConvertScreen(it.arguments?.getString("from"), it.arguments?.getString("wallet"))
+                }
+                screen(R0.CONVERT_REVIEW) { ConvertReviewScreen() }
+                screen("convert/order/{id}") { ConvertOrderScreen(it.arguments?.getString("id").orEmpty()) }
                 screen(R0.RECEIVE) { ReceiveScreen(LIGHTNING) }
                 screen(R0.RECEIVE_ONCHAIN) { ReceiveScreen(ONCHAIN) }
                 screen(R0.RECEIVE_AMOUNT) { ReceiveAmountScreen() }
@@ -687,7 +696,7 @@ private fun CrashReportDialog() {
 internal fun toneOf(route: String?, args: android.os.Bundle? = null): Tone = when {
     route == null -> Tone.Lightning
     route.startsWith("onchain/") || route == R0.ONCHAIN_SETTINGS || route == R0.RECEIVE_ONCHAIN -> Tone.Bitcoin
-    route.startsWith("usdt/") || route == R0.USDT_SETTINGS -> Tone.Tether
+    route.startsWith("usdt/") || route == R0.USDT_SETTINGS || route.startsWith("convert") -> Tone.Tether
     route.startsWith("cashout/") -> Tone.Bank
     route == R0.SCAN -> PAGE_TONES[HomePager.page]
     route.startsWith("ticker/") -> when (args?.getString("asset")) {

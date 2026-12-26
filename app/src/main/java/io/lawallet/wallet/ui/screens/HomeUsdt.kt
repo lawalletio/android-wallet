@@ -1,5 +1,6 @@
 package io.lawallet.wallet.ui.screens
 
+import io.lawallet.wallet.core.convert.Rail
 import io.lawallet.wallet.ui.theme.LwType
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -189,6 +190,7 @@ internal fun UsdtPage(current: Boolean, anchors: HomePages) {
                             onLongPress = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); nav.navigate(R0.CURRENCIES) { launchSingleTop = true } },
                             enabled = current,
                         )
+                        HomeSwap(anchors, USDT, current)
                         DotsSlot(anchors, USDT)
                     }
                 }
@@ -213,7 +215,8 @@ internal fun UsdtPage(current: Boolean, anchors: HomePages) {
                     alpha = (1f - reveal.progress * 1.6f).coerceIn(0f, 1f)
                 }) {
                     val txs = ps?.txs.orEmpty()
-                    if (primary == null || txs.isEmpty()) AssetActivity(sheet, stringResource(if (primary != null) R.string.usdt_activity_empty else R.string.usdt_activity), Modifier.pinned(anchors, USDT))
+                    // A swap on its way into an empty wallet still shows.
+                    if (primary == null || (txs.isEmpty() && pendingConverts(Rail.Kind.USDT, primary.id).isEmpty())) AssetActivity(sheet, stringResource(if (primary != null) R.string.usdt_activity_empty else R.string.usdt_activity), Modifier.pinned(anchors, USDT))
                     else UsdtActivity(sheet, primary, txs, Modifier.pinned(anchors, USDT))
                 }
             },
@@ -329,6 +332,10 @@ private fun UsdtActionsSheet(
             SheetAction(L.drawable.lucide_ic_fuel, stringResource(R.string.usdt_menu_gasFrom, w.network.native, current.name), Lw.Text, "usdt-menu-gas-from") { then(onGasFrom) }
             SheetAction(L.drawable.lucide_ic_fuel, stringResource(R.string.usdt_menu_gasTo, w.network.native, current.name), Lw.Text, "usdt-menu-gas-to") { then(onGasTo) }
         }
+        if (convertAvailable()) {
+            val nav = LocalNav.current
+            SheetAction(L.drawable.lucide_ic_repeat, stringResource(R.string.convert_title), Lw.Text, "usdt-menu-swap") { then { nav.navigate(R0.convert(Rail.usdt(w.network).key, w.id)) } }
+        }
         SheetAction(L.drawable.lucide_ic_fuel, stringResource(R.string.usdt_topUp, w.network.native), Lw.Text, "usdt-menu-topup") { then(onTopUp) }
         if (!w.keyOnly) SheetAction(L.drawable.lucide_ic_key_round, stringResource(if (w.backedUp) R.string.onchain_showPhrase else R.string.onchain_backupNow), tone.light, "usdt-menu-backup") { then(onBackup) }
         SheetAction(L.drawable.lucide_ic_trash_2, stringResource(R.string.onchain_remove), Lw.Danger, "usdt-menu-remove", Lw.Danger) { then(onDelete) }
@@ -347,7 +354,9 @@ private fun UsdtActivity(sheet: ActivitySheet, w: TokenWallet, txs: List<TokenTx
     val swaps by c.swaps.swaps.collectAsState()
     val payins by c.swaps.payins.collectAsState()
     val pinned = remember(swaps, payins, w.id) { swaps.filter { it.usdt && it.status == "PENDING" && payins[it.id]?.walletId == w.id } }
-    val hidden = remember(pinned, payins) { pinned.mapNotNull { payins[it.id]?.txid }.toSet() }
+    // Swaps to or from it too: their transfer out hides until they land.
+    val converts = pendingConverts(Rail.Kind.USDT, w.id)
+    val hidden = remember(pinned, payins, converts) { (pinned.mapNotNull { payins[it.id]?.txid } + converts.mapNotNull { it.payin }).toSet() }
     val shown = remember(txs, hidden) { txs.filter { it.txid !in hidden } }
     Column(Modifier.fillMaxSize().padding(top = 16.dp)) {
         Box(Modifier.align(Alignment.CenterHorizontally).then(pin).size(36.dp, 4.dp).graphicsLayer { alpha = 0.16f + 0.24f * sheet.progress }.background(Color.White, CircleShape))
@@ -355,9 +364,10 @@ private fun UsdtActivity(sheet: ActivitySheet, w: TokenWallet, txs: List<TokenTx
         Box(Modifier.weight(1f).sheetTailFade(sheet)) {
             LazyColumn(Modifier.fillMaxSize().padding(horizontal = 8.dp).testTag("usdt-activity"), contentPadding = PaddingValues(bottom = 260.dp)) {
                 items(pinned.size, key = { "s:" + pinned[it].id }) { i -> PendingSwapCard(pinned[i]) { nav.navigate(R0.cashOutOrder(pinned[i].id)) } }
+                items(converts.size, key = { "c:" + converts[it].id }) { i -> PendingConvertCard(converts[i]) { nav.navigate(R0.convertOrder(converts[i].id)) } }
                 items(shown.size, key = { shown[it].txid }) { i ->
                     val t = shown[i]
-                    TokenTxRow(t, w.network) { nav.navigate(c.swaps.byHash(t.txid)?.takeIf { !t.incoming }?.let { R0.cashOutOrder(it.id) } ?: R0.usdtTx(w.id, t.txid)) }
+                    TokenTxRow(t, w.network) { nav.navigate(c.swaps.byHash(t.txid)?.takeIf { !t.incoming }?.let { R0.cashOutOrder(it.id) } ?: c.convert.byPayin(t.txid)?.let { R0.convertOrder(it.id) } ?: R0.usdtTx(w.id, t.txid)) }
                 }
             }
         }

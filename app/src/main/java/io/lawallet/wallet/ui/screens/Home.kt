@@ -47,6 +47,7 @@ import kotlin.math.floor
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.unit.TextUnit
@@ -62,6 +63,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -104,6 +106,8 @@ import androidx.compose.ui.unit.sp
 import io.lawallet.wallet.R
 import io.lawallet.wallet.core.fx.Currencies
 import io.lawallet.wallet.ui.LocalContainer
+import io.lawallet.wallet.ui.LocalNav
+import io.lawallet.wallet.ui.components.BtnSize
 import io.lawallet.wallet.ui.components.LwIcon
 import io.lawallet.wallet.ui.components.Txt
 import io.lawallet.wallet.ui.theme.GlassLevel
@@ -163,6 +167,8 @@ internal class HomePages {
     val y = mutableStateListOf(*Array(PAGES) { Float.NaN })
     /** Root-space top of each page's currency switcher, for [pinnedGlide]. */
     val toggleY = mutableStateListOf(*Array(PAGES) { Float.NaN })
+    /** The same, for each page's Swap button. */
+    val swapY = mutableStateListOf(*Array(PAGES) { Float.NaN })
     val reveal = mutableStateListOf<HomeReveal?>(*arrayOfNulls(PAGES))
     val sheet = mutableStateListOf<ActivitySheet?>(*arrayOfNulls(PAGES))
     /** What each page needs above its docked activity line; all dock at the largest, so the line never moves. */
@@ -394,6 +400,28 @@ internal fun PageWatermark(page: Int, offset: () -> Float, sheet: () -> Float) {
  */
 @Composable
 internal fun FigureStrut() = Txt("0", Modifier.alpha(0f).clearAndSetSemantics {}, style = LwType.Balance)
+
+/**
+ * Swap, under every page's balance: it starts from that page's wallet. It holds still in a swipe like the switcher over
+ * it, so only the page in front ([current]) takes its taps: the others' copies lie on the same spot.
+ */
+@Composable
+internal fun HomeSwap(anchors: HomePages, page: Int, current: Boolean, modifier: Modifier = Modifier) {
+    if (!convertAvailable()) return
+    val c = LocalContainer.current
+    val nav = LocalNav.current
+    Row(
+        modifier.padding(top = 12.dp).pinnedGlide(anchors, page, anchors.swapY).height(BtnSize.Sm.height).glass(CircleShape, GlassLevel.Thin)
+            .then(
+                if (current) Modifier.clickable(role = Role.Button) { nav.navigate(convertFromHome(c)) { launchSingleTop = true } }.testTag("home-swap")
+                else Modifier.clearAndSetSemantics {},
+            ).padding(horizontal = BtnSize.Sm.pad),
+        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
+    ) {
+        LwIcon(L.drawable.lucide_ic_repeat, size = BtnSize.Sm.icon, tint = LocalTone.current.light)
+        Txt(stringResource(R.string.convert_title), size = BtnSize.Sm.text, weight = FontWeight.SemiBold, maxLines = 1)
+    }
+}
 
 /** Under each page's balance: where the fixed dots sit. */
 @Composable

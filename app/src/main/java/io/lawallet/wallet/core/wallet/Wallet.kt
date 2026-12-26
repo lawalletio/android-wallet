@@ -36,10 +36,12 @@ interface Wallet {
             if (amountMsat != null) put("amount", amountMsat)
         }))
 
-    suspend fun makeInvoice(amountMsat: Long, description: String?): NwcTransaction =
+    /** [expirySecs]: how long it can be paid (the wallet's default when null). */
+    suspend fun makeInvoice(amountMsat: Long, description: String?, expirySecs: Long? = null): NwcTransaction =
         decode(request("make_invoice", buildJsonObject {
             put("amount", amountMsat)
             if (!description.isNullOrBlank()) put("description", description)
+            if (expirySecs != null) put("expiry", expirySecs)
         }))
 
     suspend fun lookupInvoice(paymentHash: String): NwcTransaction =
