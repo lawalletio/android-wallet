@@ -36,6 +36,8 @@ class ConvertOnchainFlowTest : OnchainFlowTest() {
         fundedWallet()
         waitUntil { c.session.settings.value?.convertOn("nearintents") == true }
 
+        val (dots, swap) = listOf("home-pages", "home-swap").map { tag(it).fetchSemanticsNode().boundsInRoot }
+        assertTrue("under the dots here too: $dots, $swap", swap.top > dots.center.y)
         // From the page in front: the bitcoin wallet, into dollars.
         tag("home-swap").performClick()
         waitForTag("convert-from")

@@ -402,7 +402,7 @@ internal fun PageWatermark(page: Int, offset: () -> Float, sheet: () -> Float) {
 internal fun FigureStrut() = Txt("0", Modifier.alpha(0f).clearAndSetSemantics {}, style = LwType.Balance)
 
 /**
- * Swap, under every page's balance: it starts from that page's wallet. It holds still in a swipe like the switcher over
+ * Swap, under the dots of every page: it starts from that page's wallet. It holds still in a swipe like the dots over
  * it, so only the page in front ([current]) takes its taps: the others' copies lie on the same spot.
  */
 @Composable
