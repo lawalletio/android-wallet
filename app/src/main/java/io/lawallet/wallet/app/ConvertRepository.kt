@@ -234,6 +234,9 @@ class ConvertRepository(
         Trail.add("convert", "paid")
     }
 
+    /** A sped-up (replaced) deposit keeps its order. */
+    fun replaced(txid: String, newTxid: String) { byPayin(txid)?.let { o -> store.update(o.id) { it.copy(payin = newTxid) } } }
+
     /** Drops an order nobody paid (the user backed out of its review); the provider lets it expire. */
     fun abandon(id: String) { if (!paying.isLocked) store.removeUnpaid(id) }
 

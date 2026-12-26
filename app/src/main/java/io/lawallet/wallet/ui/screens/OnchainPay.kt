@@ -886,7 +886,7 @@ private fun SpeedUpSheet(w: OnchainWallet, txid: String, oldRate: Double, onDism
             ModalAction(stringResource(R.string.onchain_speedup), {
                 val dr = d ?: return@ModalAction
                 error = null
-                send.start(dr.amount + dr.fee) { c.onchainWallets.send(dr).also { if (it is SendOutcome.Sent) c.swaps.replaced(txid, it.txid) } }
+                send.start(dr.amount + dr.fee) { c.onchainWallets.send(dr).also { if (it is SendOutcome.Sent) { c.swaps.replaced(txid, it.txid); c.convert.replaced(txid, it.txid) } } }
             }, Modifier.testTag("onchain-speedup-confirm"), enabled = d != null, loading = send.busy)
         }
     }
