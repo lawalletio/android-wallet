@@ -163,7 +163,12 @@ class ConvertRepository(
     suspend fun create(quote: ConvertQuote, fromWallet: String?, toWallet: String?): ConvertOrder {
         val p = enabled().firstOrNull { it.id == quote.provider } ?: throw ConvertException(ConvertException.Reason.UNAVAILABLE)
         val payout = target(quote.to, toWallet, quote.receive)
-        val refund = if (quote.from.kind == Rail.Kind.LIGHTNING) null else target(quote.from, fromWallet, 0)
+        // A refund rarely comes: on bitcoin it goes to the address in use, since a wallet only has so many unused ones to give.
+        val refund = when (quote.from.kind) {
+            Rail.Kind.LIGHTNING -> null
+            Rail.Kind.ONCHAIN -> fromWallet?.let { onchain.address(it) } ?: target(quote.from, fromWallet, 0)
+            Rail.Kind.USDT -> target(quote.from, fromWallet, 0)
+        }
         val o = p.create(quote, payout, refund).copy(quote = quote, fromWallet = fromWallet, toWallet = toWallet, payout = payout, refund = refund, status = Status.AWAITING, payin = null, maybePaid = false)
         // The provider's answer is checked before it is kept: the quoted amount, an id safe in a route, never an order already here.
         if (o.depositAmount != quote.send || !ID.matches(o.id) || order(o.id) != null) throw ConvertException(ConvertException.Reason.MISMATCH)
@@ -176,7 +181,10 @@ class ConvertRepository(
     /** An address of [walletId] on [rail]; on Lightning, an invoice of the wallet in use for [amount] sats. */
     private suspend fun target(rail: Rail, walletId: String?, amount: Long): String = when (rail.kind) {
         Rail.Kind.LIGHTNING -> (wallet.client.value ?: wallet.freshClient())?.makeInvoice(amount * 1000, null, INVOICE_SECS)?.invoice
-        Rail.Kind.ONCHAIN -> walletId?.let { onchain.newAddress(it) }
+        Rail.Kind.ONCHAIN -> walletId?.let { id ->
+            // Without a new one to give (too many unused, or a wallet that is a single address): the one it has.
+            (try { onchain.newAddress(id) } catch (e: OnchainException) { if (e.reason != OnchainException.Reason.GAP) throw e; null }) ?: onchain.address(id)
+        }
         Rail.Kind.USDT -> tokens.wallet(walletId.orEmpty())?.takeIf { it.network == rail.network }?.address
     } ?: throw ConvertException(ConvertException.Reason.UNAVAILABLE)
 

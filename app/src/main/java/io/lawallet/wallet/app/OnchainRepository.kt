@@ -484,6 +484,9 @@ class OnchainRepository(context: Context, private val store: OnchainStore, priva
 
     // ---- receive ------------------------------------------------------------------------------------------------
 
+    /** An address of [id] that uses up no new one: the one it shows now, or a single-address wallet's only one. */
+    fun address(id: String): String? = state(id)?.receive ?: wallet(id)?.single
+
     /** A new address past the current one. Null for a single watched address; throws GAP past 20 unused in a row. */
     suspend fun newAddress(id: String): String? = withContext(Dispatchers.IO) {
         // A silent payment address is reused by design: every payment to it is a new output anyway.
