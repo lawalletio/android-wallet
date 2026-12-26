@@ -108,7 +108,7 @@ class Passkeys(
         else authenticate(activity, reg["id"]!!.jsonPrimitive.content)
 
         val keys = Keys.fromHex(identity.secretHex)
-        val proof = NostrEvent.sign(keys, 22242, "", listOf(listOf("challenge", challenge)))
+        val proof = NostrEvent.sign(keys, 22242, PROOF_CONTENT, listOf(listOf("challenge", challenge)))
         // The PRF output is key material: only `enabled` ever goes to the server.
         val sanitized = JsonObject(reg + ("clientExtensionResults" to buildJsonObject {
             ext?.filterKeys { it != "prf" }?.forEach { (k, v) -> put(k, v) }
@@ -133,6 +133,8 @@ class Passkeys(
             ?.get("results")?.let { it as? JsonObject }?.get("first")?.jsonPrimitive?.contentOrNull
 
     companion object {
+        /** What the proof is for: the server refuses one without it (apps/web/lib/account/proof-format.ts). */
+        internal const val PROOF_CONTENT = "lawallet:register-passkey"
         const val PRF_UNSUPPORTED = "This passkey provider can't derive keys (PRF). Use Google Password Manager or another provider with PRF support."
 
         /**
