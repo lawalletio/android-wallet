@@ -197,10 +197,10 @@ class ConvertRepository(
     suspend fun pay(id: String, satVb: Double? = null) = paying.withLock {
         val o = order(id) ?: throw ConvertException(ConvertException.Reason.UNAVAILABLE)
         if (!o.unpaid) return@withLock
-        if (o.statusAt(System.currentTimeMillis()) != Status.AWAITING) throw ConvertException(ConvertException.Reason.EXPIRED)
+        if (o.statusAt(System.currentTimeMillis() + SEND_MS) != Status.AWAITING) throw ConvertException(ConvertException.Reason.EXPIRED)
         suspend fun <T> sending(certain: (Exception) -> Boolean, send: suspend () -> T): T {
-            // Dropped or closed while the payment was being prepared: nothing goes out without an open order behind it.
-            val marked = withContext(Dispatchers.IO) { store.update(id) { if (it.status == Status.AWAITING) it.copy(maybePaid = true) else it } }
+            // Dropped, closed or out of time while the payment was being prepared: nothing goes out without an open order behind it.
+            val marked = withContext(Dispatchers.IO) { store.update(id) { if (it.statusAt(System.currentTimeMillis() + SEND_MS) == Status.AWAITING) it.copy(maybePaid = true) else it } }
                 ?: throw ConvertException(ConvertException.Reason.UNAVAILABLE)
             if (!marked.maybePaid) throw ConvertException(ConvertException.Reason.EXPIRED)
             return try { send() } catch (e: Exception) {
@@ -295,6 +295,8 @@ class ConvertRepository(
     private fun cancelWorker() = runCatching { WorkManager.getInstance(context).cancelUniqueWork(ConvertWorker.NAME) }
 
     private companion object {
+        /** What a deposit gets to reach the network before its order runs out: a late one only comes back, less its fees. */
+        const val SEND_MS = 10_000L
         /** A payout invoice outlives the slowest deposit: an onchain one can take hours to confirm. */
         const val INVOICE_SECS = 24 * 3600L
         val ANNOUNCED = setOf(Status.DONE, Status.EMERGENCY, Status.REVIEW, Status.REFUNDED, Status.FAILED, Status.EXPIRED)
