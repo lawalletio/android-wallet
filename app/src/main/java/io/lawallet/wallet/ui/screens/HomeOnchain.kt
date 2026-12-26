@@ -290,8 +290,8 @@ internal fun OnchainPage(current: Boolean, anchors: HomePages) {
                             onLongPress = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); nav.navigate(R0.CURRENCIES) { launchSingleTop = true } },
                             enabled = current,
                         )
-                        HomeSwap(anchors, ONCHAIN, current)
                         DotsSlot(anchors, ONCHAIN)
+                        HomeSwap(anchors, ONCHAIN, current)
                     }
                 }
             },

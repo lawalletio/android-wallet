@@ -107,6 +107,11 @@ class ConvertFlowTest : FlowTest() {
         c.convert.order(o.id)!!
     }
 
+    private fun swapIsUnderTheDots() {
+        val (dots, swap) = listOf("home-pages", "home-swap").map { tag(it).fetchSemanticsNode().boundsInRoot }
+        assertTrue("$dots, $swap", swap.top > dots.center.y)
+    }
+
     @Test fun swapSatsForDollars() {
         withSwaps()
         instance.wallet.paidHash = { Bolt11.decode(it).paymentHash!! }
@@ -114,8 +119,7 @@ class ConvertFlowTest : FlowTest() {
         started()
         waitForTagText("balance", "21,000")
         waitForTag("home-swap")
-        val (figure, swap) = listOf("balance-toggle", "home-swap").map { tag(it).fetchSemanticsNode().boundsInRoot }
-        assertTrue("under the balance, not in the header: $figure, $swap", swap.top >= figure.bottom)
+        swapIsUnderTheDots()
         shot("swap_home")
 
         // From the page in front, to the other asset; the pair's limits before a single digit.
@@ -722,6 +726,7 @@ class ConvertFlowTest : FlowTest() {
         started()
         waitForText("80,000")
         waitForTag("home-swap")
+        swapIsUnderTheDots()
         shot("swap_home_usdt")
         tag("home-swap").performClick()
         waitForTag("convert-from")

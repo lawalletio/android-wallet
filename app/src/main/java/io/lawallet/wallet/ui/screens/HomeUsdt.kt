@@ -190,8 +190,8 @@ internal fun UsdtPage(current: Boolean, anchors: HomePages) {
                             onLongPress = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); nav.navigate(R0.CURRENCIES) { launchSingleTop = true } },
                             enabled = current,
                         )
-                        HomeSwap(anchors, USDT, current)
                         DotsSlot(anchors, USDT)
+                        HomeSwap(anchors, USDT, current)
                     }
                 }
             },

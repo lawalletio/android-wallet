@@ -518,9 +518,9 @@ internal fun LightningPage(current: Boolean, intro: Boolean, anchors: HomePages)
                         onLongPress = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); nav.navigate(R0.CURRENCIES) { launchSingleTop = true } }, // hold: currency settings
                         enabled = current,
                     )
+                    DotsSlot(anchors, LIGHTNING)
                     // Nothing to swap from an address without a balance of its own.
                     if (!detached) HomeSwap(anchors, LIGHTNING, current, Modifier.riseIn(2, intro))
-                    DotsSlot(anchors, LIGHTNING)
                 }
             }
         },
