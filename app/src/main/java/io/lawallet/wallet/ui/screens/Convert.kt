@@ -198,7 +198,7 @@ private fun convertSides(paying: Boolean): List<ConvertSide> {
     val lightning = stringResource(R.string.convert_lightningWallet)
     return buildList {
         if (ln != null) add(ConvertSide(Rail.Lightning, null, lightning, lnBalance))
-        onchain.filter { if (paying) it.paysSwaps else it.chain == Chain.MAINNET }.sortedBy { it.isPrimary }.asReversed()
+        onchain.filter { if (paying) it.paysSwaps else it.chain == Chain.MAINNET && !it.silent }.sortedBy { it.isPrimary }.asReversed()
             .forEach { add(ConvertSide(Rail.Onchain, it.id, it.name, onchainStates[it.id]?.balance?.total)) }
         usdt.sortedBy { it.isPrimary }.asReversed().forEach { add(ConvertSide(Rail.usdt(it.network), it.id, it.name, usdtStates[it.id]?.usdt)) }
     }
@@ -212,8 +212,11 @@ internal fun convertAvailable(): Boolean {
     return remember(settings) { c.convert.enabled(settings).isNotEmpty() }
 }
 
-/** An onchain wallet a swap can be paid from: mainnet and signing alone (a price holds for minutes: no time for other signers). */
-internal val OnchainWallet.paysSwaps get() = chain == Chain.MAINNET && canSend && !watchOnly && !multisig
+/**
+ * An onchain wallet a swap can be paid from: mainnet and signing alone (a price holds for minutes: no time for other
+ * signers). Never a silent payments one: providers don't take its address, for the payout or for a refund.
+ */
+internal val OnchainWallet.paysSwaps get() = chain == Chain.MAINNET && canSend && !watchOnly && !multisig && !silent
 
 /** A swap opened from Home: from the primary wallet of the page in front. */
 internal fun convertFromHome(c: AppContainer): String = when (HomePager.page) {
