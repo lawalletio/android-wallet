@@ -26,11 +26,12 @@ class ScreenHelpersTest {
     }
 
     @Test fun passkeyErrorPicksTheCopyByKind() {
-        assertEquals("C", passkeyError(PasskeyException("cancelled", "raw"), "C", "P"))
-        assertEquals("P", passkeyError(PasskeyException("prf-unsupported", "raw"), "C", "P"))
-        assertEquals("raw", passkeyError(PasskeyException("other", "raw"), "C", "P"))
-        assertEquals("boom", passkeyError(IllegalStateException("boom"), "C", "P"))
-        assertEquals("Passkey error", passkeyError(IllegalStateException(), "C", "P"))
+        assertEquals("C", passkeyError(PasskeyException("cancelled", "raw"), "C", "P", "F"))
+        assertEquals("P", passkeyError(PasskeyException("prf-unsupported", "raw"), "C", "P", "F"))
+        assertEquals("F", passkeyError(PasskeyException("foreign", "raw"), "C", "P", "F"))
+        assertEquals("raw", passkeyError(PasskeyException("other", "raw"), "C", "P", "F"))
+        assertEquals("boom", passkeyError(IllegalStateException("boom"), "C", "P", "F"))
+        assertEquals("Passkey error", passkeyError(IllegalStateException(), "C", "P", "F"))
     }
 
     @Test fun addressKindTrustsRoutingUntilWalletsLoad() {

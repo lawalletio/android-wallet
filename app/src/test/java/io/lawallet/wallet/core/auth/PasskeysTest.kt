@@ -6,6 +6,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.lawallet.wallet.core.api.LaWalletApi
 import io.lawallet.wallet.core.nostr.Keys
 import io.lawallet.wallet.core.nostr.NostrEvent
+import io.lawallet.wallet.core.nostr.hexToBytes
 import io.lawallet.wallet.testing.FakeInstance
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonElement
@@ -123,6 +124,52 @@ class PasskeysTest {
         val proof = NostrEvent.json.decodeFromString(NostrEvent.serializer(), body["proof"].toString())
         assertTrue(proof.verify())
         assertEquals(keys.pubkey to CHALLENGE, proof.pubkey to proof.tag("challenge"))
+    }
+
+    // regression: b340a1d fix(auth): say what a new passkey's proof is for
+    @Test fun regression_b340a1d_theProofSaysWhatItsFor() = runBlocking {
+        created = { credential(withPrf) }
+        passkeys().register(activity, null, authenticated = false)
+        val proof = NostrEvent.json.decodeFromString(NostrEvent.serializer(), json(verified().single().body)["proof"].toString())
+        assertEquals("lawallet:register-passkey", proof.content)
+        assertEquals(listOf(listOf("challenge", CHALLENGE)), proof.tags) // no relay tag: a relay could have collected that one
+    }
+
+    // regression: 6046492 fix(auth): refuse passkeys that do not derive a LaWallet key
+    // The handles of lawallet-nwc's passkey-key-mode-vectors.json. Deriving from any of the refused ones opens an empty account.
+    @Test fun regression_6046492_onlyAPasskeyThatDerivesOurKeyLogsIn() = runBlocking {
+        val p = passkeys()
+        suspend fun login() = runCatching { p.authenticate(activity) }.let { it.getOrNull()?.secretHex ?: kindOf(it) }
+        fun b64(hex: String) = Base64.getUrlEncoder().withoutPadding().encodeToString(hex.hexToBytes())
+        val key = PasskeyPrf.deriveSecretHex(FakePasskeys.PRF)
+        listOf(
+            null,
+            "4e504b010102ffeeddccbbaa99887766554433221100", // LaWallet's own
+            "33663262386331652d396434612d346537622d623563322d316136663065386437633934", // from before handles were tagged: a UUID
+        ).forEach { h ->
+            found = { FakePasskeys.credential(handle = h?.let(::b64)) }
+            assertEquals(h, key, login())
+        }
+        listOf(
+            "4e504b01010100112233445566778899aabbccddeeff", // another way of deriving
+            "4e504b01010500000000000000000000000000000000",
+            "4e504b010279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798", // an imported key
+            "79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
+            "4e504b1111111111111111111111111111111111111111111111111111111111",
+            "03abababababababababababababababababababababababababababababababab",
+            "4e504b02010000000000000000000000000000000000", // versions and sizes nobody defined
+            "4e504b02000000000000000000000000000000000000",
+            "4e504b010101000000000000000000000000000000",
+            "4e504b010279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f817",
+        ).forEach { h ->
+            found = { FakePasskeys.credential(handle = b64(h)) }
+            assertEquals(h, "foreign", login())
+        }
+        found = { FakePasskeys.credential(handle = "not base64!") }
+        assertEquals("foreign", login())
+        // Said as what it is, even by a provider that derives nothing.
+        found = { FakePasskeys.credential("{}", b64("79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798")) }
+        assertEquals("foreign", login())
     }
 
     // Many providers only say "enabled" when creating: the key comes from asking the same passkey again.

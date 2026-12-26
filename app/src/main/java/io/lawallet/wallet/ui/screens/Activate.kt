@@ -74,6 +74,7 @@ fun ActivateScreen(tokenId: String) {
     val failed = stringResource(R.string.activate_failed)
     val cancelled = stringResource(R.string.auth_passkeyErrors_cancelled)
     val prfMsg = stringResource(R.string.auth_passkeyErrors_prf_unsupported)
+    val foreignMsg = stringResource(R.string.passkey_foreign)
     val recoverFailed = stringResource(R.string.activate_recover_failed)
     val isRecover = preview?.purpose == "RECOVER"
 
@@ -121,7 +122,7 @@ fun ActivateScreen(tokenId: String) {
 
     fun withAuth(block: suspend () -> Unit) {
         busy = true; error = null
-        scope.launch { runCatching { block() }.onFailure { error = passkeyError(it, cancelled, prfMsg) }; busy = false }
+        scope.launch { runCatching { block() }.onFailure { error = passkeyError(it, cancelled, prfMsg, foreignMsg) }; busy = false }
     }
 
     Column(Modifier.fillMaxSize()) {

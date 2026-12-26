@@ -195,6 +195,7 @@
     </plurals>
     <string name="activity_group_expand">Show payments</string>
     <string name="activity_group_collapse">Hide payments</string>
+    <string name="passkey_foreign">This passkey is from another app or holds an imported key, so it can\'t open your account here yet. Sign in on the web, or use your Nostr key.</string>
     <string name="profile_open">Open profile</string>
     <string name="profile_edit">Edit profile</string>
     <string name="profile_nostrOnly_title">Log in with Nostr to edit</string>

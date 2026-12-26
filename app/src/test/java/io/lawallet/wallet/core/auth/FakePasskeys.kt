@@ -67,6 +67,8 @@ class FakePasskeys : CredentialManager {
         /** What a passkey's PRF answers for the app's salt; never a real one's. */
         val PRF = "11".repeat(32).hexToBytes()
         val WITH_PRF = """{"prf":{"enabled":true,"results":{"first":"${Base64.getUrlEncoder().withoutPadding().encodeToString(PRF)}"}}}"""
-        fun credential(ext: String = WITH_PRF) = """{"id":"cred-1","type":"public-key","response":{},"clientExtensionResults":$ext}"""
+        /** [handle] is the user handle as the provider sends it, base64url. */
+        fun credential(ext: String = WITH_PRF, handle: String? = null) =
+            """{"id":"cred-1","type":"public-key","response":{${handle?.let { "\"userHandle\":\"$it\"" }.orEmpty()}},"clientExtensionResults":$ext}"""
     }
 }
