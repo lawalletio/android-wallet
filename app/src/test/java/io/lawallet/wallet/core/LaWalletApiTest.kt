@@ -135,6 +135,24 @@ class LaWalletApiTest {
         assertTrue(ApiException(409, "", details = null).heldWallets.isEmpty())
     }
 
+    @Test fun confirmsARemovalWithTheBalanceTheRefusalGave() {
+        stored = jwt(86_400)
+        val wallet = io.lawallet.wallet.core.api.RemoteWallet("w1", "Savings")
+        for ((balance, header) in listOf("1234" to "1234", "null" to "unknown")) {
+            server.enqueue(MockResponse().setResponseCode(409).setBody("""{"error":{"message":"Still holds sats","code":"CONFLICT","details":{"reason":"BALANCE_NOT_CONFIRMED","balanceSats":$balance}}}"""))
+            val held = assertThrows(ApiException::class.java) { runBlocking { api.deleteRemoteWallet("w1") } }.heldWallet(wallet)!!
+            assertEquals("Savings" to balance.toLongOrNull(), held.name to held.balanceSats)
+            assertNull(server.takeRequest().getHeader("x-confirm-balance"))
+
+            server.enqueue(MockResponse().setResponseCode(204))
+            runBlocking { api.deleteRemoteWallet("w1", accepting = held) }
+            assertEquals(header, server.takeRequest().getHeader("x-confirm-balance"))
+        }
+        // A payment without a result is not something to accept here.
+        val open = kotlinx.serialization.json.buildJsonObject { put("reason", kotlinx.serialization.json.JsonPrimitive("OPEN_PAYMENT")) }
+        assertNull(ApiException(409, "", details = open).heldWallet(wallet))
+    }
+
     @Test fun surfacesPaymentRequiredForPaidAddresses() {
         stored = jwt(86_400)
         server.enqueue(MockResponse().setResponseCode(402).setBody("""{"error":{"message":"Payment required","code":"PAYMENT_REQUIRED"}}"""))

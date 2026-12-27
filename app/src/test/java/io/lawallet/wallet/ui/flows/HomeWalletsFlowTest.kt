@@ -154,6 +154,22 @@ class HomeWalletsFlowTest : FlowTest() {
         assertEquals(listOf("w1", "w2"), c.remoteWallets.cached!!.map { it.id })
     }
 
+    @Test fun aWalletThatDoesNotAnswerIsDeletedOnlyOnceAccepted() {
+        instance.walletSats = mapOf("w2" to 0L)
+        open()
+        waitForTagText("home-wallet-balance-Savings", "0")
+        instance.answer = { if (it.method == "DELETE") heldRefusal(null) else null }
+        menu("Savings", "delete")
+        waitForTag("modal-action")
+        tag("modal-action").performClick()
+        waitForText(str(R.string.security_held_unknown, "Savings"))
+        assertTrue(tagged("home-wallet-Savings") && wallet("w2")!!.isActive)
+        instance.answer = { null }
+        tag("confirm-delete-held").performClick()
+        waitUntil { !tagged("home-wallet-Savings") && c.remoteWallets.cached!!.map { it.id } == listOf("w1") }
+        assertEquals("REVOKED", wallet("w2")!!.status)
+    }
+
     @Test fun deletingTheOneInUseHandsItOn() {
         instance.walletSats = mapOf("w1" to 0L)
         open()

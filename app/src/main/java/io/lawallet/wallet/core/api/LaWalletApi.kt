@@ -14,6 +14,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
@@ -41,9 +42,14 @@ class ApiException(val status: Int, message: String, val code: String? = null, v
         val wallets = (details as? JsonObject)?.get("wallets") ?: return emptyList()
         return runCatching { LaWalletApi.json.decodeFromJsonElement(ListSerializer(HeldWallet.serializer()), wallets) }.getOrDefault(emptyList())
     }
+
+    /** [wallet] with the balance its refused removal asks to confirm; null for any other error. */
+    fun heldWallet(wallet: RemoteWallet): HeldWallet? =
+        if (status != 409 || reason != "BALANCE_NOT_CONFIRMED") null
+        else HeldWallet(wallet.id, wallet.name, ((details as? JsonObject)?.get("balanceSats") as? JsonPrimitive)?.longOrNull)
 }
 
-/** A wallet that would be lost with the account. [balanceSats] is null when it did not answer: it may still hold sats. */
+/** A wallet whose sats would be lost by deleting it, alone or with the account. [balanceSats] is null when it did not answer: it may still hold sats. */
 @Serializable
 data class HeldWallet(val id: String, val name: String, val balanceSats: Long? = null)
 
@@ -145,8 +151,7 @@ class LaWalletApi(
      * list as [accepting] once the user agrees to lose them; if an amount changed since, it is refused with the new ones.
      */
     suspend fun deleteAccount(accepting: List<HeldWallet> = emptyList()): Boolean = try {
-        val headers = if (accepting.isEmpty()) emptyMap() else mapOf("x-confirm-balance" to accepting.joinToString(",") { it.balanceSats?.toString() ?: "unknown" })
-        send("DELETE", "/api/account", buildJsonObject { put("confirm", "DELETE") }, JsonElement.serializer(), headers = headers)
+        send("DELETE", "/api/account", buildJsonObject { put("confirm", "DELETE") }, JsonElement.serializer(), headers = confirming(accepting))
         true
     } catch (e: ApiException) {
         if (e.status == 404 || e.status == 405) false else throw e
@@ -206,8 +211,15 @@ class LaWalletApi(
             if (isDefault != null) put("isDefault", isDefault)
             if (status != null) put("status", status)
         }, RemoteWallet.serializer())
-    suspend fun deleteRemoteWallet(id: String, permanent: Boolean = false) =
-        send("DELETE", "/api/remote-wallets/${enc(id)}" + if (permanent) "?permanent=true" else "", null, JsonElement.serializer())
+    /**
+     * Refused with a 409 while the wallet holds sats or does not answer: [ApiException.heldWallet] says what it holds.
+     * Pass that as [accepting] once the user agrees to lose it.
+     */
+    suspend fun deleteRemoteWallet(id: String, permanent: Boolean = false, accepting: HeldWallet? = null) =
+        send("DELETE", "/api/remote-wallets/${enc(id)}" + if (permanent) "?permanent=true" else "", null, JsonElement.serializer(), headers = confirming(listOfNotNull(accepting)))
+
+    private fun confirming(held: List<HeldWallet>) =
+        if (held.isEmpty()) emptyMap() else mapOf("x-confirm-balance" to held.joinToString(",") { it.balanceSats?.toString() ?: "unknown" })
     /**
      * A remote wallet's NWC connection: the one way its credentials reach the phone. A [Custody.BACKEND] wallet's never
      * do, so this asks for the wallet first and refuses it (the instance should refuse it too).

@@ -170,6 +170,9 @@ abstract class FlowTest {
     /** The node tagged [tag] is there and takes taps (nothing it does is still under way). */
     protected fun waitForEnabled(tag: String) = waitUntil { rule.onAllNodes(hasTestTag(tag) and androidx.compose.ui.test.isEnabled(), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
     protected fun toast(text: String) = waitUntil { org.robolectric.shadows.ShadowToast.getTextOfLatestToast() == text }
+    /** The server's refusal to remove a wallet that holds [sats] (null: it did not answer). */
+    protected fun heldRefusal(sats: Long?) = okhttp3.mockwebserver.MockResponse().setResponseCode(409).setHeader("Content-Type", "application/json").setBody(
+        """{"error":{"message":"Still holds sats","code":"CONFLICT","details":{"reason":"BALANCE_NOT_CONFIRMED","balanceSats":$sats}}}""")
     /** The requests [call] ("METHOD /path") got so far. */
     protected fun sent(call: String) = instance.requests.filter { "${it.method} ${it.path}" == call }
     /** Opens a route over Home, as a notification or a link does. */

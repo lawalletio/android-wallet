@@ -64,6 +64,8 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import io.lawallet.wallet.core.api.ApiException
+import io.lawallet.wallet.core.api.HeldWallet
 import io.lawallet.wallet.core.api.RemoteWallet
 import io.lawallet.wallet.ui.components.toast
 import kotlinx.coroutines.flow.first
@@ -271,6 +273,7 @@ internal fun LightningPage(current: Boolean, intro: Boolean, anchors: HomePages)
     }
     // Delete: a wallet with funds is swept first (Sweeps.deleteAfter), then the prompt comes back here.
     var deleting by remember { mutableStateOf<RemoteWallet?>(null) }
+    var held by remember { mutableStateOf<Pair<RemoteWallet, HeldWallet>?>(null) }
     var leaving by remember { mutableStateOf(setOf<String>()) }
     var sweepFirst by remember { mutableStateOf<Pair<RemoteWallet, Long>?>(null) }
     var freeing by remember { mutableStateOf(false) }
@@ -696,31 +699,38 @@ internal fun LightningPage(current: Boolean, intro: Boolean, anchors: HomePages)
               },
           )
       }
+      fun delete(w: RemoteWallet, accepting: HeldWallet? = null) {
+          deleting = null
+          held = null
+          val before = wallets
+          // The card folds away at once (the rest close over it), and leaves the list once it has.
+          leaving = leaving + w.id
+          scope.launch {
+              val fold = launch {
+                  delay(LEAVE_MS); wallets = wallets?.filter { it.id != w.id }; leaving = leaving - w.id
+                  // A just-added wallet's card goes with it (else the list would put it back as still being added).
+                  c.flow.pendingWallet.update { p -> if (p?.created?.id == w.id) null else p }
+              }
+              runCatching { c.session.api.value.deleteRemoteWallet(w.id, permanent = !w.isActive, accepting) }
+                  .onSuccess {
+                      fold.join()
+                      wallets = wallets?.let { c.remoteWallets.ensurePrimary(it) } // deleting the primary hands it on
+                      wallets?.let { c.remoteWallets.cache(it) }
+                      runCatching { c.session.refreshMe() }
+                  }
+                  .onFailure { e ->
+                      fold.cancel(); leaving = leaving - w.id; wallets = before
+                      held = (e as? ApiException)?.heldWallet(w)?.let { w to it }
+                      if (held == null) context.toastError(e)
+                  }
+          }
+      }
       deleting?.let { w ->
           ConfirmDialog(
-              stringResource(R.string.rw_delete_confirm), stringResource(R.string.rw_delete), onDismiss = { deleting = null }, title = w.name, destructive = true, onConfirm = {
-                  deleting = null
-                  val before = wallets
-                  // The card folds away at once (the rest close over it), and leaves the list once it has.
-                  leaving = leaving + w.id
-                  scope.launch {
-                      val fold = launch {
-                          delay(LEAVE_MS); wallets = wallets?.filter { it.id != w.id }; leaving = leaving - w.id
-                          // A just-added wallet's card goes with it (else the list would put it back as still being added).
-                          c.flow.pendingWallet.update { p -> if (p?.created?.id == w.id) null else p }
-                      }
-                      runCatching { c.session.api.value.deleteRemoteWallet(w.id, permanent = !w.isActive) }
-                          .onSuccess {
-                              fold.join()
-                              wallets = wallets?.let { c.remoteWallets.ensurePrimary(it) } // deleting the primary hands it on
-                              wallets?.let { c.remoteWallets.cache(it) }
-                              runCatching { c.session.refreshMe() }
-                          }
-                          .onFailure { fold.cancel(); leaving = leaving - w.id; wallets = before; context.toastError(it) }
-                  }
-              },
+              stringResource(R.string.rw_delete_confirm), stringResource(R.string.rw_delete), onDismiss = { deleting = null }, title = w.name, destructive = true, onConfirm = { delete(w) },
           )
       }
+      held?.let { (w, h) -> HeldDialog(stringResource(R.string.rw_held_title), stringResource(R.string.rw_held_body), listOf(h), { held = null }, { delete(w, h) }) }
       SideEffect { reveal.hero = pillWallet != null }
       if (pillWallet != null && open) WalletPillMorph(pillWallet, reveal)
     }
