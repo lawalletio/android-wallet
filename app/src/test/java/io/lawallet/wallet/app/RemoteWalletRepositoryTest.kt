@@ -177,6 +177,23 @@ class RemoteWalletRepositoryTest {
         assertTrue(instance.remoteWallets.first { it.id == "w2" }.isDefault)
     }
 
+    // The server removes a wallet it can't read only when told that is accepted, and one that holds sats only with that amount.
+    @Test fun aSilentOldWalletIsRemovedAndOneThatHoldsSatsIsKept() = onInstance { c ->
+        mints()
+        val provider = instance.answer
+        val old = withADeadWallet(isDefault = false)
+        var sats: Long? = 1234
+        instance.answer = {
+            provider(it) ?: if (it.method == "DELETE" && it.confirmedBalance != (sats?.toString() ?: "unknown"))
+                okhttp3.mockwebserver.MockResponse().setResponseCode(409).setBody("""{"error":{"message":"Still holds sats","code":"CONFLICT","details":{"reason":"BALANCE_NOT_CONFIRMED","balanceSats":$sats}}}""") else null
+        }
+        c.remoteWallets.regenerateLncurl(old)
+        assertTrue(instance.remoteWallets.first { it.id == "old" }.isActive)
+        sats = null
+        c.remoteWallets.regenerateLncurl(instance.remoteWallets.first { it.id == "old" })
+        assertTrue(instance.remoteWallets.none { it.id == "old" })
+    }
+
     @Test fun aWalletTheServerMustKeepGivesUpItsName() = onInstance { c ->
         mints()
         val provider = instance.answer

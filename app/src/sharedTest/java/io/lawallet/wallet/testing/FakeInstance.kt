@@ -54,7 +54,7 @@ import java.util.concurrent.atomic.AtomicInteger
  */
 class FakeInstance(nip44: Boolean = true) : Closeable {
     /** A request the app made: method, path (no query), query string, body and Authorization header. */
-    data class Req(val method: String, val path: String, val query: String?, val body: String, val auth: String?)
+    data class Req(val method: String, val path: String, val query: String?, val body: String, val auth: String?, val confirmedBalance: String? = null)
 
     val server = MockWebServer()
     /** The account's wallet: its relay and NIP-47 service. Set [FakeNwcWallet.balanceMsat] to change the balance. */
@@ -125,7 +125,7 @@ class FakeInstance(nip44: Boolean = true) : Closeable {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val path = request.requestUrl?.encodedPath.orEmpty()
-                val req = Req(request.method.orEmpty(), path, request.requestUrl?.encodedQuery, request.body.readUtf8(), request.getHeader("Authorization"))
+                val req = Req(request.method.orEmpty(), path, request.requestUrl?.encodedQuery, request.body.readUtf8(), request.getHeader("Authorization"), request.getHeader("x-confirm-balance"))
                 requests += req
                 if (offline) return MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST)
                 return runCatching { answer(req) ?: respond(req.method, path, req) }.getOrElse { error(500, it.toString()) }
