@@ -10,6 +10,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.KSerializer
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -33,7 +34,18 @@ import java.util.Base64
 class ApiException(val status: Int, message: String, val code: String? = null, val details: JsonElement? = null) : Exception(message) {
     /** `error.details.reason`, when the server sent one. */
     val reason: String? get() = (details as? JsonObject)?.get("reason")?.jsonPrimitive?.contentOrNull
+
+    /** What a refused account deletion asks to confirm; empty for any other error. */
+    val heldWallets: List<HeldWallet> get() {
+        if (status != 409 || reason != "BALANCE_NOT_CONFIRMED") return emptyList()
+        val wallets = (details as? JsonObject)?.get("wallets") ?: return emptyList()
+        return runCatching { LaWalletApi.json.decodeFromJsonElement(ListSerializer(HeldWallet.serializer()), wallets) }.getOrDefault(emptyList())
+    }
 }
+
+/** A wallet that would be lost with the account. [balanceSats] is null when it did not answer: it may still hold sats. */
+@Serializable
+data class HeldWallet(val id: String, val name: String, val balanceSats: Long? = null)
 
 /** Asked for the credentials of a [Custody.BACKEND] wallet: they stay on the LaWallet instance. */
 class BackendCustodyException(val walletId: String) : IllegalStateException("This wallet's credentials stay on LaWallet: it can't pay from this phone")
@@ -128,9 +140,13 @@ class LaWalletApi(
     /**
      * Permanently deletes the account (addresses released, cards unpaired). Returns false on 404/405: the
      * instance predates the endpoint, so deletion goes through the email process in PRIVACY.md.
+     *
+     * Refused with a 409 while a wallet holds sats or does not answer: [ApiException.heldWallets] lists them. Pass that
+     * list as [accepting] once the user agrees to lose them; if an amount changed since, it is refused with the new ones.
      */
-    suspend fun deleteAccount(): Boolean = try {
-        send("DELETE", "/api/account", buildJsonObject { put("confirm", "DELETE") }, JsonElement.serializer())
+    suspend fun deleteAccount(accepting: List<HeldWallet> = emptyList()): Boolean = try {
+        val headers = if (accepting.isEmpty()) emptyMap() else mapOf("x-confirm-balance" to accepting.joinToString(",") { it.balanceSats?.toString() ?: "unknown" })
+        send("DELETE", "/api/account", buildJsonObject { put("confirm", "DELETE") }, JsonElement.serializer(), headers = headers)
         true
     } catch (e: ApiException) {
         if (e.status == 404 || e.status == 405) false else throw e
@@ -300,11 +316,12 @@ class LaWalletApi(
     // ---------- plumbing ----------
     private suspend fun <T> get(path: String, ser: KSerializer<T>, auth: Boolean = true): T = send("GET", path, null, ser, auth)
 
-    private suspend fun <T> send(method: String, path: String, body: JsonObject?, ser: KSerializer<T>, auth: Boolean = true): T {
+    private suspend fun <T> send(method: String, path: String, body: JsonObject?, ser: KSerializer<T>, auth: Boolean = true, headers: Map<String, String> = emptyMap()): T {
         val bytes = body?.toString()?.toByteArray()
         fun build(token: String?): Request {
             val b = Request.Builder().url(baseUrl + path).header("accept", "application/json")
             if (token != null) b.header("Authorization", "Bearer $token")
+            headers.forEach { (name, value) -> b.header(name, value) }
             return b.method(method, bytes?.toRequestBody(jsonType) ?: if (method == "GET" || method == "DELETE") null else ByteArray(0).toRequestBody(jsonType)).build()
         }
         val text = if (!auth) execute(build(null)) else try {

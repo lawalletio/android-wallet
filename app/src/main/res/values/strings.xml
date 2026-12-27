@@ -117,6 +117,11 @@
     <string name="security_delete_confirm">Permanently delete your account on this instance? Your Lightning addresses are released and your cards unpaired. This can\'t be undone. Funds in a connected wallet stay with that wallet\'s provider: move them out first.</string>
     <string name="security_delete_done">Account deleted</string>
     <string name="security_delete_failed">Couldn\'t delete the account</string>
+    <string name="security_held_title">Your wallets may still hold money</string>
+    <string name="security_held_body">Move it out first, or you lose access to it when your account is deleted:</string>
+    <string name="security_held_balance">%1$s: %2$s sats</string>
+    <string name="security_held_unknown">%1$s: did not answer, it may still hold sats</string>
+    <string name="security_held_delete">Delete anyway</string>
     <string name="security_delete_unsupported">This instance can\'t delete accounts from the app yet. You can request deletion by email instead.</string>
     <string name="security_delete_steps">View steps</string>
 

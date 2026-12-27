@@ -37,6 +37,8 @@ import androidx.compose.ui.unit.sp
 import androidx.fragment.app.FragmentActivity
 import io.lawallet.wallet.R
 import io.lawallet.wallet.app.AppLock
+import io.lawallet.wallet.core.api.ApiException
+import io.lawallet.wallet.core.api.HeldWallet
 import io.lawallet.wallet.core.api.OAuthGrant
 import io.lawallet.wallet.core.api.PasskeyCredential
 import io.lawallet.wallet.core.fx.Currencies
@@ -76,6 +78,8 @@ fun SecurityScreen() {
     var confirmDelete by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
     var deleteUnsupported by remember { mutableStateOf(false) }
+    // Wallets with sats the server won't delete until the user agrees to lose them.
+    var held by remember { mutableStateOf(emptyList<HeldWallet>()) }
     val deletedMsg = stringResource(R.string.security_delete_done)
     val deleteFailed = stringResource(R.string.security_delete_failed)
     val npubCopied = stringResource(R.string.settings_securityScreen_npubCopied)
@@ -176,22 +180,40 @@ fun SecurityScreen() {
             SettingsRow(stringResource(R.string.security_delete_account), { confirmDelete = true }, Modifier.testTag("delete-account"), labelColor = Lw.Danger, icon = L.drawable.lucide_ic_trash_2)
         }
     }
+    fun delete(accepting: List<HeldWallet> = emptyList()) {
+        deleting = true
+        scope.launch {
+            val result = runCatching { c.session.api.value.deleteAccount(accepting) }
+            deleting = false
+            confirmDelete = false
+            held = (result.exceptionOrNull() as? ApiException)?.heldWallets.orEmpty()
+            result
+                .onSuccess { ok -> if (ok) { context.toast(deletedMsg); c.session.logout() } else deleteUnsupported = true }
+                .onFailure { if (held.isEmpty()) context.toastError(it, deleteFailed) }
+        }
+    }
     // Modal while the request runs (back is ignored), so the screen can't be left with the account gone but the session kept.
     if (confirmDelete) LwAlertDialog(
         onDismissRequest = { if (!deleting) confirmDelete = false },
         title = { DialogTitle(stringResource(R.string.security_delete_account)) },
         text = { Txt(stringResource(R.string.security_delete_confirm)) },
         confirmButton = {
-            ModalAction(stringResource(R.string.security_delete_account), {
-                deleting = true
-                scope.launch {
-                    runCatching { c.session.api.value.deleteAccount() }
-                        .onSuccess { ok -> if (ok) { context.toast(deletedMsg); c.session.logout() } else deleteUnsupported = true }
-                        .onFailure { context.toastError(it, deleteFailed) }
-                    deleting = false
-                    confirmDelete = false
+            ModalAction(stringResource(R.string.security_delete_account), { delete() }, Modifier.testTag("confirm-delete-account"), enabled = !deleting, destructive = true)
+        },
+    )
+    if (held.isNotEmpty()) LwAlertDialog(
+        onDismissRequest = { if (!deleting) held = emptyList() },
+        title = { DialogTitle(stringResource(R.string.security_held_title)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Txt(stringResource(R.string.security_held_body))
+                held.forEach { w ->
+                    Txt(w.balanceSats?.let { stringResource(R.string.security_held_balance, w.name, Currencies.formatSats(it)) } ?: stringResource(R.string.security_held_unknown, w.name))
                 }
-            }, Modifier.testTag("confirm-delete-account"), enabled = !deleting, destructive = true)
+            }
+        },
+        confirmButton = {
+            ModalAction(stringResource(R.string.security_held_delete), { delete(held) }, Modifier.testTag("confirm-delete-held"), enabled = !deleting, destructive = true)
         },
     )
     if (deleteUnsupported) LwAlertDialog(

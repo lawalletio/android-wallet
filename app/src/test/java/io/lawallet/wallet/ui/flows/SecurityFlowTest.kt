@@ -302,6 +302,36 @@ class SecurityFlowTest : FlowTest() {
         assertNull(c.prefs.secretCached("me"))
     }
 
+    @Test fun anAccountWithSatsIsDeletedOnlyOnceTheUserAcceptsLosingThem() {
+        fun refused(sats: Long) = MockResponse().setResponseCode(409).setHeader("Content-Type", "application/json").setBody(
+            """{"error":{"message":"Move the sats out first","code":"CONFLICT","details":{"reason":"BALANCE_NOT_CONFIRMED","wallets":[{"id":"w1","name":"Savings","balanceSats":$sats},{"id":"w2","name":"Old node","balanceSats":null}]}}}""")
+        var reply = { refused(1234) }
+        open { if (it.path == "/api/account") reply() else null }
+        fun asked() = instance.paths().count { it == "DELETE /api/account" }
+        fun listed(sats: String) = string(R.string.security_held_balance, "Savings", sats)
+        deleteAccount()
+        waitForText(listed("1,234"))
+        assertEquals(1, texts(string(R.string.security_held_unknown, "Old node")))
+        // Backing out deletes nothing.
+        androidx.test.espresso.Espresso.pressBack()
+        waitUntil { !shown("confirm-delete-held") }
+        assertEquals(1, asked())
+        assertEquals(TEST_SECRET, c.session.secretHex())
+
+        deleteAccount()
+        waitForText(listed("1,234"))
+        // More sats came in meanwhile: it asks again with the new amount.
+        reply = { refused(5000) }
+        tag("confirm-delete-held").performClick()
+        waitForText(listed("5,000"))
+        assertEquals(TEST_SECRET, c.session.secretHex())
+        reply = { instance.ok("""{"deleted":true}""") }
+        tag("confirm-delete-held").performClick()
+        waitForTag("landing-create")
+        assertEquals(4, asked())
+        assertNull(c.session.secretHex())
+    }
+
     @Test fun removingTheWalletFromTheDeviceAsksFirst() {
         open()
         val row = { rule.onNode(hasText(string(R.string.settings_securityScreen_removeDevice))).performScrollTo().performSemanticsAction(SemanticsActions.OnClick) }
