@@ -89,6 +89,8 @@
     <string name="rw_connect">Conectar</string>
     <string name="rw_delete">Eliminar billetera</string>
     <string name="rw_delete_confirm">¿Eliminar esta billetera? Las direcciones vinculadas dejan de recibir.</string>
+    <string name="rw_held_title">Esta billetera puede tener dinero</string>
+    <string name="rw_held_body">Retíralo antes, o perderás el acceso al eliminar la billetera:</string>
     <string name="rw_rename">Renombrar</string>
     <string name="rw_dead">Inactiva</string>
     <string name="rw_forward_fee_bps">Comisión (puntos básicos)</string>

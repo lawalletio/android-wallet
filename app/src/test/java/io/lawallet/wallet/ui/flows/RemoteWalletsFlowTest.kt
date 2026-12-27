@@ -273,6 +273,32 @@ class RemoteWalletsFlowTest : FlowTest() {
         assertEquals(listOf("w2"), c.remoteWallets.cached!!.map { it.id })
     }
 
+    @Test fun aWalletWithSatsIsDeletedOnlyOnceTheUserAcceptsLosingThem() {
+        two()
+        var sats: Long? = 1234
+        instance.answer = { if (it.method == "DELETE" && sats != null) heldRefusal(sats) else null }
+        openWallet("w1")
+        fun delete() { scrollTap(R.string.rw_delete); waitForTag("modal-action"); tag("modal-action").performClick() }
+        val name = wallet("w1")!!.name
+        delete()
+        waitForText(str(R.string.security_held_balance, name, "1,234"))
+        // Backing out deletes nothing.
+        closeDialog()
+        assertTrue(wallet("w1")!!.isActive)
+        assertEquals(1, instance.requests.count { it.method == "DELETE" })
+        delete()
+        waitForText(str(R.string.security_held_balance, name, "1,234"))
+        // More sats came in meanwhile: it asks again with the new amount.
+        sats = 5000
+        tag("confirm-delete-held").performClick()
+        waitForText(str(R.string.security_held_balance, name, "5,000"))
+        assertTrue(wallet("w1")!!.isActive)
+        sats = null
+        tag("confirm-delete-held").performClick()
+        waitUntil { !tagged("wallet-balance") }
+        assertEquals("REVOKED", wallet("w1")!!.status)
+    }
+
     @Test fun aStoppedWalletIsDeletedForGood() {
         two()
         instance.remoteWallets = instance.remoteWallets.map { if (it.id == "w2") it.copy(status = "DISABLED") else it }

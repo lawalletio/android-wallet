@@ -83,7 +83,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.lawallet.wallet.R
 import io.lawallet.wallet.app.AppContainer
+import io.lawallet.wallet.core.api.ApiException
 import io.lawallet.wallet.core.api.ForwardDestination
+import io.lawallet.wallet.core.api.HeldWallet
 import io.lawallet.wallet.core.api.ReceiveAction
 import io.lawallet.wallet.core.api.RemoteWallet
 import io.lawallet.wallet.core.api.WalletNotification
@@ -541,6 +543,7 @@ fun RemoteWalletDetailScreen(id: String) {
     var notifications by remember { mutableStateOf<List<WalletNotification>>(emptyList()) }
     var renaming by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
+    var held by remember { mutableStateOf<HeldWallet?>(null) }
     var editingPlan by remember { mutableStateOf(false) }
     var addingHook by remember { mutableStateOf(false) }
     var custodySheet by remember { mutableStateOf(false) }
@@ -668,15 +671,19 @@ fun RemoteWalletDetailScreen(id: String) {
     if (renaming) TextPrompt(stringResource(R.string.rw_rename), wallet?.name ?: "", onDismiss = { renaming = false }) { v ->
         renaming = false; scope.launch { runCatching { c.remoteWallets.withFreeName(v) { n -> c.session.api.value.updateRemoteWallet(id, name = n) } }.onFailure { context.toastError(it) }; load() }
     }
+    fun delete(accepting: HeldWallet? = null) {
+        deleting = false
+        held = null
+        scope.launch {
+            runCatching { c.session.api.value.deleteRemoteWallet(id, permanent = wallet?.isActive != true, accepting) }
+                .onSuccess { c.remoteWallets.fetch(); runCatching { c.session.refreshMe() }; nav.popBackStack() }
+                .onFailure { e -> held = wallet?.let { (e as? ApiException)?.heldWallet(it) }; if (held == null) context.toastError(e) }
+        }
+    }
     if (deleting) ConfirmDialog(
-        stringResource(R.string.rw_delete_confirm), stringResource(R.string.rw_delete), onDismiss = { deleting = false }, destructive = true, onConfirm = {
-            deleting = false
-            scope.launch {
-                runCatching { c.session.api.value.deleteRemoteWallet(id, permanent = wallet?.isActive != true) }
-                    .onSuccess { c.remoteWallets.fetch(); runCatching { c.session.refreshMe() }; nav.popBackStack() }.onFailure { context.toastError(it) }
-            }
-        },
+        stringResource(R.string.rw_delete_confirm), stringResource(R.string.rw_delete), onDismiss = { deleting = false }, destructive = true, onConfirm = { delete() },
     )
+    held?.let { HeldDialog(stringResource(R.string.rw_held_title), stringResource(R.string.rw_held_body), listOf(it), { held = null }, { delete(it) }) }
     if (editingPlan) ForwardPlanDialog(action, onDismiss = { editingPlan = false }) { fee, base, dests ->
         editingPlan = false
         scope.launch { runCatching { c.session.api.value.saveReceiveAction(id, fee, base, dests) }.onSuccess { context.toast(planSaved) }.onFailure { context.toastError(it) }; load() }

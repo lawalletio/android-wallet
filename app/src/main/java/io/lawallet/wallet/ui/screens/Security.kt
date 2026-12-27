@@ -201,20 +201,8 @@ fun SecurityScreen() {
             ModalAction(stringResource(R.string.security_delete_account), { delete() }, Modifier.testTag("confirm-delete-account"), enabled = !deleting, destructive = true)
         },
     )
-    if (held.isNotEmpty()) LwAlertDialog(
-        onDismissRequest = { if (!deleting) held = emptyList() },
-        title = { DialogTitle(stringResource(R.string.security_held_title)) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Txt(stringResource(R.string.security_held_body))
-                held.forEach { w ->
-                    Txt(w.balanceSats?.let { stringResource(R.string.security_held_balance, w.name, Currencies.formatSats(it)) } ?: stringResource(R.string.security_held_unknown, w.name))
-                }
-            }
-        },
-        confirmButton = {
-            ModalAction(stringResource(R.string.security_held_delete), { delete(held) }, Modifier.testTag("confirm-delete-held"), enabled = !deleting, destructive = true)
-        },
+    if (held.isNotEmpty()) HeldDialog(
+        stringResource(R.string.security_held_title), stringResource(R.string.security_held_body), held, { held = emptyList() }, { delete(held) }, enabled = !deleting,
     )
     if (deleteUnsupported) LwAlertDialog(
         onDismissRequest = { deleteUnsupported = false },
@@ -274,3 +262,21 @@ private fun PasskeyDialog(pk: PasskeyCredential, total: Int, onDone: (Boolean) -
         },
     )
 }
+
+/** Asks whether to delete [held] even though its sats are lost, listing what each wallet holds. */
+@Composable
+internal fun HeldDialog(title: String, body: String, held: List<HeldWallet>, onDismiss: () -> Unit, onConfirm: () -> Unit, enabled: Boolean = true) = LwAlertDialog(
+    onDismissRequest = { if (enabled) onDismiss() },
+    title = { DialogTitle(title) },
+    text = {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Txt(body)
+            held.forEach { w ->
+                Txt(w.balanceSats?.let { stringResource(R.string.security_held_balance, w.name, Currencies.formatSats(it)) } ?: stringResource(R.string.security_held_unknown, w.name))
+            }
+        }
+    },
+    confirmButton = {
+        ModalAction(stringResource(R.string.security_held_delete), onConfirm, Modifier.testTag("confirm-delete-held"), enabled = enabled, destructive = true)
+    },
+)

@@ -90,6 +90,8 @@
     <string name="rw_connect">Connect</string>
     <string name="rw_delete">Delete wallet</string>
     <string name="rw_delete_confirm">Delete this wallet? Addresses bound to it stop receiving.</string>
+    <string name="rw_held_title">This wallet may still hold money</string>
+    <string name="rw_held_body">Move it out first, or you lose access to it when the wallet is deleted:</string>
     <string name="rw_rename">Rename</string>
     <string name="rw_dead">Dead</string>
     <string name="rw_forward_fee_bps">Fee (basis points)</string>
