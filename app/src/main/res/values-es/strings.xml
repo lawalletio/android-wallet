@@ -116,6 +116,11 @@
     <string name="security_delete_confirm">¿Eliminar tu cuenta de esta instancia para siempre? Tus direcciones Lightning se liberan y tus tarjetas se desvinculan. No se puede deshacer. Los fondos de una billetera conectada quedan con su proveedor: retíralos antes.</string>
     <string name="security_delete_done">Cuenta eliminada</string>
     <string name="security_delete_failed">No se pudo eliminar la cuenta</string>
+    <string name="security_held_title">Tus billeteras pueden tener dinero</string>
+    <string name="security_held_body">Retíralo antes, o perderás el acceso al eliminar tu cuenta:</string>
+    <string name="security_held_balance">%1$s: %2$s sats</string>
+    <string name="security_held_unknown">%1$s: no respondió, puede tener sats</string>
+    <string name="security_held_delete">Eliminar de todos modos</string>
     <string name="security_delete_unsupported">Esta instancia todavía no permite eliminar cuentas desde la app. Puedes pedir la eliminación por email.</string>
     <string name="security_delete_steps">Ver pasos</string>
 

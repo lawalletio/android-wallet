@@ -122,6 +122,19 @@ class LaWalletApiTest {
         assertEquals(403, e.status)
     }
 
+    @Test fun confirmsADeletionWithWhatTheRefusalListed() {
+        stored = jwt(86_400)
+        server.enqueue(MockResponse().setResponseCode(409).setBody("""{"error":{"message":"Move the sats out first","code":"CONFLICT","details":{"reason":"BALANCE_NOT_CONFIRMED","wallets":[{"id":"w1","name":"Savings","balanceSats":1234},{"id":"w2","name":"Old node","balanceSats":null}]}}}"""))
+        val held = assertThrows(ApiException::class.java) { runBlocking { api.deleteAccount() } }.heldWallets
+        assertEquals(listOf("Savings" to 1234L, "Old node" to null), held.map { it.name to it.balanceSats })
+        assertNull(server.takeRequest().getHeader("x-confirm-balance"))
+
+        server.enqueue(MockResponse().setBody("""{"deleted":true}"""))
+        assertTrue(runBlocking { api.deleteAccount(held) })
+        assertEquals("1234,unknown", server.takeRequest().getHeader("x-confirm-balance"))
+        assertTrue(ApiException(409, "", details = null).heldWallets.isEmpty())
+    }
+
     @Test fun surfacesPaymentRequiredForPaidAddresses() {
         stored = jwt(86_400)
         server.enqueue(MockResponse().setResponseCode(402).setBody("""{"error":{"message":"Payment required","code":"PAYMENT_REQUIRED"}}"""))

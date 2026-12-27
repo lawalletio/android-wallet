@@ -76,7 +76,8 @@ Open Settings → Security → Delete account and confirm. The instance deletes 
 record and linked public keys, Lightning addresses (the names become free again), remote wallet connections and their
 forwarding and notification settings, passkeys, connected-app grants and preferences. Your cards are unpaired. Payment
 records and activity logs the operator keeps for accounting stay on the instance, no longer linked to your account. The
-app then signs out and erases everything it stored on your device.
+app then signs out and erases everything it stored on your device. If one of your wallets still holds sats or doesn't
+answer, the app lists it and asks again first: deleting the account loses your access to it.
 
 ### By email
 If the app says your instance can't delete accounts yet, request it by email. For the default instance
