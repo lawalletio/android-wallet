@@ -2,6 +2,7 @@ package io.lawallet.wallet.app
 
 import io.lawallet.wallet.core.api.ApiException
 import io.lawallet.wallet.core.api.Custody
+import io.lawallet.wallet.core.api.HeldWallet
 import io.lawallet.wallet.core.api.RemoteWallet
 import io.lawallet.wallet.core.nwc.Lncurl
 import io.lawallet.wallet.core.nwc.NwcClient
@@ -133,8 +134,10 @@ class RemoteWalletRepository(
         api.cards().filter { it.remoteWalletId == old.id }.forEach { api.bindCardToWallet(it.id, created.id) }
         if (old.isDefault) api.updateRemoteWallet(created.id, isDefault = true)
         // Disable, then remove for good; a tombstone the server must keep (audit records) gives up the name instead.
-        runCatching { api.deleteRemoteWallet(old.id) }
-        if (runCatching { api.deleteRemoteWallet(old.id, permanent = true) }.isFailure) runCatching { api.updateRemoteWallet(old.id, name = "${old.name} (dead)") }
+        // Not answering is why it is replaced, so that is accepted. One that does report sats is refused, and kept.
+        val silent = HeldWallet(old.id, old.name)
+        runCatching { api.deleteRemoteWallet(old.id, accepting = silent) }
+        if (runCatching { api.deleteRemoteWallet(old.id, permanent = true, accepting = silent) }.isFailure) runCatching { api.updateRemoteWallet(old.id, name = "${old.name} (dead)") }
         runCatching { api.updateRemoteWallet(created.id, name = old.name) }
         wallet.refreshAddresses()
         runCatching { session.refreshMe() }
