@@ -1,5 +1,14 @@
 package io.lawallet.wallet.ui.screens
 
+import androidx.compose.foundation.background
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.CircleShape
+import io.lawallet.wallet.ui.components.GroupDivider
+import io.lawallet.wallet.ui.components.PendingCard
+import io.lawallet.wallet.core.convert.txUrl
+import androidx.compose.ui.platform.LocalContext
+import android.net.Uri
+import android.content.Intent
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -231,12 +240,36 @@ internal fun convertAvailable(): Boolean {
  */
 internal val OnchainWallet.paysSwaps get() = chain == Chain.MAINNET && canSend && !watchOnly && !multisig && !silent
 
-/** A swap opened from Home: from the primary wallet of the page in front. */
-internal fun convertFromHome(c: AppContainer): String = when (HomePager.page) {
-    ONCHAIN -> c.onchain.wallets.value.firstOrNull { it.isPrimary && it.paysSwaps }?.let { R0.convert(Rail.Onchain.key, it.id) }
-    USDT -> c.tokens.wallets.value.firstOrNull { it.isPrimary }?.let { R0.convert(Rail.usdt(it.network).key, it.id) }
-    else -> R0.convert(Rail.Lightning.key)
-} ?: R0.convert()
+/** The rail and wallet in front on Home's [page]; null: it has none. */
+private fun homeWallet(c: AppContainer, page: Int): Pair<Rail, String?>? = when (page) {
+    ONCHAIN -> c.onchain.wallets.value.firstOrNull { it.isPrimary }?.let { Rail.Onchain to it.id }
+    USDT -> c.tokens.wallets.value.firstOrNull { it.isPrimary }?.let { Rail.usdt(it.network) to it.id }
+    else -> Rail.Lightning to null
+}
+
+/** A swap opened from Home: from the wallet in front, or where that one can't pay, from another on its network. */
+internal fun convertFromHome(c: AppContainer): String = homeWallet(c, HomePager.page)?.let { (rail, id) -> R0.convert(rail.key, id) } ?: R0.convert()
+
+/** Home rested on [page]: its wallet is the last one used. */
+internal fun usedWallet(c: AppContainer, page: Int) {
+    val key = homeWallet(c, page)?.let { (rail, id) -> "${rail.key}|${id.orEmpty()}" } ?: return
+    c.prefs.recentWallets = (listOf(key) + (c.prefs.recentWallets - key)).take(8)
+}
+
+/**
+ * Where a swap from [from] most likely lands: where the last one from it did, else where the last one into it came
+ * from, else the wallet used before this one ([recent]), else the other asset (bitcoin ↔ dollars) before the other
+ * Bitcoin layer. Always on another network.
+ */
+internal fun likelyTo(from: ConvertSide, receivers: List<ConvertSide>, orders: List<ConvertOrder>, recent: List<String>): ConvertSide? {
+    val others = receivers.filter { it.rail != from.rail }
+    val paid = orders.filterNot { it.unpaid } // the newest first
+    fun side(rail: Rail, wallet: String?) = others.firstOrNull { it.rail == rail && it.walletId == wallet }
+    return paid.firstNotNullOfOrNull { o -> if (o.quote.from == from.rail && o.fromWallet == from.walletId) side(o.quote.to, o.toWallet) else null }
+        ?: paid.firstNotNullOfOrNull { o -> if (o.quote.to == from.rail && o.toWallet == from.walletId) side(o.quote.from, o.fromWallet) else null }
+        ?: recent.firstNotNullOfOrNull { key -> others.firstOrNull { it.key == key } }
+        ?: others.firstOrNull { (it.rail.kind == Rail.Kind.USDT) != (from.rail.kind == Rail.Kind.USDT) } ?: others.firstOrNull()
+}
 
 // ---------- form ----------
 
@@ -285,10 +318,10 @@ fun ConvertScreen(fromKey: String?, fromWallet: String?) {
     var fromSel by rememberSaveable { mutableStateOf(fromKey?.let { "$it|${fromWallet.orEmpty()}" }) }
     var toSel by rememberSaveable { mutableStateOf<String?>(null) }
     val from = payers.firstOrNull { it.key == fromSel } ?: payers.firstOrNull { it.rail.key == fromKey } ?: payers.firstOrNull()
-    // Lands on another network: the one picked, else the other asset (bitcoin ↔ dollars) before the other Bitcoin layer.
-    val to = from?.let { f ->
-        receivers.filter { it.rail != f.rail }.let { r -> r.firstOrNull { it.key == toSel } ?: r.firstOrNull { (it.rail.kind == Rail.Kind.USDT) != (f.rail.kind == Rail.Kind.USDT) } ?: r.firstOrNull() }
-    }
+    // Lands on another network: the one picked, else the one it most likely goes to.
+    val orders by c.convert.orders.collectAsState()
+    val recent = remember { c.prefs.recentWallets }
+    val to = from?.let { f -> receivers.firstOrNull { it.key == toSel && it.rail != f.rail } ?: likelyTo(f, receivers, orders, recent) }
     var picking by remember { mutableStateOf<Boolean?>(null) } // true: the From side
     val short = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() } < 780.dp // the two sides give up height, not the keys
     Column(Modifier.fillMaxSize()) {
@@ -407,6 +440,8 @@ fun ConvertScreen(fromKey: String?, fromWallet: String?) {
                         Txt(it.joinToString(" · "), Modifier.testTag("convert-rate"), size = 13.sp, color = if (cost != null && cost > COSTLY) Lw.Warning else Lw.Text2, maxLines = 1)
                     }
                     Row(Modifier.clickable(enabled = good.size > 1) { offers = true }.testTag("convert-via"), verticalAlignment = Alignment.CenterVertically) {
+                        ProviderLogo(best.provider, 16.dp)
+                        Spacer(Modifier.width(6.dp))
                         val via = stringResource(R.string.convert_viaEta, providerName(best.provider), best.etaMinutes)
                         MutedText(if (good.size > 1 && best == good.first()) "${stringResource(R.string.convert_bestOf, good.size)} · $via" else via, size = 13.sp)
                         if (good.size > 1) LwIcon(L.drawable.lucide_ic_chevron_down, Modifier.padding(start = 4.dp), size = 14.dp, tint = Lw.Text3)
@@ -442,7 +477,7 @@ fun ConvertScreen(fromKey: String?, fromWallet: String?) {
         )
         if (offers) LwBottomSheet({ offers = false }, "convert-offers") {
             MonoLabel(stringResource(R.string.convert_offers), Modifier.padding(start = 20.dp, top = 12.dp, bottom = 4.dp))
-            Offers(good, best?.provider, receiving) { offers = false; pick = it.provider.takeIf { p -> p != good.first().provider } } // the best one is followed, not held
+            Offers(good, best?.provider, receiving, onInfo = { offers = false; nav.navigate(R0.swapProvider(it)) }) { offers = false; pick = it.provider.takeIf { p -> p != good.first().provider } } // the best one is followed, not held
             Spacer(Modifier.height(16.dp).navigationBarsPadding())
         }
         picking?.let { isFrom ->
@@ -521,17 +556,22 @@ private fun SideSheet(sides: List<ConvertSide>, selected: ConvertSide, tag: Stri
     Spacer(Modifier.height(16.dp).navigationBarsPadding())
 }
 
-/** Every provider's offer for this swap, the best first; the check is the one in use. [receiving]: they all land the same, so each shows what it takes. */
+/** Every provider's offer for this swap, the best first; the check is the one in use. [receiving]: they all land the same, so each shows what it takes. The mark and the (i) tell who it is ([onInfo]). */
 @Composable
-internal fun Offers(quotes: List<ConvertQuote>, selected: String?, receiving: Boolean, enabled: Boolean = true, onPick: (ConvertQuote) -> Unit) = quotes.forEachIndexed { i, o ->
+internal fun Offers(quotes: List<ConvertQuote>, selected: String?, receiving: Boolean, enabled: Boolean = true, onInfo: (String) -> Unit, onPick: (ConvertQuote) -> Unit) = quotes.forEachIndexed { i, o ->
     val mine = o.provider == selected
     Row(
         Modifier.fillMaxWidth().heightIn(min = 60.dp).clickable(enabled = enabled) { onPick(o) }.alpha(if (enabled || mine) 1f else 0.4f)
             .padding(horizontal = 14.dp, vertical = 8.dp).testTag("convert-offer-${o.provider}"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        ProviderLogo(o.provider, 36.dp)
-        Spacer(Modifier.width(12.dp))
+        val about = stringResource(R.string.service_about, providerName(o.provider))
+        val known = o.provider in SERVICES
+        Box(Modifier.size(44.dp).clip(LwShape.Small).clickable(known, about, Role.Button) { onInfo(o.provider) }.testTag("convert-offer-info-${o.provider}"), contentAlignment = Alignment.Center) {
+            ProviderLogo(o.provider, 36.dp)
+            if (known) Box(Modifier.align(Alignment.BottomEnd).size(17.dp).clip(CircleShape).background(Lw.Night), contentAlignment = Alignment.Center) { LwIcon(L.drawable.lucide_ic_info, size = 13.dp, tint = Lw.Text2) }
+        }
+        Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Txt(providerName(o.provider), Modifier.weight(1f), size = 16.sp, weight = FontWeight.Medium, maxLines = 1)
@@ -549,6 +589,17 @@ internal fun Offers(quotes: List<ConvertQuote>, selected: String?, receiving: Bo
     }
 }
 
+/** "Via", the service's mark and name; a tap tells about it. */
+@Composable
+internal fun ViaRow(provider: String, label: Int = R.string.cashOut_via, enabled: Boolean = true) = Box(Modifier.fillMaxWidth().then(if (enabled) Modifier.opensService(provider) else Modifier).testTag("service-via")) {
+    KeyValueRow(stringResource(label), "") {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            ProviderInline(provider)
+            LwIcon(L.drawable.lucide_ic_info, Modifier.padding(start = 6.dp), size = 14.dp, tint = Lw.Text3)
+        }
+    }
+}
+
 // ---------- review ----------
 
 /** From → provider → to, with chevrons drifting toward where it lands while [active]. */
@@ -558,7 +609,7 @@ private fun ConvertMarks(q: ConvertQuote, active: Boolean) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         RailMark(q.from, 44)
         Chevrons(t)
-        ProviderLogo(q.provider, 44.dp)
+        ProviderLogo(q.provider, 44.dp, Modifier.opensService(q.provider))
         Chevrons(t)
         RailMark(q.to, 44)
     }
@@ -686,20 +737,14 @@ fun ConvertReviewScreen() {
             // Every offer that answered, the best first. They can be told apart until this one's order is open.
             val compared = f.quotes.size > 1
             if (compared) SettingsGroup(stringResource(R.string.convert_offers)) {
-                Offers(f.quotes, q.provider, f.receiving, enabled = f.orderId == null && !run.paying) { run.clearError(); c.flow.convert.value = f.copy(quote = it) }
+                Offers(f.quotes, q.provider, f.receiving, enabled = f.orderId == null && !run.paying, onInfo = { if (!run.paying) nav.navigate(R0.swapProvider(it)) }) { run.clearError(); c.flow.convert.value = f.copy(quote = it) }
             }
             if (onchainWallet != null) Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 FieldCaption(stringResource(R.string.convert_sendFee))
                 FeeTiers(fees, tier, { if (!run.paying) tier = it }, custom, { if (!run.paying) custom = it })
             }
             Column(Modifier.fillMaxWidth().card().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (!compared) KeyValueRow(stringResource(R.string.cashOut_via), name) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        ProviderLogo(q.provider, 20.dp)
-                        Spacer(Modifier.width(6.dp))
-                        Txt(name, size = 14.sp)
-                    }
-                }
+                if (!compared) ViaRow(q.provider, enabled = !run.paying)
                 Box(Modifier.clickable { trust = true }.testTag("convert-trust")) {
                     KeyValueRow(stringResource(R.string.convert_type), "") {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -861,6 +906,30 @@ private fun statusBody(s: Status, paid: Boolean, provider: String) = when (s) {
     Status.REFUNDING -> stringResource(R.string.convert_status_REFUNDING_body, provider)
 }
 
+/** Where else the order can be followed: its page at the provider, and each of its transactions on its network's explorer. */
+@Composable
+private fun OrderLinks(o: ConvertOrder, name: String) {
+    val q = o.quote
+    val links = listOfNotNull(
+        o.page?.let { Triple(stringResource(R.string.convert_page, name), it, o.id) },
+        o.payin?.takeIf { it.isNotEmpty() && !o.signed }?.let { tx -> q.from.txUrl(tx)?.let { Triple(stringResource(R.string.convert_sent), it, tx) } },
+        o.payoutTx?.let { tx -> q.to.txUrl(tx)?.let { Triple(stringResource(if (o.status == Status.DONE) R.string.convert_received else R.string.convert_youReceive), it, tx) } },
+    )
+    if (links.isEmpty()) return
+    val context = LocalContext.current
+    SettingsGroup(stringResource(R.string.convert_links)) {
+        links.forEachIndexed { i, (label, url, ref) ->
+            if (i > 0) GroupDivider()
+            SettingsRow(
+                label, { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } }, Modifier.testTag("convert-link-$i"),
+                subtitle = Uri.parse(url).host + " · " + short(ref),
+                leading = { if (url == o.page) ProviderLogo(q.provider, 32.dp) else RailMark(if (ref == o.payin) q.from else q.to, 32) },
+                trailing = { LwIcon(L.drawable.lucide_ic_external_link, size = 16.dp, tint = Lw.Text3) },
+            )
+        }
+    }
+}
+
 /** A swap order, live: where the funds are, what it gave, the provider and the order ID to quote to them. */
 @Composable
 fun ConvertOrderScreen(id: String) {
@@ -949,7 +1018,7 @@ fun ConvertOrderScreen(id: String) {
             if (moving) Note(L.drawable.lucide_ic_info, stringResource(if (o.claimed) R.string.convert_stay else R.string.convert_leave), Lw.Text2, Modifier.testTag("convert-hint"))
             Column(Modifier.fillMaxWidth().card().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Txt(stringResource(R.string.swap_details), size = 15.sp, weight = FontWeight.SemiBold)
-                KeyValueRow(stringResource(R.string.cashOut_via), name)
+                ViaRow(q.provider)
                 KeyValueRow(stringResource(R.string.convert_type), stringResource(trustLabel(q.trust)))
                 KeyValueRow(stringResource(R.string.convert_sent), q.from.text(o.depositAmount))
                 KeyValueRow(stringResource(if (o.received != null) R.string.convert_received else R.string.convert_youReceive), o.received?.let { q.to.text(it) } ?: q.receiveText())
@@ -957,8 +1026,10 @@ fun ConvertOrderScreen(id: String) {
                 CopyRow(stringResource(R.string.swap_order), o.id)
                 if (q.from.kind != Rail.Kind.LIGHTNING && !o.signed) CopyRow(stringResource(R.string.swap_depositAddress), o.deposit)
                 o.payin?.takeIf { it.isNotEmpty() && !o.signed }?.let { CopyRow(stringResource(if (q.from.kind == Rail.Kind.LIGHTNING) R.string.swap_paymentHash else R.string.onchain_tx_id), it) }
+                o.payoutTx?.let { CopyRow(stringResource(if (q.to.kind == Rail.Kind.LIGHTNING) R.string.convert_payoutHash else R.string.convert_payoutTx), it) }
                 KeyValueRow(stringResource(R.string.swap_created), remember { DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT) }.format(Date(o.createdAt)))
             }
+            OrderLinks(o, name)
             MutedText(stringResource(R.string.convert_help, name), Modifier.fillMaxWidth().padding(horizontal = 6.dp), size = 13.sp)
             // The deposit, with its confirmations, in the wallet that sent it.
             val payin = o.payin?.takeIf { !o.signed }
@@ -986,37 +1057,37 @@ fun ConvertOrderScreen(id: String) {
 /** A swap still moving, pinned above the activity of the pages it touches until it lands. */
 @Composable
 internal fun PendingConvertCard(o: ConvertOrder, onClick: () -> Unit) {
-    val tone = LocalTone.current
     val q = o.quote
     // Waiting on the provider's people, or on its refund: named, and nothing sweeps.
     val stopped = o.status == Status.EMERGENCY || o.status == Status.REVIEW || o.status == Status.REFUNDING
-    val sweep = if (stopped) null else rememberInfiniteTransition(label = "pending").animateFloat(-0.3f, 1.3f, infiniteRepeatable(tween(1600, easing = LinearEasing)), label = "sweep")
-    Column(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).glass(LwShape.Control, GlassLevel.Regular, tint = tone.base.copy(alpha = 0.06f))
-            .clickable(onClick = onClick).testTag("pending-convert"),
+    PendingCard(
+        stringResource(R.string.convert_pending), if (stopped) stringResource(statusTitle(o.status, true)) else providerName(q.provider),
+        q.receiveText(), q.from.text(o.depositAmount), onClick, Modifier.testTag("pending-convert"), stopped, q.provider,
     ) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        // The marks say which networks.
+        Row(verticalAlignment = Alignment.CenterVertically) {
             RailMark(q.from, 28)
             LwIcon(L.drawable.lucide_ic_chevron_right, Modifier.padding(horizontal = 2.dp), size = 14.dp, tint = Lw.Text3)
             RailMark(q.to, 28)
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                // The marks say which networks; the line says how much.
-                Txt("${q.from.text(o.depositAmount)} → ${q.receiveText()}", size = 14.sp, weight = FontWeight.Medium, maxLines = 1)
-                Txt(
-                    if (stopped) stringResource(statusTitle(o.status, true)) else "${stringResource(R.string.convert_pending)} · ${providerName(q.provider)}",
-                    size = 12.sp, color = if (stopped) Lw.Warning else Lw.Text3, maxLines = 1,
-                )
-            }
-            LwIcon(L.drawable.lucide_ic_chevron_right, size = 16.dp, tint = Lw.Text3)
         }
-        // A light sweeping along the bottom edge: still on its way.
-        Box(Modifier.fillMaxWidth().height(2.dp).drawBehind {
-            val x = (sweep?.value ?: return@drawBehind) * size.width
-            drawRect(Brush.horizontalGradient(listOf(Color.Transparent, tone.base, Color.Transparent), startX = x - size.width * 0.25f, endX = x + size.width * 0.25f))
-        })
     }
 }
+
+/** For a payment of the swap's: the side the payment isn't on. */
+internal fun ConvertOrder.across(incoming: Boolean) = if (incoming) quote.from else quote.to
+
+/** "Swap to USDT", "Swap from Lightning". */
+@Composable
+internal fun convertTitle(o: ConvertOrder, incoming: Boolean) =
+    stringResource(if (incoming) R.string.convert_rowFrom else R.string.convert_rowTo, railLabel(o.across(incoming)).substringBefore(" · "))
+
+/** What the other side gave or took and through whom; a swap that didn't end well says that instead. */
+@Composable
+internal fun convertLine(o: ConvertOrder, incoming: Boolean) = when {
+    incoming -> o.quote.from.text(o.depositAmount)
+    o.status.open || o.status == Status.DONE -> o.received?.let { o.quote.to.text(it) } ?: o.quote.receiveText()
+    else -> stringResource(statusTitle(o.status, true))
+} + " · " + providerName(o.quote.provider)
 
 /** The swaps still moving that touch [kind]'s wallet [walletId] (null: the Lightning wallet in use). */
 @Composable

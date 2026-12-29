@@ -54,6 +54,7 @@ object TestContainer {
             c.tokenWallets.chainFactory = { n, _, _ -> FakeTokenChain.of(n) }
             // No swap provider either (some need no account, so they'd be on): a test brings its own fakes.
             c.convert.providers = emptyList()
+            c.usdtSends.services = emptyList()
             // Nor a public Electrum server: a closed port, until a test sets its own.
             Chain.entries.forEach { chain ->
                 if (c.onchain.electrum(chain).value == chain.electrum) c.onchain.setElectrum(chain, NO_SERVER)

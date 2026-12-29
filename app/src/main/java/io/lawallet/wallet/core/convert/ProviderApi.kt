@@ -1,5 +1,6 @@
 package io.lawallet.wallet.core.convert
 
+import kotlinx.serialization.json.JsonArray
 import io.lawallet.wallet.core.convert.ConvertException.Reason
 import io.lawallet.wallet.core.ln.lenientJson
 import io.lawallet.wallet.core.token.TokenNetwork
@@ -18,13 +19,13 @@ import java.math.RoundingMode
 
 /** What every provider's client needs: JSON over HTTP, and answers read without trusting them. */
 internal class ProviderApi(private val http: OkHttpClient, private val base: String, private val headers: Map<String, String> = emptyMap()) {
-    /** GET, or POST with [body]. [refused] says what a refusal means here, from its JSON where it has any. [text]: a good answer isn't an object, and doesn't matter. */
+    /** GET, or POST with [body]. [refused] says what a refusal means here, from its JSON where it has any. A list answers with its first. [text]: a good answer isn't an object, and doesn't matter. */
     suspend fun call(path: String, body: JsonObject? = null, text: Boolean = false, refused: (JsonObject?) -> ConvertException = { ConvertException(Reason.UNAVAILABLE) }): JsonObject =
         withContext(Dispatchers.IO) {
             val request = Request.Builder().url(base + path).header("accept", "application/json").apply { headers.forEach { (k, v) -> header(k, v) }; if (body != null) post(body.toString().toRequestBody(JSON)) }.build()
             http.newCall(request).execute().use { res ->
                 val raw = res.body.string()
-                val answer = runCatching { lenientJson.parseToJsonElement(raw).jsonObject }.getOrNull()
+                val answer = runCatching { lenientJson.parseToJsonElement(raw).let { if (it is JsonArray) it.first() else it }.jsonObject }.getOrNull()
                 if (!res.isSuccessful) throw refused(answer)
                 answer ?: if (text) JsonObject(emptyMap()) else throw ConvertException(Reason.UNAVAILABLE)
             }

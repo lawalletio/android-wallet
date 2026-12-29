@@ -1,5 +1,6 @@
 package io.lawallet.wallet.core.convert
 
+import java.io.IOException
 import io.lawallet.wallet.core.convert.ConvertException.Reason
 import io.lawallet.wallet.core.convert.ConvertOrder.Status
 import io.lawallet.wallet.core.ln.lenientJson
@@ -77,8 +78,12 @@ class CowProvider(
     override suspend fun status(order: ConvertOrder): ConvertOrder {
         if (order.unpaid) return order
         val (status, got) = follow(order.id, order.token ?: return order, order.expiresAt)
-        return order.copy(status = status, received = got)
+        return order.copy(status = status, received = got, payoutTx = if (status == Status.DONE) filled(order.id) else null)
     }
+
+    /** The transaction that filled the order [uid]: only for its link, so null where it can't be had. */
+    internal suspend fun filled(uid: String): String? =
+        try { api.call("/api/v1/trades?orderUid=$uid").opt("txHash")?.takeIf { HASH.matches(it) } } catch (_: IOException) { null } catch (_: ConvertException) { null }
 
     override suspend fun resolve(order: ConvertOrder, refundTo: String?): ConvertOrder = throw ConvertException(Reason.UNAVAILABLE)
 
@@ -151,8 +156,9 @@ class CowProvider(
         internal val usdtDomain = "7b43b7deae87806d0ace67d6c8e9e347fc85db8ad198e756e5c17d126fef9a05".hexToBytes()
         internal val cowDomain = "132e0e39721b0cb53216fc42764f69c300d4d21e0caf24e0713b1e3e11120dc2".hexToBytes()
 
-        internal fun permitDigest(owner: String, value: Long, nonce: BigInteger, until: Long) = keccak256(
-            byteArrayOf(0x19, 0x01) + usdtDomain + keccak256(keccak("Permit(address owner,address spender,uint256 value,uint256 nonce,uint256 deadline)") + address(owner) + address(RELAYER) + num(value) + word(nonce) + num(until)),
+        /** An approval for [spender] to move exactly [value], signed instead of sent. */
+        internal fun permitDigest(owner: String, value: Long, nonce: BigInteger, until: Long, spender: String = RELAYER) = keccak256(
+            byteArrayOf(0x19, 0x01) + usdtDomain + keccak256(keccak("Permit(address owner,address spender,uint256 value,uint256 nonce,uint256 deadline)") + address(owner) + address(spender) + num(value) + word(nonce) + num(until)),
         )
 
         /** permit(owner, spender, value, deadline, v, r, s) */

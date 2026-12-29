@@ -1,5 +1,7 @@
 package io.lawallet.wallet.ui.screens
 
+import io.lawallet.wallet.ui.components.lwSwitchColors
+import androidx.compose.material3.Switch
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.runtime.getValue
@@ -119,7 +121,7 @@ fun SettingsScreen() {
                 GroupDivider()
                 SettingsRow(stringResource(R.string.usdt_settings_title), { nav.navigate(R0.USDT_SETTINGS) }, Modifier.testTag("settings-usdt"), icon = L.drawable.lucide_ic_coins)
                 GroupDivider()
-                val offered = c.session.settings.collectAsState().value.let { s -> remember(s) { c.convert.available(s).map { it.id } } }
+                val offered = c.session.settings.collectAsState().value.let { s -> remember(s) { (c.convert.available(s).map { it.id } + c.usdtSends.services.map { it.id }) } }
                 if (offered.isNotEmpty()) {
                     val off by c.prefs.swapProvidersOff.collectAsState()
                     SettingsRow(stringResource(R.string.swapProviders_title), { nav.navigate(R0.SWAP_PROVIDERS) }, Modifier.testTag("settings-swap-providers"), icon = L.drawable.lucide_ic_arrow_left_right, value = stringResource(R.string.swapProviders_count, offered.count { it !in off }, offered.size))
@@ -170,27 +172,30 @@ fun SwapProvidersScreen() {
     SettingsPage(stringResource(R.string.swapProviders_title)) {
         MutedText(stringResource(R.string.swapProviders_hint), size = 14.sp)
         if (ids.isEmpty()) MutedText(stringResource(R.string.swapProviders_none))
-        else SettingsGroup {
-            ids.forEachIndexed { i, id ->
-                if (i > 0) GroupDivider(68.dp)
-                SettingsSwitchRow(
-                    providerName(id), id !in off, { c.prefs.setSwapProvider(id, it) }, Modifier.testTag("provider-$id"),
-                    subtitle = when (id) {
-                        "fixedfloat" -> stringResource(R.string.swapProviders_fixedfloat)
-                        "sideshift" -> stringResource(R.string.swapProviders_sideshift)
-                        "nearintents" -> stringResource(R.string.swapProviders_nearintents)
-                        "exolix" -> stringResource(R.string.swapProviders_exolix)
-                        "bitcoinvn" -> stringResource(R.string.swapProviders_bitcoinvn)
-                        "satora" -> stringResource(R.string.swapProviders_satora)
-                        "cow" -> stringResource(R.string.swapProviders_cow)
-                        else -> null
-                    },
-                    leading = { ProviderLogo(id, 40.dp) },
-                )
-            }
-        }
+        else ProviderSwitches(ids, off)
         if (ids.isNotEmpty() && off.containsAll(ids)) Note(L.drawable.lucide_ic_triangle_alert, stringResource(R.string.swapProviders_allOff), Lw.Warning, Modifier.testTag("providers-all-off"))
         MutedText(stringResource(R.string.swapProviders_ongoing), size = 12.sp)
+        val free = c.usdtSends.services.map { it.id }
+        if (free.isNotEmpty()) {
+            ProviderSwitches(free, off, stringResource(R.string.feeless_title))
+            MutedText(stringResource(R.string.feeless_hint), Modifier.testTag("feeless-hint"), size = 12.sp)
+        }
+    }
+}
+
+@Composable
+private fun ProviderSwitches(ids: List<String>, off: Set<String>, title: String? = null) {
+    val c = LocalContainer.current
+    val nav = LocalNav.current
+    SettingsGroup(title) {
+        ids.forEachIndexed { i, id ->
+            if (i > 0) GroupDivider(68.dp)
+            // The row tells about it; the switch is its own.
+            SettingsRow(providerName(id), { nav.navigate(R0.swapProvider(id)) }, Modifier.testTag("provider-$id"), subtitle = SERVICES[id]?.let { stringResource(it.about) }, leading = { ProviderLogo(id, 40.dp) }) {
+                Spacer(Modifier.width(12.dp))
+                Switch(id !in off, { c.prefs.setSwapProvider(id, it) }, Modifier.semantics { contentDescription = providerName(id) }.testTag("provider-$id-switch"), colors = lwSwitchColors())
+            }
+        }
     }
 }
 

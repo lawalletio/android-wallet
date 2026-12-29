@@ -55,6 +55,7 @@ class SwapPlayground {
     private val app: LaWalletApp = ApplicationProvider.getApplicationContext()
     private val instance = FakeInstance()
     private val electrum = FakeElectrumServer()
+    private val feeless = io.lawallet.wallet.testing.FakeFeeless()
     private val providers = listOf(
         FakeConvertProvider("bitcoinvn", Trust.EXCHANGE),
         FakeConvertProvider("fixedfloat", Trust.EXCHANGE, fee = 0.011),
@@ -84,6 +85,8 @@ class SwapPlayground {
         InstrumentationRegistry.getInstrumentation().runOnMainSync { c = TestContainer.create(app, instance, http = TestContainer.localOnlyHttp("api.yadio.io")) }
         app.container = c
         c.convert.providers = providers
+        c.usdtSends.services = listOf(feeless.service())
+        c.usdtSends.transfer = feeless.transfer { a, h -> c.tokenWallets.sign(TokenNetwork.POLYGON, a, h) }
 
         // Dollars on both networks: Tron with TRX for a few transfers, Polygon with no POL, to meet the missing-fee sheet.
         FakeTokenChain.of(TokenNetwork.TRON).apply { usdt = 250_000_000; native = BigInteger.valueOf(60_000_000) }

@@ -2,6 +2,7 @@
 
 package io.lawallet.wallet.ui.screens
 
+import io.lawallet.wallet.ui.components.providerName
 import io.lawallet.wallet.ui.components.clipboardText
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -778,6 +779,10 @@ fun OnchainTxScreen(walletId: String, txid: String) {
         if (!tx.incoming) c.swaps.byHash(txid)?.let { sw ->
             Callout(L.drawable.lucide_ic_landmark, stringResource(R.string.swap_txOrder, sw.holderName ?: stringResource(R.string.swap_bankAccount)), LocalTone.current.light,
                 { nav.navigate(R0.cashOutOrder(sw.id)) }, Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("onchain-tx-swap"))
+        }
+        c.convert.byTx(txid)?.let { o ->
+            Callout(L.drawable.lucide_ic_repeat, stringResource(R.string.convert_txOrder, providerName(o.quote.provider)), LocalTone.current.light,
+                { nav.navigate(R0.convertOrder(o.id)) }, Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("onchain-tx-convert"))
         }
         if (tx.pending && !tx.incoming && tx.rbf && w.canSend) Callout(
             L.drawable.lucide_ic_rocket, stringResource(R.string.onchain_speedup_body), LocalTone.current.light, { speeding = tx.feeRate ?: OnchainRepository.MIN_RATE },

@@ -154,8 +154,27 @@ class ConvertRepository(
 
     fun order(id: String?) = orders.value.firstOrNull { it.id == id }
 
-    /** The order whose deposit is [ref] (a txid or a Lightning payment hash), for an activity row to open. */
-    fun byPayin(ref: String?) = ref?.takeIf { it.isNotEmpty() }?.let { r -> orders.value.firstOrNull { it.payin == r } }
+    /** The order that [ref] (a txid or a Lightning payment hash) paid, or that paid it, for its activity row to show and open. */
+    fun byTx(ref: String) = orders.value.firstOrNull { it.moved(ref) }
+
+    private val limits = ConcurrentHashMap<Triple<String, Rail, Rail>, Pair<Long, LongRange>>()
+
+    /**
+     * What [provider] takes in one swap, in From units, as it answers to the smallest amount there is: 0 and
+     * [Long.MAX_VALUE] where it names no least or most. Null when it doesn't swap these two right now.
+     */
+    suspend fun limits(provider: String, from: Rail, to: Rail): LongRange? {
+        val key = Triple(provider, from, to)
+        limits[key]?.takeIf { (at, _) -> System.currentTimeMillis() - at in 0..LIMITS_MS }?.let { return it.second }
+        val p = providers.firstOrNull { it.id == provider } ?: return null
+        suspend fun ask(amount: Long): LongRange? = try { p.quote(from, to, amount); 0..Long.MAX_VALUE } catch (e: ConvertException) {
+            if (e.reason == ConvertException.Reason.TOO_SMALL) (e.min ?: 0)..(e.max ?: Long.MAX_VALUE) else null
+        }
+        // Some just fail on so little, without a word on the least: an everyday amount tells whether they swap at all.
+        val range = ask(1) ?: ask(if (from.kind == Rail.Kind.USDT) 150_000_000 else 200_000) ?: return null
+        limits[key] = System.currentTimeMillis() to range
+        return range
+    }
 
     /**
      * Every enabled provider's answer for sending [amount] on this pair, or with [receiving] for getting it: the best
@@ -185,7 +204,7 @@ class ConvertRepository(
             Rail.Kind.USDT -> target(quote.from, fromWallet, 0)
             Rail.Kind.GAS -> throw ConvertException(ConvertException.Reason.UNAVAILABLE) // only ever bought
         }
-        val o = p.create(quote, payout, refund).copy(quote = quote, fromWallet = fromWallet, toWallet = toWallet, payout = payout, refund = refund, status = Status.AWAITING, payin = null, maybePaid = false)
+        val o = p.create(quote, payout, refund).copy(quote = quote, fromWallet = fromWallet, toWallet = toWallet, payout = payout, refund = refund, status = Status.AWAITING, payin = null, maybePaid = false, payoutTx = if (quote.to.kind == Rail.Kind.LIGHTNING) hash(payout) else null)
         // The provider's answer is checked before it is kept: the quoted amount, an id safe in a route, never an order already here.
         if (o.depositAmount != quote.send || !ID.matches(o.id) || order(o.id) != null) throw ConvertException(ConvertException.Reason.MISMATCH)
         if (quote.from.kind == Rail.Kind.LIGHTNING) Bolt11.requireAmount(o.deposit, o.depositAmount * 1000, slackMsat = 999)
@@ -266,7 +285,7 @@ class ConvertRepository(
     }
 
     /** A sped-up (replaced) deposit keeps its order. */
-    fun replaced(txid: String, newTxid: String) { byPayin(txid)?.let { o -> store.update(o.id) { it.copy(payin = newTxid) } } }
+    fun replaced(txid: String, newTxid: String) { orders.value.firstOrNull { it.payin == txid }?.let { o -> store.update(o.id) { it.copy(payin = newTxid) } } }
 
     /** Drops an order nobody paid (the user backed out of its review); the provider lets it expire. */
     fun abandon(id: String) { if (!paying.isLocked) store.removeUnpaid(id) }
@@ -286,7 +305,15 @@ class ConvertRepository(
     /** The provider's side of [fresh] onto the saved order; a paid order that leaves its way is announced. */
     private fun merge(id: String, fresh: ConvertOrder) {
         val before = order(id) ?: return
-        val now = store.update(id) { it.copy(status = fresh.status, received = fresh.received ?: it.received, payoutTx = fresh.payoutTx ?: it.payoutTx, expiresAt = fresh.expiresAt) } ?: return
+        val now = store.update(id) {
+            it.copy(
+                status = fresh.status, received = fresh.received ?: it.received, expiresAt = fresh.expiresAt,
+                // Our invoice's own hash is the one the wallet lists it by, whatever the provider calls that payment.
+                payoutTx = if (it.quote.to.kind == Rail.Kind.LIGHTNING) it.payoutTx else fresh.payoutTx ?: it.payoutTx,
+                // Delivered, so it was paid, even if the app was closed before the payment ended.
+                payin = it.payin ?: if (fresh.status == Status.DONE && it.maybePaid && it.quote.from.kind == Rail.Kind.LIGHTNING) hash(it.deposit) else null,
+            )
+        } ?: return
         if (now.status == before.status) return
         Trail.add("convert", now.status.name)
         if (now.status == Status.DONE) Perf.record("convert", mapOf("provider" to now.quote.provider, "pair" to "${now.quote.from.key}>${now.quote.to.key}", "ms" to System.currentTimeMillis() - now.createdAt))
@@ -295,6 +322,8 @@ class ConvertRepository(
         if (now.status == Status.DONE) refreshWallet(now.quote.to, now.toWallet)
         if (now.status == Status.REFUNDED) refreshWallet(now.quote.from, now.fromWallet)
     }
+
+    private fun hash(invoice: String) = runCatching { Bolt11.decode(invoice).paymentHash }.getOrNull()
 
     private fun refreshWallet(rail: Rail, id: String?) = scope.launch {
         when (rail.kind) {
@@ -336,6 +365,7 @@ class ConvertRepository(
     private companion object {
         /** What a deposit gets to reach the network before its order runs out: a late one only comes back, less its fees. */
         const val SEND_MS = 10_000L
+        const val LIMITS_MS = 10 * 60_000L
         const val CLAIM_POLL_MS = 2_000L
         /** A payout invoice outlives the slowest deposit: an onchain one can take hours to confirm. */
         const val INVOICE_SECS = 24 * 3600L

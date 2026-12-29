@@ -2,6 +2,7 @@
 
 package io.lawallet.wallet.ui.screens
 
+import io.lawallet.wallet.ui.components.ProviderLine
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import io.lawallet.wallet.core.convert.Rail
@@ -316,6 +317,7 @@ internal fun usdtError(e: Throwable?, n: TokenNetwork): String? = when {
         TokenException.Reason.NO_FEE -> stringResource(R.string.usdt_transfers_none, n.native)
         TokenException.Reason.BAD_ADDRESS -> stringResource(R.string.usdt_send_invalid, n.label)
         TokenException.Reason.SELF -> stringResource(R.string.usdt_send_self)
+        TokenException.Reason.NOT_SENT -> stringResource(R.string.usdt_err_notSent)
         TokenException.Reason.REJECTED -> stringResource(R.string.usdt_err_rejected, e.message ?: "")
         TokenException.Reason.RPC -> stringResource(R.string.usdt_err_offline, n.label)
     }
@@ -643,8 +645,13 @@ internal fun RemoveUsdtDialog(w: TokenWallet, onDismiss: () -> Unit, onConfirm: 
 @Composable
 internal fun TokenTxRow(tx: TokenTx, n: TokenNetwork, onClick: () -> Unit) {
     val color = when { tx.state == TxState.FAILED -> Lw.Danger; tx.incoming -> Lw.Success; else -> Lw.Text }
+    val c = LocalContainer.current
+    val converts by c.convert.orders.collectAsState()
+    val convert = remember(converts, tx.txid) { c.convert.byTx(tx.txid) }
+    val into = tx.incoming || tx.topUp
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 12.dp).testTag(if (tx.topUp) "usdt-topup-row" else "usdt-tx-row"), verticalAlignment = Alignment.CenterVertically) {
-        IconDisc(
+        if (convert != null && tx.state == TxState.CONFIRMED) RailMark(convert.across(into), 36)
+        else IconDisc(
             when {
                 tx.state == TxState.PENDING -> L.drawable.lucide_ic_clock; tx.state == TxState.FAILED -> L.drawable.lucide_ic_x
                 tx.topUp -> L.drawable.lucide_ic_battery_plus; tx.incoming -> L.drawable.lucide_ic_arrow_down_right; else -> L.drawable.lucide_ic_arrow_up_right
@@ -653,13 +660,14 @@ internal fun TokenTxRow(tx: TokenTx, n: TokenNetwork, onClick: () -> Unit) {
         )
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Txt(txTitle(tx, n), size = 15.sp, weight = FontWeight.Medium, maxLines = 1)
+            Txt(convert?.let { convertTitle(it, into) } ?: txTitle(tx, n), size = 15.sp, weight = FontWeight.Medium, maxLines = 1)
             val `when` = when (tx.state) {
                 TxState.PENDING -> stringResource(R.string.usdt_tx_pending)
                 TxState.FAILED -> stringResource(R.string.usdt_tx_failed)
                 TxState.CONFIRMED -> DateUtils.getRelativeTimeSpanString(tx.time, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS).toString()
             }
-            Txt(listOfNotNull(tx.counterpart.takeIf { it.isNotEmpty() }?.let(::short), `when`).joinToString(" · "), size = 12.sp, color = Lw.Text3, maxLines = 1)
+            if (convert != null) ProviderLine(convert.quote.provider, convertLine(convert, into) + " · " + `when`, 12.sp, Lw.Text3)
+            else Txt(listOfNotNull(tx.counterpart.takeIf { it.isNotEmpty() }?.let(::short), `when`).joinToString(" · "), size = 12.sp, color = Lw.Text3, maxLines = 1)
         }
         Spacer(Modifier.width(8.dp))
         val figure = tx.native?.toBigIntegerOrNull()?.let { (if (tx.topUp) "+" else "−") + n.formatNative(it.abs()) + " " + n.native } ?: ((if (tx.incoming) "+" else "−") + Usdt.format(kotlin.math.abs(tx.amount)))

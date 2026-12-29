@@ -1,5 +1,13 @@
 package io.lawallet.wallet.ui.flows
 
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.test.performTouchInput
+import io.lawallet.wallet.core.token.TokenNetwork
+import io.lawallet.wallet.core.convert.Rail
+import io.lawallet.wallet.core.convert.Trust
+import io.lawallet.wallet.testing.FakeConvertProvider
 import android.hardware.biometrics.BiometricManager
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -70,18 +78,55 @@ class SettingsFlowTest : FlowTest() {
         // The instance has this one off: not the user's to switch on.
         tag("provider-fixedfloat").assertDoesNotExist()
         assertEquals(listOf("nearintents", "bitcoinvn", "satora", "cow"), on())
-        tag("provider-bitcoinvn").performClick()
+        tag("provider-bitcoinvn-switch").performClick()
         waitUntil { on() == listOf("nearintents", "satora", "cow") }
         shot("settings_swap_providers")
         assertEquals("kept", setOf("bitcoinvn"), io.lawallet.wallet.core.store.Prefs(context).swapProvidersOff.value)
-        listOf("nearintents", "satora", "cow").forEach { tag("provider-$it").performClick() }
+        listOf("nearintents", "satora", "cow").forEach { tag("provider-$it-switch").performClick() }
         waitForTag("providers-all-off")
         assertTrue(on().isEmpty())
-        tag("provider-satora").performClick()
+        tag("provider-satora-switch").performClick()
         waitUntil { on() == listOf("satora") && !tagged("providers-all-off") }
     }
     @Test fun swapProvidersEnglish() = swapProviders()
     @Config(qualifiers = "+es") @Test fun swapProvidersSpanish() = swapProviders()
+
+    /** Each service tells what it is; the next is a swipe or a tap on its mark away. */
+    private fun serviceInfo() {
+        val fakes = listOf("nearintents", "bitcoinvn", "exolix").map { FakeConvertProvider(it, lightning = it != "nearintents") } + FakeConvertProvider("satora", Trust.ATOMIC, pairs = { from, to -> from == Rail.Lightning && to.network == TokenNetwork.POLYGON })
+        c.convert.providers = fakes
+        openSettings()
+        tag("settings-swap-providers").performScrollTo().performClick()
+        waitForTag("provider-satora")
+        tag("provider-satora").performClick()
+        waitForTag("service-satora")
+        tag("service-trustless-satora").assertExists()
+        // The least it takes, as it says it.
+        tag("service-to-satora-usdt-polygon").performScrollTo()
+        waitUntil { rule.onAllNodesWithText("356 sats", substring = true, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        tag("service-satora").performTouchInput { swipeDown() }
+        waitUntil { !textShown(str(R.string.service_checking)) }
+        shot("service_atomic")
+        // Another by its mark, then the next by a swipe.
+        tag("service-tab-nearintents").performClick()
+        waitForTag("service-trusted-nearintents")
+        waitUntil { !tagged("service-satora") }
+        tag("service-from-nearintents-usdt-tron").performScrollTo().performClick()
+        waitForTag("service-to-nearintents-onchain")
+        tag("service-to-nearintents-usdt-tron").assertDoesNotExist()
+        tag("service-pager").performTouchInput { swipeLeft() }
+        waitForTag("service-trusted-bitcoinvn")
+        waitUntil { !tagged("service-nearintents") }
+        waitUntil { !textShown(str(R.string.service_checking)) }
+        shot("service_exchange")
+        // Off: it isn't asked anything any more.
+        tag("service-switch-bitcoinvn").performScrollTo().performClick()
+        waitUntil { "bitcoinvn" in c.prefs.swapProvidersOff.value }
+        tag("header-back").performClick()
+        waitForTag("provider-bitcoinvn")
+    }
+    @Test fun serviceInfoEnglish() = serviceInfo()
+    @Config(qualifiers = "+es") @Test fun serviceInfoSpanish() = serviceInfo()
 
     @Test fun paymentToggles() {
         openSettings()

@@ -135,6 +135,7 @@ import io.lawallet.wallet.ui.components.Spinner
 import io.lawallet.wallet.ui.components.Txt
 import io.lawallet.wallet.ui.components.copyToClipboard
 import io.lawallet.wallet.ui.components.keypadDisplay
+import io.lawallet.wallet.ui.components.PendingCard
 import io.lawallet.wallet.ui.components.providerName
 import io.lawallet.wallet.ui.components.toastError
 import io.lawallet.wallet.ui.goHome
@@ -1067,30 +1068,10 @@ private suspend fun openReceipt(context: Context, c: io.lawallet.wallet.app.AppC
 /** A cash-out still moving, pinned above Home's activity until the pesos land. */
 @Composable
 internal fun PendingSwapCard(swap: Swap, onClick: () -> Unit) {
-    val c = LocalContainer.current
-    val tone = LocalTone.current
-    val icon = c.swaps.recipientFor(swap.destination)?.account?.icon
-    val sweep = rememberInfiniteTransition(label = "pending").animateFloat(-0.3f, 1.3f, infiniteRepeatable(tween(1600, easing = LinearEasing)), label = "sweep")
-    Column(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).glass(LwShape.Control, GlassLevel.Regular, tint = tone.base.copy(alpha = 0.06f))
-            .clickable(onClick = onClick).testTag("pending-swap"),
-    ) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            BankAvatar(icon, badge = true)
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Txt(swap.holderName ?: stringResource(R.string.swap_bankAccount), size = 14.sp, weight = FontWeight.Medium, maxLines = 1)
-                Txt(listOfNotNull(stringResource(R.string.cashOut_status_PENDING), providerName(swap.provider), stringResource(R.string.swap_onchain).takeIf { swap.onchain }, "USDT".takeIf { swap.usdt }).joinToString(" · "), size = 12.sp, color = Lw.Text3, maxLines = 1)
-            }
-            Column(horizontalAlignment = Alignment.End) {
-                Txt("ARS ${ars(swap.amountArs)}", size = 14.sp, weight = FontWeight.SemiBold)
-                Txt("−" + paidText(swap), size = 12.sp, color = Lw.Text3)
-            }
-        }
-        // A light sweeping along the bottom edge: still on its way.
-        Box(Modifier.fillMaxWidth().height(2.dp).drawBehind {
-            val x = sweep.value * size.width
-            drawRect(androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(Color.Transparent, tone.base, Color.Transparent), startX = x - size.width * 0.25f, endX = x + size.width * 0.25f))
-        })
-    }
+    val icon = LocalContainer.current.swaps.recipientFor(swap.destination)?.account?.icon
+    PendingCard(
+        swap.holderName ?: stringResource(R.string.swap_bankAccount),
+        listOfNotNull(stringResource(R.string.cashOut_status_PENDING), providerName(swap.provider), stringResource(R.string.swap_onchain).takeIf { swap.onchain }, "USDT".takeIf { swap.usdt }).joinToString(" · "),
+        "ARS ${ars(swap.amountArs)}", paidText(swap), onClick, Modifier.testTag("pending-swap"),
+    ) { BankAvatar(icon, badge = true) }
 }

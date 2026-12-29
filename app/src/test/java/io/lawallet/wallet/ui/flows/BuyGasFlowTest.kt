@@ -18,7 +18,7 @@ import io.lawallet.wallet.ui.R0
 import io.lawallet.wallet.ui.screens.HomePager
 import io.lawallet.wallet.ui.screens.USDT
 import io.lawallet.wallet.ui.screens.gasFloor
-import io.lawallet.wallet.ui.screens.gasFor
+import io.lawallet.wallet.core.convert.gasFor
 import io.lawallet.wallet.ui.screens.gasPacks
 import io.lawallet.wallet.ui.screens.transfersFor
 import kotlinx.coroutines.cancel

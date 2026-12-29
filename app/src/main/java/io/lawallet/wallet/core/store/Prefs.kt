@@ -136,6 +136,11 @@ class Prefs(context: Context) {
         _swapProvidersOff.value = s; sp.edit { putStringSet("swap-providers-off", s) }
     }
 
+    /** The wallets Home rested on, the last first (`usdt-polygon|id`): a swap offers to land in the one before. */
+    var recentWallets: List<String>
+        get() = sp.getString("recent-wallets", null)?.split('\n').orEmpty()
+        set(v) = sp.edit { putString("recent-wallets", v.joinToString("\n")) }
+
     private val _bgListener = MutableStateFlow(sp.getBoolean("bg-listener", true))
     val backgroundListener: StateFlow<Boolean> = _bgListener
     fun setBackgroundListener(v: Boolean) { _bgListener.value = v; sp.edit { putBoolean("bg-listener", v) } }

@@ -1,5 +1,6 @@
 package io.lawallet.wallet.ui
 
+import io.lawallet.wallet.ui.screens.ServiceScreen
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import io.lawallet.wallet.ui.theme.LwShape
@@ -222,6 +223,8 @@ object R0 {
     const val CURRENCIES = "settings/currencies"
     const val PAYMENTS = "settings/payments"
     const val SWAP_PROVIDERS = "settings/swap-providers"
+    const val SWAP_PROVIDER = "$SWAP_PROVIDERS/{id}"
+    fun swapProvider(id: String) = "$SWAP_PROVIDERS/$id"
     const val INSTANCE = "settings/instance"
     const val DIAGNOSTICS = "settings/diagnostics"
     const val UPDATES = "settings/updates"
@@ -620,6 +623,7 @@ private fun AppNavHost(container: AppContainer, loggedIn: Boolean) {
                 screen(R0.CURRENCIES) { CurrenciesScreen() }
                 screen(R0.PAYMENTS) { PaymentsScreen() }
                 screen(R0.SWAP_PROVIDERS) { SwapProvidersScreen() }
+                screen(R0.SWAP_PROVIDER) { ServiceScreen(it.arguments?.getString("id").orEmpty()) }
                 screen(R0.INSTANCE) { InstanceScreen() }
                 screen(R0.DIAGNOSTICS) { DiagnosticsScreen() }
                 screen(R0.UPDATES) { UpdatesScreen() }
@@ -704,7 +708,7 @@ private fun CrashReportDialog() {
 internal fun toneOf(route: String?, args: android.os.Bundle? = null): Tone = when {
     route == null -> Tone.Lightning
     route.startsWith("onchain/") || route == R0.ONCHAIN_SETTINGS || route == R0.RECEIVE_ONCHAIN -> Tone.Bitcoin
-    route.startsWith("usdt/") || route == R0.USDT_SETTINGS || route == R0.SWAP_PROVIDERS || route.startsWith("convert") -> Tone.Tether
+    route.startsWith("usdt/") || route == R0.USDT_SETTINGS || route.startsWith(R0.SWAP_PROVIDERS) || route.startsWith("convert") -> Tone.Tether
     route.startsWith("cashout/") -> Tone.Bank
     route == R0.SCAN -> PAGE_TONES[HomePager.page]
     route.startsWith("ticker/") -> when (args?.getString("asset")) {

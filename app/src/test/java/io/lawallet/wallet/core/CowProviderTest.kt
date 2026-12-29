@@ -35,6 +35,7 @@ import okhttp3.mockwebserver.RecordedRequest
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
@@ -60,6 +61,8 @@ class CowProviderTest {
     /** POL a dollar buys. */
     private var rate = 18L
     private var nonce = 9L
+    /** The transaction that filled the order, once it is known. */
+    private var trade: String? = null
 
     private val base get() = server.url("/").toString().trimEnd('/')
     private val cow get() = CowProvider(http, base, { now }, { _, _ -> word(BigInteger.valueOf(nonce)) }) { address, hash -> assertEquals(me, address); TokenKeys.sign(hash, key) }
@@ -87,8 +90,10 @@ class CowProviderTest {
                         MockResponse().setResponseCode(201).setBody("\"$uid\"")
                     }
                     path.startsWith("/api/v1/orders/") -> path.substringAfterLast('/').let { uid -> book[uid]?.let { ok("""{"uid":"$uid","status":"$it","executedBuyAmount":"2951234567890123456"}""") } ?: no("NotFound", 404) }
+                    path == "/api/v1/trades" -> ok(if (trade == null) "[]" else """[{"orderUid":"${request.requestUrl!!.queryParameter("orderUid")}","txHash":"$trade"}]""")
                     path == "/quote" -> request.requestUrl!!.let { u ->
                         // Satora: 500 micro-USDT a sat, from 356 sats up.
+                        if ((u.queryParameter("target_amount")?.toLong() ?: 1_000_000) < 50_000) return MockResponse().setResponseCode(400).setBody("""{"error":"Requested amount exceeds available DEX liquidity at a fair price; try a smaller amount"}""")
                         val sats = u.queryParameter("source_amount")?.toLong() ?: (u.queryParameter("target_amount")!!.toLong() + 499) / 500
                         ok("""{"protocol_fee":1,"network_fee":4,"min_amount":356,"max_amount":10000000,"net_source_amount":"$sats","net_target_amount":"${u.queryParameter("target_amount") ?: (sats * 500)}"}""")
                     }
@@ -145,6 +150,9 @@ class CowProviderTest {
         assertEquals(Status.EXCHANGING, cow.status(paid).status)
         book[o.id] = "fulfilled"
         assertEquals(Status.DONE to 2_951_234L, cow.status(paid).let { it.status to it.received })
+        assertNull("done all the same without its transaction", cow.status(paid).payoutTx)
+        trade = "0x" + "ab".repeat(32)
+        assertEquals(trade, cow.status(paid).payoutTx)
         book[o.id] = "expired"
         assertEquals(Status.EXPIRED, cow.status(paid).status)
     }

@@ -48,7 +48,13 @@ class SatoraProvider(
     override suspend fun quote(from: Rail, to: Rail, amount: Long, receiving: Boolean): ConvertQuote {
         if (from == Rail.Lightning && to == Rail.gas(TokenNetwork.POLYGON)) return gas(amount, receiving)
         if (from != Rail.Lightning || to != DOLLARS) throw ConvertException(Reason.UNAVAILABLE)
-        val q = api.call("/quote?source_chain=Lightning&source_token=btc&target_chain=$CHAIN&target_token=$USDT&" + (if (receiving) "target_amount=" else "source_amount=") + amount)
+        suspend fun ask(amount: String) = api.call("/quote?source_chain=Lightning&source_token=btc&target_chain=$CHAIN&target_token=$USDT&$amount")
+        val q = if (!receiving) ask("source_amount=$amount") else try { ask("target_amount=$amount") } catch (e: ConvertException) {
+            // It has no price for a few cents, and doesn't say they are too few: a price it does have tells.
+            val p = ask("source_amount=$PROBE")
+            val few = reading(Reason.UNAVAILABLE) { ConvertException(Reason.TOO_SMALL, p.str("min_amount").toLong(), p.str("max_amount").toLong()).takeIf { amount * PROBE / p.str("net_target_amount").toLong() < it.min!! } }
+            throw few ?: e
+        }
         return reading(Reason.UNAVAILABLE) {
             val send = q.str("net_source_amount").toLong()
             val receive = q.str("net_target_amount").toLong()
@@ -126,7 +132,7 @@ class SatoraProvider(
         val moving = order.copy(status = Status.SENDING)
         if (uid.isNotEmpty()) {
             val (status, got) = cow.follow(uid, body, until.toLong())
-            return when (status) { Status.DONE -> order.copy(status = status, received = got); Status.EXPIRED -> moving.copy(token = keys); else -> moving }
+            return when (status) { Status.DONE -> order.copy(status = status, received = got, payoutTx = cow.filled(uid)); Status.EXPIRED -> moving.copy(token = keys); else -> moving }
         }
         if (now() > order.createdAt + GAS_MS) return order.copy(status = Status.FAILED)
         val all = least(order.quote.dollars)
@@ -190,6 +196,7 @@ class SatoraProvider(
         private const val QUOTE_MS = 60_000L
         private const val PAY_MS = 10 * 60_000L
         private const val CLAIM_MS = 5 * 60_000L
+        private const val PROBE = 1_000L
         private const val SLIP_PCT = 3
 
         private val STATUS = mapOf(

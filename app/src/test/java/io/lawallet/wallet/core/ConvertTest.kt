@@ -1,5 +1,7 @@
 package io.lawallet.wallet.core
 
+import io.lawallet.wallet.ui.screens.likelyTo
+import io.lawallet.wallet.core.convert.txUrl
 import io.lawallet.wallet.core.convert.ConvertOrder
 import io.lawallet.wallet.core.convert.ConvertOrder.Status
 import io.lawallet.wallet.core.convert.ConvertQuote
@@ -105,5 +107,38 @@ class ConvertTest {
         assertEquals(900_000L, betterBy(a, a.copy(receive = 19_700_000), false))
         assertEquals("under half a percent isn't worth the move", 0L, betterBy(a, a.copy(receive = 18_890_000), false))
         assertEquals(500L, betterBy(a, a.copy(send = 19_500), true))
+    }
+
+    @Test fun anOrderIsFoundByEitherOfItsTransactionsAndFollowedAtItsProvider() {
+        val q = ConvertQuote("cow", Rail.usdt(TokenNetwork.POLYGON), Rail.gas(TokenNetwork.POLYGON), 1, 1, 0, 0, true, 0, 1, Trust.ATOMIC)
+        val o = ConvertOrder("0x1", q, "", 1, 0, payin = "AB12", payoutTx = "0xcd34")
+        listOf("ab12", "0xAB12", "cd34", "0xCD34").forEach { assertTrue(it, o.moved(it)) }
+        listOf("", "0x", "ab1").forEach { assertFalse(it, o.moved(it)) }
+        assertFalse("a payment whose hash isn't known matches nothing", o.copy(payin = "", payoutTx = null).moved(""))
+        assertEquals("https://explorer.cow.fi/pol/orders/0x1", o.page)
+        assertNull(o.copy(quote = q.copy(provider = "changelly")).page)
+        assertEquals("https://mempool.space/tx/ab", Rail.Onchain.txUrl("ab"))
+        assertEquals("https://polygonscan.com/tx/ab", q.to.txUrl("ab"))
+        assertNull(Rail.Lightning.txUrl("ab"))
+    }
+
+    @Test fun aSwapGoesWhereTheLastOneWent() {
+        val ln = ConvertSide(Rail.Lightning, null, "Lightning", null)
+        val btc = ConvertSide(Rail.Onchain, "b", "Savings", null)
+        val pol = ConvertSide(Rail.usdt(TokenNetwork.POLYGON), "p", "Polygon", null)
+        val tron = ConvertSide(Rail.usdt(TokenNetwork.TRON), "t", "Tron", null)
+        val all = listOf(ln, btc, pol, tron)
+        fun swap(a: ConvertSide, b: ConvertSide, paid: Boolean = true) = ConvertOrder("x", ConvertQuote("cow", a.rail, b.rail, 1, 1, 0, 0, true, 0, 1, Trust.ATOMIC), "d", 1, 0, fromWallet = a.walletId, toWallet = b.walletId, payin = "tx".takeIf { paid })
+        // Nothing to go by: the other asset.
+        assertEquals(pol, likelyTo(ln, all, emptyList(), emptyList()))
+        assertEquals(ln, likelyTo(pol, all, emptyList(), emptyList()))
+        // The wallet used before this one, never itself nor one that is gone.
+        assertEquals(btc, likelyTo(ln, all, emptyList(), listOf(ln.key, "usdt-tron|gone", btc.key, pol.key)))
+        // The last swap from here says more, then the last one into here. One nobody paid says nothing.
+        assertEquals(tron, likelyTo(ln, all, listOf(swap(ln, btc, paid = false), swap(pol, ln), swap(ln, tron), swap(ln, pol)), listOf(btc.key)))
+        assertEquals(tron, likelyTo(btc, all, listOf(swap(tron, btc)), listOf(ln.key)))
+        // Gas bought isn't a swap to repeat, and a wallet since deleted can't be landed in.
+        assertEquals(btc, likelyTo(ln, all, listOf(swap(ln, ConvertSide(Rail.gas(TokenNetwork.POLYGON), "p", "", null)), swap(ln, tron.copy(walletId = "gone"))), listOf(btc.key)))
+        assertNull(likelyTo(ln, listOf(ln), emptyList(), emptyList()))
     }
 }

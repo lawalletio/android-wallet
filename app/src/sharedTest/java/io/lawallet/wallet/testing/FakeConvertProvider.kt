@@ -113,7 +113,7 @@ class FakeConvertProvider(
         tokens += order.token
         val s = statuses[order.id] ?: order.status
         val done = s == ConvertOrder.Status.DONE
-        return order.copy(status = s, received = order.quote.receive.takeIf { done }, payoutTx = "fake-payout".takeIf { done })
+        return order.copy(status = s, received = order.quote.receive.takeIf { done }, payoutTx = payoutOf(order.id).takeIf { done })
     }
 
     override suspend fun resolve(order: ConvertOrder, refundTo: String?): ConvertOrder {
@@ -123,6 +123,9 @@ class FakeConvertProvider(
     }
 
     companion object {
+        /** The transaction that pays out order [id], as each network's explorer writes one. */
+        fun payoutOf(id: String) = "fa" + id.filter(Char::isDigit).padStart(62, '0')
+
         /** BIP-173's example address, and two made-up ones: nobody's deposit. */
         const val ONCHAIN_DEPOSIT = "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4"
         const val TRON_DEPOSIT = "TLa2f6VPqDgRE67v1736s7bJ8Ray5wYjU7"

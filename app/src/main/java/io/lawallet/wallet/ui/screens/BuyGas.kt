@@ -1,5 +1,6 @@
 package io.lawallet.wallet.ui.screens
 
+import io.lawallet.wallet.ui.components.ProviderLogo
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -42,6 +43,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.lawallet.wallet.app.UsdtSends
 import io.lawallet.wallet.R
 import io.lawallet.wallet.app.FlowStore
 import io.lawallet.wallet.app.TokenWallet
@@ -49,6 +51,7 @@ import io.lawallet.wallet.core.convert.ConvertException
 import io.lawallet.wallet.core.convert.ConvertQuote
 import io.lawallet.wallet.core.convert.Rail
 import io.lawallet.wallet.core.convert.Trust
+import io.lawallet.wallet.core.convert.gasFor
 import io.lawallet.wallet.core.convert.gasUnits
 import io.lawallet.wallet.core.fx.Rates
 import io.lawallet.wallet.core.token.FeeModel
@@ -112,10 +115,6 @@ internal fun gasPacks(each: Double?, floor: Long): List<GasPack> {
     return if (packs.size == PACKS.size) packs else listOf(GasPack(null, floor)) + packs
 }
 
-/** The fee coin [transfers] take, in millionths, with room for the fee to rise a little before it lands. */
-internal fun gasFor(n: TokenNetwork, transfers: Int, fees: FeeModel): Long =
-    (fees.perTransfer * BigInteger.valueOf(transfers * 103L) / BigInteger.valueOf(100) / n.gasUnits(1)).toLong() + 1
-
 /** [min] of what [rail] pays with, in micro-dollars rounded up to the cent; with room for the rate to move on Lightning. */
 internal fun gasFloor(rail: Rail, min: Long, rates: Rates?): Long? {
     val micro = if (rail.kind == Rail.Kind.USDT) min else rates?.get("USD")?.let { (min / 1e8 * it * 1e6 * 1.02).toLong() } ?: return null
@@ -133,7 +132,7 @@ internal fun transfersFor(units: BigInteger, fees: FeeModel?): Long? {
 
 private const val CENT = 10_000L
 /** The provider a wallet pays with a signature alone, no network fee of its own. */
-private const val SIGNED = "cow"
+private const val SIGNED = UsdtSends.SIGNED
 
 private fun count(n: Long) = NumberFormat.getIntegerInstance().format(n)
 
@@ -323,6 +322,8 @@ fun BuyGasScreen(id: String) {
                 // Dollars in against dollars out, at the market's price of the coin.
                 price?.let { p -> worth(payer.rail, best.send)?.let { 1 - (best.receive * p + best.extra) / it } }?.let { KeyValueRow(stringResource(R.string.convert_cost), "") { Txt(stringResource(R.string.convert_costPct, pct(it)), size = 14.sp, color = if (it > COSTLY) Lw.Warning else Lw.Text) } }
                 Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { offers = true }.testTag("gas-via"), verticalAlignment = Alignment.CenterVertically) {
+                    ProviderLogo(best.provider, 18.dp)
+                    Spacer(Modifier.width(6.dp))
                     val via = stringResource(R.string.convert_viaEta, providerName(best.provider), best.etaMinutes)
                     MutedText(if (good.size > 1 && best == good.first()) "${stringResource(R.string.convert_bestOf, good.size)} · $via" else via, Modifier.weight(1f), size = 13.sp)
                     LwIcon(L.drawable.lucide_ic_info, Modifier.padding(start = 4.dp), size = 14.dp, tint = Lw.Text3)
@@ -338,7 +339,7 @@ fun BuyGasScreen(id: String) {
     }
     if (offers && best != null) LwBottomSheet({ offers = false }, "gas-offers") {
         MonoLabel(stringResource(R.string.convert_offers), Modifier.padding(start = 20.dp, top = 12.dp, bottom = 4.dp))
-        Offers(good, best.provider, receiving = false, enabled = !paying) { offers = false; provider = it.provider.takeIf { p -> p != good.first().provider } }
+        Offers(good, best.provider, receiving = false, enabled = !paying, onInfo = { offers = false; nav.navigate(R0.swapProvider(it)) }) { offers = false; provider = it.provider.takeIf { p -> p != good.first().provider } }
         // Who holds the money meanwhile, and how it comes back if it fails.
         Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Note(L.drawable.lucide_ic_info, stringResource(trustBody(best.trust), providerName(best.provider)), Lw.Text2)

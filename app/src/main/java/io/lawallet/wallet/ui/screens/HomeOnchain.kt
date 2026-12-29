@@ -530,8 +530,8 @@ private fun OnchainActivity(sheet: ActivitySheet, w: OnchainWallet, txs: List<On
     }
     // Swaps to or from it too.
     val converts = pendingConverts(Rail.Kind.ONCHAIN, w.id)
-    val hidden = remember(pinned, payins, converts) { (pinned.mapNotNull { payins[it.id]?.txid } + converts.mapNotNull { it.payin }).toSet() }
-    val pending = remember(txs, tip, hidden) { txs.filter { confirming(it) && it.txid !in hidden } }
+    val hidden = remember(pinned, payins) { pinned.mapNotNull { payins[it.id]?.txid }.toSet() }
+    val pending = remember(txs, tip, hidden, converts) { txs.filter { confirming(it) && it.txid !in hidden && converts.none { o -> o.moved(it.txid) } } }
     val done = remember(txs, tip) { txs.filterNot(::confirming).map { it.toTx() } }
     val rows = remember(done) { activityRows(done, months = true) { true } }
     val paging = remember { ActivityPaging().apply { hasMore = false } }
@@ -548,7 +548,7 @@ private fun OnchainActivity(sheet: ActivitySheet, w: OnchainWallet, txs: List<On
                     items(pending.size, key = { "p:" + pending[it].txid }) { i -> PendingRow(pending[i], pending[i].confirmations(tip), current) { nav.navigate(R0.onchainTx(w.id, pending[i].txid)) } }
                 }
                 // A cash-out's tx opens its order (where the pesos went); the tx is a tap away from there.
-                if (done.isNotEmpty()) activityList(rows, done, labels, paging) { t -> nav.navigate(c.swaps.byHash(t.paymentHash)?.let { R0.cashOutOrder(it.id) } ?: c.convert.byPayin(t.paymentHash)?.let { R0.convertOrder(it.id) } ?: R0.onchainTx(w.id, t.paymentHash)) }
+                if (done.isNotEmpty()) activityList(rows, done, labels, paging) { t -> nav.navigate(c.swaps.byHash(t.paymentHash)?.let { R0.cashOutOrder(it.id) } ?: c.convert.byTx(t.paymentHash)?.let { R0.convertOrder(it.id) } ?: R0.onchainTx(w.id, t.paymentHash)) }
             }
         }
     }

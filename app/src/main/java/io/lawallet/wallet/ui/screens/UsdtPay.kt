@@ -37,6 +37,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -48,6 +49,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -58,6 +60,8 @@ import io.lawallet.wallet.R
 import io.lawallet.wallet.app.FlowStore
 import io.lawallet.wallet.app.TokenState
 import io.lawallet.wallet.app.TokenWallet
+import io.lawallet.wallet.app.UsdtPlan
+import io.lawallet.wallet.app.Way
 import io.lawallet.wallet.core.fx.Currencies
 import io.lawallet.wallet.core.api.BankAccount
 import io.lawallet.wallet.core.ln.BankDestination
@@ -68,6 +72,7 @@ import io.lawallet.wallet.core.token.Family
 import io.lawallet.wallet.core.token.Quote
 import io.lawallet.wallet.core.token.TokenNetwork
 import io.lawallet.wallet.core.token.TokenTarget
+import io.lawallet.wallet.core.token.TokenTx
 import io.lawallet.wallet.core.token.TxState
 import io.lawallet.wallet.core.token.Usdt
 import io.lawallet.wallet.core.token.formatNative
@@ -102,6 +107,7 @@ import io.lawallet.wallet.ui.components.SwipeButton
 import io.lawallet.wallet.ui.components.Txt
 import io.lawallet.wallet.ui.components.copyToClipboard
 import io.lawallet.wallet.ui.components.keypadDisplay
+import io.lawallet.wallet.ui.components.providerName
 import io.lawallet.wallet.ui.components.shareText
 import io.lawallet.wallet.ui.theme.GlassLevel
 import io.lawallet.wallet.ui.theme.Lw
@@ -113,6 +119,7 @@ import java.math.BigDecimal
 import java.math.RoundingMode
 import java.text.DateFormat
 import java.util.Date
+import kotlinx.coroutines.CancellationException
 import com.composables.icons.lucide.R as L
 
 /*
@@ -121,6 +128,10 @@ import com.composables.icons.lucide.R as L
  */
 
 internal fun nativeText(w: TokenWallet, units: java.math.BigInteger) = w.network.formatNative(units) + " " + w.network.native
+
+/** What a transfer cost its sender: nothing, when a service sent it. */
+@Composable
+private fun feePaid(w: TokenWallet, fee: java.math.BigInteger) = if (w.network.family == Family.EVM && fee.signum() == 0) stringResource(R.string.usdt_free) else nativeText(w, fee)
 
 // ---- receive ----------------------------------------------------------------------------------------------------
 
@@ -409,19 +420,30 @@ fun UsdtSendReviewScreen() {
     val n = w.network
     val st = states[w.id]
     // Quoted again when the fee balance changes, so a top-up landing while this screen is open unlocks the swipe.
-    val quote by produceState<Result<Quote>?>(null, w.id, s.address, s.amount, st?.native) {
-        value = runCatching { c.tokenWallets.quote(w.id, s.address, s.amount) }
-    }
     var topUp by remember { mutableStateOf(false) }
     var sent by remember { mutableStateOf(false) }
+    var tries by remember { mutableIntStateOf(0) }
+    /** The fee coin was bought, or is being. */
+    var bought by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<Throwable?>(null) }
     val send = rememberAppSend<Pair<Quote, String>> { result ->
-        val (qq, txid) = result.getOrElse { error = it; return@rememberAppSend }
+        val (qq, txid) = result.getOrElse { error = it; tries++; bought = false; return@rememberAppSend }
         sent = true
         c.flow.usdtSend = s.copy(quote = qq, txid = txid)
         nav.navigate(R0.USDT_SENT) { popUpTo(R0.HOME) }
     }
-    val q = quote?.getOrNull()
+    val plan by produceState<Result<UsdtPlan>?>(null, w.id, s.address, s.amount, st?.native, tries, send.busy) {
+        if (send.busy) return@produceState
+        while (true) {
+            value = runCatching { c.usdtSends.plan(w.id, s.address, s.amount) }.onFailure { if (it is CancellationException) throw it }
+            // Only a price for the coin goes stale.
+            delay((value?.getOrNull()?.way as? Way.TopUp)?.quote?.let { (it.expiresAt - System.currentTimeMillis() - 5_000).coerceAtLeast(5_000) } ?: return@produceState)
+        }
+    }
+    val q = plan?.getOrNull()?.quote
+    val way = plan?.getOrNull()?.way
+    val toppingUp = c.usdtSends.toppingUp.collectAsState().value == w.id
+    LaunchedEffect(toppingUp) { if (toppingUp) bought = true }
     val rates by c.rates.rates.collectAsState()
     Column(Modifier.fillMaxSize()) {
         ScreenHeader(stringResource(R.string.usdt_send_title), if (!send.busy) ({ nav.popBackStack() }) else null)
@@ -436,10 +458,25 @@ fun UsdtSendReviewScreen() {
             Column(Modifier.fillMaxWidth().card().padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 // An EVM quote is gas × max fee per gas: the most it can cost, usually less.
                 val feeText = q?.let { if (n.family == Family.EVM) stringResource(R.string.usdt_send_feeMax, n.formatNative(it.fee), n.native) else nativeText(w, it.fee) }
-                KeyValueRow(stringResource(R.string.send_networkFee), feeText ?: "…")
-                KeyValueRow(stringResource(R.string.usdt_send_feeLeft), q?.let { if (it.enough) nativeText(w, it.native - it.fee) else "—" } ?: "…")
+                KeyValueRow(stringResource(R.string.send_networkFee), if (way is Way.Free) stringResource(R.string.usdt_free) else feeText ?: "…")
+                when (way) {
+                    is Way.Free -> ViaRow(way.service.id, R.string.usdt_free_by, enabled = !send.busy)
+                    is Way.TopUp -> KeyValueRow(pluralStringResource(R.plurals.usdt_auto_gas, way.transfers, n.native, way.transfers), Usdt.format(way.quote.send) + " USDT")
+                    else -> KeyValueRow(stringResource(R.string.usdt_send_feeLeft), q?.let { if (it.enough) nativeText(w, it.native - it.fee) else "—" } ?: "…")
+                }
             }
-            if (q != null && !q.enough) {
+            if (way is Way.TopUp && send.busy) StepTimeline(
+                listOf(stringResource(R.string.usdt_auto_step_buy, n.native) to stringResource(R.string.usdt_auto_step_buy_live).takeIf { toppingUp }, stringResource(R.string.usdt_auto_step_send, Usdt.format(s.amount)) to null),
+                if (toppingUp || !bought) 0 else 1, stopped = false, failed = false,
+            )
+            else if (way is Way.Free) Note(L.drawable.lucide_ic_fuel, if (send.busy) stringResource(R.string.usdt_free_wait, providerName(way.service.id)) else stringResource(R.string.usdt_free_note, n.native, providerName(way.service.id), n.label), Lw.Text2, Modifier.testTag("usdt-send-free"))
+            else if (way is Way.TopUp) {
+                Note(L.drawable.lucide_ic_fuel, stringResource(R.string.usdt_auto_note, n.native, Usdt.format(way.quote.send)), Lw.Text2, Modifier.testTag("usdt-send-auto"))
+                if (way.heavy(s.amount)) {
+                    Note(L.drawable.lucide_ic_triangle_alert, stringResource(R.string.usdt_auto_heavy, (way.quote.send * 100 / s.amount).toInt().coerceAtLeast(1), n.native), Lw.Warning, Modifier.testTag("usdt-send-heavy"))
+                    BuyGasButton(w, Modifier.fillMaxWidth(), BtnSize.Md)
+                }
+            } else if (q != null && way == null) {
                 Row(Modifier.padding(horizontal = 6.dp).testTag("usdt-send-nofee")) {
                     LwIcon(L.drawable.lucide_ic_fuel, Modifier.padding(top = 2.dp), size = 15.dp, tint = Lw.Warning)
                     Spacer(Modifier.width(8.dp))
@@ -451,15 +488,15 @@ fun UsdtSendReviewScreen() {
                 Spacer(Modifier.width(8.dp))
                 MutedText(stringResource(R.string.usdt_send_feeNote, n.native), size = 12.sp)
             }
-            ErrorText(usdtError(error ?: quote?.exceptionOrNull(), n))
+            ErrorText(usdtError(error ?: plan?.exceptionOrNull(), n))
         }
         Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp)) {
             SwipeButton(stringResource(R.string.usdt_send_title), {
-                val qq = q ?: return@SwipeButton
+                val p = plan?.getOrNull()?.takeIf { it.way != null } ?: return@SwipeButton
                 error = null
                 // The lock's threshold is in sats: USDT counts at the going rate, and always asks when there's none.
-                send.start(Usdt.toSats(qq.amount, rates) ?: Long.MAX_VALUE) { qq to c.tokenWallets.send(w.id, qq) }
-            }, loading = send.busy, done = sent, enabled = q?.enough == true, modifier = Modifier.testTag("usdt-send-swipe"))
+                send.start(Usdt.toSats(p.quote.amount + ((p.way as? Way.TopUp)?.quote?.send ?: 0), rates) ?: Long.MAX_VALUE) { c.usdtSends.send(w.id, p) }
+            }, loading = send.busy, done = sent, enabled = way != null, modifier = Modifier.testTag("usdt-send-swipe"))
         }
     }
     if (topUp) TopUpSheet(w, st) { topUp = false }
@@ -585,13 +622,13 @@ fun UsdtSentScreen() {
     val pending = stringResource(R.string.usdt_tx_pending)
     UsdtReceipt(
         stringResource(R.string.send_summary_title), "pending", q.amount,
-        listOf(
-            stringResource(R.string.send_to) to { CopyValue(short(s.address), s.address, Modifier.testTag("usdt-sent-address")) },
-            stringResource(R.string.usdt_network) to { Value("${w.network.label} · ${w.network.standard}") },
-            stringResource(R.string.send_networkFee) to { Value(nativeText(w, q.fee)) },
-            stringResource(R.string.onchain_tx_status) to { Value(pending) },
-            stringResource(R.string.onchain_tx_id) to { CopyValue(short(s.txid), s.txid) },
-        ),
+        buildList {
+            add(stringResource(R.string.send_to) to { CopyValue(short(s.address), s.address, Modifier.testTag("usdt-sent-address")) })
+            add(stringResource(R.string.usdt_network) to { Value("${w.network.label} · ${w.network.standard}") })
+            add(stringResource(R.string.send_networkFee) to { Value(feePaid(w, q.fee)) })
+            add(stringResource(R.string.onchain_tx_status) to { Value(pending) })
+            if (!s.txid.startsWith(TokenTx.FREE)) add(stringResource(R.string.onchain_tx_id) to { CopyValue(short(s.txid), s.txid) })
+        },
         onDone = { c.flow.usdtSend = null; nav.backToUsdt(c) },
     )
 }
@@ -625,6 +662,10 @@ fun UsdtTxScreen(walletId: String, txid: String) {
             io.lawallet.wallet.ui.components.Callout(L.drawable.lucide_ic_landmark, stringResource(R.string.swap_txOrder, sw.holderName ?: stringResource(R.string.swap_bankAccount)), tone.light,
                 { nav.navigate(R0.cashOutOrder(sw.id)) }, Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("usdt-tx-swap"))
         }
+        c.convert.byTx(txid)?.let { o ->
+            Callout(L.drawable.lucide_ic_repeat, stringResource(R.string.convert_txOrder, providerName(o.quote.provider)), tone.light,
+                { nav.navigate(R0.convertOrder(o.id)) }, Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("usdt-tx-convert"))
+        }
         val statusText = stringResource(when (tx.state) { TxState.PENDING -> R.string.usdt_tx_pending; TxState.CONFIRMED -> R.string.usdt_tx_confirmed; TxState.FAILED -> R.string.usdt_tx_failed })
         val fee = tx.fee?.toBigIntegerOrNull()
         val native = tx.native?.toBigIntegerOrNull()
@@ -637,10 +678,10 @@ fun UsdtTxScreen(walletId: String, txid: String) {
                 if (tx.counterpart.isNotEmpty()) add(stringResource(if (tx.incoming) R.string.onchain_tx_address else R.string.send_to) to { CopyValue(short(tx.counterpart), tx.counterpart, Modifier.testTag("usdt-tx-address")) })
                 add(stringResource(R.string.onchain_tx_wallet) to { Value(w.name) })
                 add(stringResource(R.string.usdt_network) to { Value("${w.network.label} · ${w.network.standard}") })
-                if (!tx.incoming && fee != null) add(stringResource(R.string.send_networkFee) to { Value(nativeText(w, fee)) })
+                if (!tx.incoming && fee != null) add(stringResource(R.string.send_networkFee) to { Value(feePaid(w, fee)) })
                 add(stringResource(R.string.send_summary_time) to { Value(DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(tx.time))) })
-                if (!tx.inferred) add(stringResource(R.string.onchain_tx_id) to { CopyValue(short(tx.txid), tx.txid) })
-                if (!tx.inferred) add(stringResource(R.string.usdt_tx_explorer) to {
+                if (!tx.inferred && !tx.handed) add(stringResource(R.string.onchain_tx_id) to { CopyValue(short(tx.txid), tx.txid) })
+                if (!tx.inferred && !tx.handed) add(stringResource(R.string.usdt_tx_explorer) to {
                     Txt(
                         w.network.txUrl(tx.txid).toUri().host.orEmpty() + " ↗",
                         Modifier.clickable { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(w.network.txUrl(tx.txid)))) } }.testTag("usdt-explorer"),
@@ -649,7 +690,7 @@ fun UsdtTxScreen(walletId: String, txid: String) {
                 })
             },
             onDone = { nav.popBackStack() },
-            note = if (tx.state == TxState.FAILED && !tx.incoming) stringResource(if (tx.fee != null) R.string.usdt_tx_failedFee else R.string.usdt_tx_lost) else null,
+            note = if (tx.state == TxState.FAILED && !tx.incoming) stringResource(if (fee != null && fee.signum() > 0) R.string.usdt_tx_failedFee else R.string.usdt_tx_lost) else null,
         )
     }
 }

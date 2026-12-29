@@ -111,7 +111,7 @@ class ConvertRepositoryTest {
         val now = c.convert.order(o.id)!!
         assertEquals("fake-tx-1", now.payin)
         assertFalse(now.maybePaid)
-        assertEquals(o.id, c.convert.byPayin("fake-tx-1")?.id)
+        assertEquals(o.id, c.convert.byTx("fake-tx-1")?.id)
         // Paid: backing out no longer drops it.
         c.convert.abandon(o.id)
         assertEquals(o.id, c.convert.orders.value.single().id)
@@ -333,7 +333,10 @@ class ConvertRepositoryTest {
         assertEquals(listOf(o.id to Status.DONE), notices.map { it.id to it.status })
         val done = c.convert.order(o.id)!!
         assertEquals(o.quote.receive, done.received)
-        assertEquals("fake-payout", done.payoutTx)
+        // On Lightning it is our own invoice's hash, known from the start: what the wallet lists the payment by.
+        assertEquals(Bolt11.decode(o.payout).paymentHash, o.payoutTx)
+        assertEquals(o.payoutTx, done.payoutTx)
+        assertEquals(o.id, c.convert.byTx(done.payoutTx!!)?.id)
         // The provider only ever changes its own side of an order.
         assertEquals(o.payin, done.payin)
         assertEquals(o.payout, done.payout)
@@ -446,5 +449,24 @@ class ConvertRepositoryTest {
         assertEquals(ConvertException.Reason.EXPIRED, reason { c.convert.pay(o.id) })
         assertTrue(chain.sent.isEmpty())
         assertTrue(c.convert.order(o.id)!!.unpaid)
+    }
+
+    @Test fun aProviderTellsWhatItTakes() = runBlocking<Unit> {
+        val said = CopyOnWriteArrayList<Long>()
+        c.convert.providers = listOf(object : ConvertProvider by ff {
+            override suspend fun quote(from: Rail, to: Rail, amount: Long, receiving: Boolean): ConvertQuote {
+                said += amount
+                if (to == Rail.Onchain && amount == 1L || to.kind == Rail.Kind.GAS) throw ConvertException(ConvertException.Reason.UNAVAILABLE)
+                return ff.quote(from, to, amount, receiving)
+            }
+        })
+        val told = c.convert.limits(ff.id, Rail.Lightning, tron)!!
+        assertTrue("$told", told.first > 1 && told.last < Long.MAX_VALUE)
+        c.convert.limits(ff.id, Rail.Lightning, tron)
+        assertEquals("kept for a while", listOf(1L), said)
+        // It fails on a single sat without saying why, and still swaps.
+        assertEquals(0..Long.MAX_VALUE, c.convert.limits(ff.id, Rail.Lightning, Rail.Onchain))
+        assertNull(c.convert.limits(ff.id, Rail.Lightning, Rail.gas(TokenNetwork.POLYGON)))
+        assertNull("not one of the app's", c.convert.limits("gone", Rail.Lightning, tron))
     }
 }

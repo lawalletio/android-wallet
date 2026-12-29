@@ -4,10 +4,12 @@ import android.content.Context
 import androidx.core.content.edit
 import io.lawallet.wallet.core.diag.Perf
 import io.lawallet.wallet.core.diag.Trail
+import io.lawallet.wallet.core.token.Family
 import io.lawallet.wallet.core.token.FeeModel
 import io.lawallet.wallet.core.token.LOST_MS
 import io.lawallet.wallet.core.token.NoAnswerException
 import io.lawallet.wallet.core.token.Quote
+import io.lawallet.wallet.core.token.Status
 import io.lawallet.wallet.core.token.TokenChain
 import io.lawallet.wallet.core.token.TokenException
 import io.lawallet.wallet.core.token.TokenKeys
@@ -163,15 +165,21 @@ class TokenRepository(context: Context, private val store: TokenStore, private v
                 val fees = runCatching { chain.feeModel(w.address) }.getOrElse { if (it is CancellationException) throw it; before.fees }
                 val hist = chain.history(w.address, before.cursor)
                 val pending = before.txs.filter { it.state == TxState.PENDING }.associate { tx ->
-                    tx.txid to runCatching { chain.status(tx.txid) }.getOrNull()
+                    tx.txid to runCatching { status(chain, w, tx.txid) }.getOrNull()
                 }
                 // Never made it to the network: failed, and nothing was charged.
                 val lost = before.txs.filter { tx ->
-                    pending[tx.txid]?.state == TxState.PENDING && started - tx.time > LOST_MS && runCatching { chain.lost(tx.txid, tx.time) }.getOrDefault(false)
+                    pending[tx.txid]?.state == TxState.PENDING && !tx.handed && started - tx.time > LOST_MS && runCatching { chain.lost(tx.txid, tx.time) }.getOrDefault(false)
                 }.map { it.txid }.toSet()
                 val found = hist.txs.associateBy { it.txid }
-                val kept = before.txs.filter { it.txid !in found }.map { tx ->
-                    if (tx.txid in lost) tx.copy(state = TxState.FAILED, fee = null) else pending[tx.txid]?.let { s -> tx.copy(state = s.state, fee = s.fee?.toString() ?: tx.fee) } ?: tx
+                val known = before.txs.map { it.txid }.toSet()
+                /** Transfers handed to a free service, with the transaction each turned out to be. */
+                val shown = before.txs.filter { it.handed }.mapNotNull { h ->
+                    hist.txs.firstOrNull { it.txid !in known && it.amount == h.amount && it.counterpart.equals(h.counterpart, ignoreCase = true) && it.time > h.time - LOST_MS }?.let { it.txid to h.txid }
+                }.toMap()
+                val kept = before.txs.filter { it.txid !in found && it.txid !in shown.values }.map { tx ->
+                    // One sent for free costs its sender nothing, whatever its receipt says someone paid.
+                    if (tx.txid in lost) tx.copy(state = TxState.FAILED, fee = null) else pending[tx.txid]?.let { s -> tx.copy(state = s.state, fee = if (tx.fee == "0" && w.network.family == Family.EVM) "0" else s.fee?.toString() ?: tx.fee) } ?: tx
                 }
                 // History doesn't know our fee; keep the one the receipt told.
                 // Networks without indexed top-ups (plain EVM RPC): a fee balance rise since the last look is one.
@@ -181,10 +189,9 @@ class TokenRepository(context: Context, private val store: TokenStore, private v
                     val now = System.currentTimeMillis()
                     listOf(TokenTx(TokenTx.INFERRED + now, 0, "", now, native = (bal.native - before.native).toString()))
                 } else emptyList()
-                val merged = (kept + inferred + hist.txs.map { t -> before.txs.firstOrNull { it.txid == t.txid }?.let { t.copy(fee = it.fee) } ?: t })
+                val merged = (kept + inferred + hist.txs.map { t -> before.txs.firstOrNull { it.txid == t.txid }?.let { t.copy(fee = it.fee) } ?: if (t.txid in shown) t.copy(fee = "0") else t })
                     .sortedByDescending { it.time }.take(MAX_TXS)
                 val next = TokenState(bal.usdt, bal.native, fees, merged, hist.next ?: before.cursor, synced = true)
-                val known = before.txs.map { it.txid }.toSet()
                 // A send recorded while this was asking the network stays.
                 set(id) { now -> next.copy(txs = now.txs.filter { it.txid !in known && it.txid !in found } + merged) }
                 save(id)
@@ -234,6 +241,30 @@ class TokenRepository(context: Context, private val store: TokenStore, private v
         return txid
     }
 
+    /** How a transfer handed to a free service went, by its sender and [TokenTx.txid]. */
+    @Volatile var freeStatus: suspend (String, String) -> Status = { _, _ -> Status(TxState.PENDING) }
+
+    private suspend fun status(chain: TokenChain, w: TokenWallet, txid: String) = if (txid.startsWith(TokenTx.FREE)) freeStatus(w.address, txid) else chain.status(txid)
+
+    /**
+     * Records [quote]'s transfer from [id] as [ref] and has [hand] give it to whoever sends it: from then on it may be made,
+     * so it is there before, even if the app dies in between. Its transaction, [ref] while nobody knows it, or null (and
+     * forgotten) when [hand] is certain it never will be.
+     */
+    suspend fun sendFree(id: String, ref: String, quote: Quote, hand: suspend () -> String?): String? = withContext(NonCancellable) {
+        val tx = TokenTx(ref, -quote.amount, quote.to, System.currentTimeMillis(), TxState.PENDING, "0")
+        set(id) { it.copy(txs = listOf(tx) + it.txs) }
+        save(id)
+        val txid = hand()
+        // Not while a sync is putting together what it saw before.
+        lock.withLock {
+            set(id) { s -> s.copy(txs = if (txid == null || s.txs.any { it.txid == txid && txid != ref }) s.txs.filter { it.txid != ref } else s.txs.map { if (it.txid == ref) it.copy(txid = txid) else it }) }
+            save(id)
+        }
+        scope.launch { delay(STATUS_MS); refresh(id) }
+        txid
+    }
+
     private val _sweeps = MutableStateFlow<Map<String, Sweep>>(emptyMap())
     /** Wallets being emptied, and how it ended until [endSweep]. */
     val sweeps: StateFlow<Map<String, Sweep>> = _sweeps
@@ -270,7 +301,7 @@ class TokenRepository(context: Context, private val store: TokenStore, private v
     private suspend fun empty(w: TokenWallet, to: String, already: Long, step: ((Sweep) -> Sweep) -> Unit) {
         val chain = chain(w.network)
         // A send still on its way is in the balance too: sent twice, the second one only burns its fee.
-        state(w.id).txs.filter { it.state == TxState.PENDING && !it.incoming }.forEach { settled(chain, it.txid, it.time) }
+        state(w.id).txs.filter { it.state == TxState.PENDING && !it.incoming }.forEach { settled(chain, w, it.txid, it.time) }
         var moved = already
         // What arrives meanwhile goes too: without the fee coin it would be stuck here.
         while (true) {
@@ -281,7 +312,7 @@ class TokenRepository(context: Context, private val store: TokenStore, private v
             if (!q.enough) throw TokenException(TokenException.Reason.NO_FEE)
             val txid = send(w.id, q)
             step { it.copy(step = Sweep.Step.CONFIRMING) }
-            if (settled(chain, txid, System.currentTimeMillis()) == TxState.FAILED) throw TokenException(TokenException.Reason.REJECTED, "USDT")
+            if (settled(chain, w, txid, System.currentTimeMillis()) == TxState.FAILED) throw TokenException(TokenException.Reason.REJECTED, "USDT")
             moved += usdt
             // The node may still answer with the balance from before.
             var tries = 0
@@ -295,7 +326,7 @@ class TokenRepository(context: Context, private val store: TokenStore, private v
             if (!q.enough || (q.value?.signum() ?: 0) <= 0) return
             val txid = send(w.id, q)
             step { it.copy(native = q.value!!) }
-            if (settled(chain, txid, System.currentTimeMillis()) == TxState.FAILED) throw TokenException(TokenException.Reason.REJECTED, w.network.native)
+            if (settled(chain, w, txid, System.currentTimeMillis()) == TxState.FAILED) throw TokenException(TokenException.Reason.REJECTED, w.network.native)
             return
         } catch (e: TokenException) {
             // Priced on what a node remembered: a refused one never went out, so it is asked again.
@@ -306,12 +337,12 @@ class TokenRepository(context: Context, private val store: TokenStore, private v
     }
 
     /** How [txid] ended, sent at [sentAt]: waits for as long as the network may still take it. */
-    private suspend fun settled(chain: TokenChain, txid: String, sentAt: Long): TxState {
+    private suspend fun settled(chain: TokenChain, w: TokenWallet, txid: String, sentAt: Long): TxState {
         while (true) {
             try {
-                val s = chain.status(txid).state
+                val s = status(chain, w, txid).state
                 if (s != TxState.PENDING) return s
-                if (System.currentTimeMillis() - sentAt > LOST_MS && chain.lost(txid, sentAt)) return TxState.FAILED
+                if (!txid.startsWith(TokenTx.FREE) && System.currentTimeMillis() - sentAt > LOST_MS && chain.lost(txid, sentAt)) return TxState.FAILED
             } catch (e: CancellationException) { throw e } catch (e: Exception) { if (e !is IOException && e !is TokenException) throw e } // asked again
             delay(SWEEP_MS)
         }

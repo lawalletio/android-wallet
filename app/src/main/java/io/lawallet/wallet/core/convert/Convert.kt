@@ -1,5 +1,7 @@
 package io.lawallet.wallet.core.convert
 
+import io.lawallet.wallet.core.btc.Chain
+import io.lawallet.wallet.core.token.FeeModel
 import io.lawallet.wallet.core.token.TokenNetwork
 import io.lawallet.wallet.core.token.Usdt
 import io.lawallet.wallet.core.token.toSats
@@ -39,6 +41,10 @@ fun Rail.sats(amount: Long, rates: Map<String, Double>?): Long? = when (kind) { 
 
 /** A gas [amount] (millionths) in the network's own base units (sun, wei). */
 fun TokenNetwork.gasUnits(amount: Long): BigInteger = BigInteger.valueOf(amount) * BigInteger.TEN.pow(nativeDecimals - 6)
+
+/** The fee coin [transfers] take, in millionths, with room for the fee to rise a little before it lands. */
+internal fun gasFor(n: TokenNetwork, transfers: Int, fees: FeeModel): Long =
+    (fees.perTransfer * BigInteger.valueOf(transfers * 103L) / BigInteger.valueOf(100) / n.gasUnits(1)).toLong() + 1
 
 /** Who holds the funds while they move: the provider itself, a bridge's solvers, or nobody (an atomic swap). */
 enum class Trust { EXCHANGE, BRIDGE, ATOMIC }
@@ -90,7 +96,7 @@ data class ConvertOrder(
     val depositAmount: Long,
     val expiresAt: Long,
     val status: Status = Status.AWAITING,
-    /** What was delivered, once known, and the transaction that delivered it. */
+    /** What was delivered, once known, and the transaction that delivered it (on Lightning, the payment hash of [payout]: known from the start). */
     val received: Long? = null,
     val payoutTx: String? = null,
     /** The provider's key to this order: Keystore-wrapped on disk, never in the saved list. */
@@ -122,6 +128,21 @@ data class ConvertOrder(
 
     val unpaid get() = payin == null && !maybePaid
 
+    /** Whether [ref], a txid or a payment hash, is what paid it or what it paid. Not every source writes a hash's 0x, or its case. */
+    fun moved(ref: String): Boolean = ref.isNotEmpty() && listOf(payin, payoutTx).any { it?.removePrefix("0x").equals(ref.removePrefix("0x"), ignoreCase = true) }
+
+    /** Where the provider shows this order to anyone who has its id. */
+    val page: String? get() = when (quote.provider) {
+        "fixedfloat" -> "https://ff.io/order/$id"
+        "sideshift" -> "https://sideshift.ai/orders/$id"
+        "nearintents" -> "https://explorer.near-intents.org/transactions/$id"
+        "exolix" -> "https://exolix.com/transaction/$id"
+        "bitcoinvn" -> "https://bitcoinvn.io/orders/$id"
+        "satora" -> "https://app.satora.io/track/$id"
+        "cow" -> "https://explorer.cow.fi/pol/orders/$id"
+        else -> null
+    }
+
     /** [status], with an order nobody paid in time shown as expired before the provider says so. */
     fun statusAt(nowMs: Long) = if (status == Status.AWAITING && unpaid && expiresAt <= nowMs) Status.EXPIRED else status
 
@@ -132,6 +153,9 @@ data class ConvertOrder(
     fun involves(kind: Rail.Kind, walletId: String?) =
         quote.from.kind == kind && fromWallet == walletId || (quote.to.kind == kind || quote.to.kind == Rail.Kind.GAS && kind == Rail.Kind.USDT) && toWallet == walletId
 }
+
+/** [txid] on this network's explorer; Lightning payments have none. */
+fun Rail.txUrl(txid: String): String? = when (kind) { Rail.Kind.LIGHTNING -> null; Rail.Kind.ONCHAIN -> Chain.MAINNET.txUrl(txid); else -> network?.txUrl(txid) }
 
 class ConvertException(val reason: Reason, val min: Long? = null, val max: Long? = null) : Exception(reason.name) {
     /** [TOO_SMALL] and [TOO_LARGE] come with the pair's limits, in From units. */
