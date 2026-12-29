@@ -391,8 +391,8 @@ class LaWalletApi(
         /** The API's own path words; any other segment (ids, usernames, keys) is logged as `:id`. */
         private val PATH_WORDS = setOf(
             "account", "account-transfer", "activation-tokens", "addresses", "alias", "api", "auth", "balance", "cancel", "card-recovery", "cards",
-            "check", "claim", "connection-string", "credentials", "currency-prefs", "dismiss", "email", "preview", "request", "grants", "invoices", "jwt",
-            "lightning-addresses", "lncurl", "me", "nostr", "notifications", "oauth", "onchain", "options", "paid", "passkey", "polls", "quote", "receipt", "primary", "profiles",
+            "check", "claim", "connection-string", "convert", "create", "credentials", "currency-prefs", "dismiss", "email", "emergency", "fixedfloat", "preview", "price", "request", "grants", "invoices", "jwt",
+            "lightning-addresses", "lncurl", "me", "nostr", "notifications", "oauth", "onchain", "options", "order", "paid", "passkey", "polls", "quote", "receipt", "primary", "profiles",
             "receive-action", "recovery-check", "registration", "remote-wallets", "response", "settings", "swaps", "usdt", "users", "verify", "version", "wallet",
         )
 

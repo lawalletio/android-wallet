@@ -9,6 +9,7 @@ import io.lawallet.wallet.core.convert.Rail
 import io.lawallet.wallet.core.ln.lenientJson
 import io.lawallet.wallet.core.token.TokenNetwork
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
@@ -77,5 +78,33 @@ class FixedFloatProviderTest {
         answer = """{"code":301,"msg":"Invalid currency","data":null}"""; assertEquals(Reason.UNAVAILABLE, reason { ff.quote(Rail.Lightning, tron, 50_000) }.reason)
         val off = FixedFloatProvider { _, _: JsonObject -> throw ApiException(404, "no such route") }
         assertEquals("an instance that doesn't sign for it", Reason.UNAVAILABLE, reason { off.quote(Rail.Lightning, tron, 50_000) }.reason)
+        val page = FixedFloatProvider { _, _: JsonObject -> throw SerializationException("<html>") }
+        assertEquals("a page instead of an answer", Reason.UNAVAILABLE, reason { page.quote(Rail.Lightning, tron, 50_000) }.reason)
+    }
+
+    /** The app asks for 0, or for 1, to learn a pair's limits; the instance takes no 0. */
+    @Test fun theLimitsAreAskedForWithARealAmount() {
+        answer = price("BTCLN", "0.000001", "USDTTRC", "0", "\"LIMIT_MIN\"")
+        for (amount in listOf(0L, 1L)) assertEquals(listOf(Reason.TOO_SMALL, 15_214L), reason { ff.quote(Rail.Lightning, tron, amount) }.let { listOf(it.reason, it.min) })
+        assertEquals(setOf("price" to """{"type":"fixed","fromCcy":"BTCLN","toCcy":"USDTTRC","direction":"from","amount":0.000001}"""), asked.toSet())
+    }
+
+    @Test fun aPriceThatRanOutOpensNothing() {
+        answer = price("BTCLN", "0.0005", "USDTTRC", "23.35"); val q = runBlocking { ff.quote(Rail.Lightning, tron, 50_000) }
+        asked.clear()
+        assertEquals(Reason.EXPIRED, reason { ff.create(q.copy(expiresAt = 1), myTron, null) }.reason)
+        assertEquals(emptyList<Any>(), asked)
+    }
+
+    /** FixedFloat asks what to do with a late deposit instead of sending it back: the order can't be closed before it lands. */
+    @Test fun aPaidOrderThatRanOutIsFollowedUntilItsDepositLands() = runBlocking {
+        answer = price("BTCLN", "0.0005", "USDTTRC", "23.35"); val q = ff.quote(Rail.Lightning, tron, 50_000)
+        answer = order(); val o = ff.create(q, myTron, null).copy(expiresAt = System.currentTimeMillis() - 1000)
+        answer = order("EXPIRED")
+        assertEquals("nobody paid", Status.EXPIRED, ff.status(o).status)
+        assertEquals("on its way", Status.AWAITING, ff.status(o.copy(payin = "abc")).status)
+        assertEquals("days later", Status.EXPIRED, ff.status(o.copy(payin = "abc", expiresAt = 1)).status)
+        answer = order("EMERGENCY", extra = """"emergency":{"status":["EXPIRED"],"choice":"NONE"}""")
+        assertEquals("it landed", Status.EMERGENCY, ff.status(o.copy(payin = "abc")).status)
     }
 }

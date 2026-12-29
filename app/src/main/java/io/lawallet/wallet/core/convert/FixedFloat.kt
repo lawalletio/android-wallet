@@ -4,6 +4,7 @@ import io.lawallet.wallet.core.api.ApiException
 import io.lawallet.wallet.core.convert.ConvertException.Reason
 import io.lawallet.wallet.core.convert.ConvertOrder.Status
 import io.lawallet.wallet.core.token.TokenNetwork
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -37,7 +38,7 @@ class FixedFloatProvider(private val call: suspend (method: String, body: JsonOb
 
     /** FixedFloat's `data`; a refusal is a `code` other than 0 in a good answer. */
     private suspend fun ask(method: String, body: JsonObject): JsonObject {
-        val o = try { call(method, body) } catch (_: ApiException) { throw ConvertException(Reason.UNAVAILABLE) }
+        val o = try { call(method, body) } catch (_: ApiException) { throw ConvertException(Reason.UNAVAILABLE) } catch (_: SerializationException) { throw ConvertException(Reason.UNAVAILABLE) }
         if (o.opt("code") != "0") throw ConvertException(Reason.UNAVAILABLE)
         return o
     }
@@ -48,7 +49,8 @@ class FixedFloatProvider(private val call: suspend (method: String, body: JsonOb
     }
 
     override suspend fun quote(from: Rail, to: Rail, amount: Long, receiving: Boolean): ConvertQuote {
-        val q = ask("price", trade(from, to, amount, receiving))
+        // Nothing or next to nothing is how the app asks for the limits: neither 0 nor 1E-8 is an amount to every reader.
+        val q = ask("price", trade(from, to, amount.coerceAtLeast(LEAST), receiving))
         return reading(Reason.UNAVAILABLE) {
             val (a, b) = q.obj("data").let { it.obj("from") to it.obj("to") }
             require(a.str("code") == code(from) && b.str("code") == code(to))
@@ -72,6 +74,7 @@ class FixedFloatProvider(private val call: suspend (method: String, body: JsonOb
     }
 
     override suspend fun create(quote: ConvertQuote, payout: String, refund: String?): ConvertOrder {
+        if (quote.expiresAt <= System.currentTimeMillis()) throw ConvertException(Reason.EXPIRED)
         // Priced again as it opens. By what is sent, unless an invoice says exactly what has to land.
         val receiving = quote.to == Rail.Lightning && quote.ref == "to"
         val o = ask("create", JsonObject(trade(quote.from, quote.to, if (receiving) quote.receive else quote.send, receiving) + ("toAddress" to JsonPrimitive(payout))))
@@ -101,6 +104,8 @@ class FixedFloatProvider(private val call: suspend (method: String, body: JsonOb
                 "EXCHANGE" -> STATUS[d.str("status")].let { if (it == Status.EMERGENCY) Status.EXCHANGING else it }
                 else -> STATUS[d.str("status")]
             } ?: return@reading order // a state this app doesn't know says nothing new
+            // A deposit that went out can still land on an order that ran out: FixedFloat then stops and asks, so it is followed until it can't.
+            if (status == Status.EXPIRED && order.payin != null && System.currentTimeMillis() < order.expiresAt + LATE_MS) return@reading order
             order.copy(
                 status = status,
                 received = if (status == Status.DONE) order.quote.to.units(tx("to")?.opt("amount") ?: d.obj("to").str("amount"), RoundingMode.DOWN) else null,
@@ -116,6 +121,10 @@ class FixedFloatProvider(private val call: suspend (method: String, body: JsonOb
 
     private companion object {
         const val QUOTE_MS = 60_000L
+        /** What a slow onchain deposit gets to confirm after its order ran out. */
+        const val LATE_MS = 3 * 24 * 3600_000L
+        /** Units: a millionth of a bitcoin, under every pair's least. */
+        const val LEAST = 100L
         val ID = Regex("[A-Za-z0-9]{4,32}")
         val STATUS = mapOf(
             "NEW" to Status.AWAITING, "PENDING" to Status.CONFIRMING, "EXCHANGE" to Status.EXCHANGING, "WITHDRAW" to Status.SENDING,
