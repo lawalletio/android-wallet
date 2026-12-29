@@ -5,6 +5,10 @@ import io.lawallet.wallet.core.convert.ConvertOrder.Status
 import io.lawallet.wallet.core.convert.ConvertQuote
 import io.lawallet.wallet.core.convert.Rail
 import io.lawallet.wallet.core.convert.Trust
+import io.lawallet.wallet.core.convert.gasUnits
+import io.lawallet.wallet.ui.screens.ConvertSide
+import io.lawallet.wallet.ui.screens.betterBy
+import io.lawallet.wallet.ui.screens.usdtTwin
 import io.lawallet.wallet.core.token.TokenNetwork
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -73,5 +77,33 @@ class ConvertTest {
         assertTrue(o.involves(Rail.Kind.LIGHTNING, null))
         assertFalse(o.involves(Rail.Kind.USDT, "usdt2"))
         assertFalse(o.involves(Rail.Kind.ONCHAIN, null))
+    }
+
+    @Test fun gasBelongsToTheUsdtWalletItLandsIn() {
+        val gas = Rail.gas(TokenNetwork.POLYGON)
+        assertEquals("gas-polygon", gas.key)
+        assertFalse("bought on its own screen, never a side of the swap form", gas in Rail.all)
+        // 20 POL doesn't fit a Long in wei: amounts are millionths.
+        assertEquals(java.math.BigInteger("20000000000000000000"), TokenNetwork.POLYGON.gasUnits(20_000_000))
+        assertEquals(java.math.BigInteger("20000000"), TokenNetwork.TRON.gasUnits(20_000_000))
+        val o = ConvertOrder("A1", quote(Rail.Lightning, gas, 10_500, 94_000_000), "lnbc1", 10_500, 0, toWallet = "usdt1")
+        assertTrue(o.involves(Rail.Kind.USDT, "usdt1"))
+        assertFalse(o.involves(Rail.Kind.USDT, "usdt2"))
+        assertNull("no rate here for the coin", o.quote.cost(rates))
+    }
+
+    @Test fun theOtherNetworkIsSuggestedOnlyWhereItPays() {
+        fun side(r: Rail) = ConvertSide(r, r.key, r.key, 50_000_000)
+        val (ln, t, p) = listOf(Rail.Lightning, Rail.usdt(TokenNetwork.TRON), Rail.usdt(TokenNetwork.POLYGON)).map(::side)
+        val all = listOf(ln, t, p)
+        assertEquals(ln to p, usdtTwin(ln, t, all, all))
+        assertEquals(p to ln, usdtTwin(t, ln, all, all))
+        assertNull("its fee eats the difference", usdtTwin(p, ln, all, all))
+        assertNull("already between the two", usdtTwin(t, p, all, all))
+        assertNull(usdtTwin(ln, t, listOf(ln, t), listOf(ln, t)))
+        val a = quote(Rail.Lightning, t.rail, 20_000, 18_800_000)
+        assertEquals(900_000L, betterBy(a, a.copy(receive = 19_700_000), false))
+        assertEquals("under half a percent isn't worth the move", 0L, betterBy(a, a.copy(receive = 18_890_000), false))
+        assertEquals(500L, betterBy(a, a.copy(send = 19_500), true))
     }
 }

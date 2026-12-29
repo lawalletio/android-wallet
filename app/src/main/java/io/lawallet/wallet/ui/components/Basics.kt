@@ -328,7 +328,9 @@ fun SettingsSwitchRow(
     enabled: Boolean = true,
     switchModifier: Modifier = Modifier,
     subtitle: String? = null,
-) = SettingsRow(label, if (enabled) ({ onCheckedChange(!checked) }) else null, modifier, icon, value, subtitle = subtitle) {
+    leading: (@Composable () -> Unit)? = null,
+) = SettingsRow(label, if (enabled) ({ onCheckedChange(!checked) }) else null, modifier, icon, value, subtitle = subtitle, leading = leading) {
+    Spacer(Modifier.width(12.dp)) // a long subtitle stops short of the switch
     androidx.compose.material3.Switch(checked, onCheckedChange, switchModifier, enabled = enabled, colors = lwSwitchColors())
 }
 

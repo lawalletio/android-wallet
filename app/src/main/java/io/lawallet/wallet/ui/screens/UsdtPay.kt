@@ -120,13 +120,13 @@ import com.composables.icons.lucide.R as L
  * (where, how much, review with the exact network fee), and a transfer's details.
  */
 
-private fun nativeText(w: TokenWallet, units: java.math.BigInteger) = w.network.formatNative(units) + " " + w.network.native
+internal fun nativeText(w: TokenWallet, units: java.math.BigInteger) = w.network.formatNative(units) + " " + w.network.native
 
 // ---- receive ----------------------------------------------------------------------------------------------------
 
 /** The wallet chip; tap to pick another USDT wallet when there is one. */
 @Composable
-private fun WalletChip(w: TokenWallet, choosable: Boolean, onClick: () -> Unit) = Row(
+internal fun WalletChip(w: TokenWallet, choosable: Boolean, onClick: () -> Unit) = Row(
     Modifier.clip(CircleShape).glass(CircleShape, GlassLevel.Thin).then(if (choosable) Modifier.clickable(onClick = onClick) else Modifier)
         .padding(start = 6.dp, end = 14.dp, top = 6.dp, bottom = 6.dp).testTag("usdt-receive-wallet"),
     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -199,10 +199,10 @@ private fun ColumnScope.UsdtReceiveBody(id: String, onPick: (String) -> Unit) {
 
 /**
  * Topping up the fee coin: the same address as a QR in the network's colour, what to send and how much a transfer
- * takes, and the live gauge, so the user sees the top-up land without leaving the sheet.
+ * takes, and the live gauge, so the user sees the top-up land without leaving the sheet. [buy]: offer to buy it instead.
  */
 @Composable
-internal fun TopUpSheet(w: TokenWallet, s: TokenState?, onDismiss: () -> Unit) {
+internal fun TopUpSheet(w: TokenWallet, s: TokenState?, buy: Boolean = true, onDismiss: () -> Unit) {
     val c = LocalContainer.current
     val context = LocalContext.current
     val n = w.network
@@ -212,6 +212,7 @@ internal fun TopUpSheet(w: TokenWallet, s: TokenState?, onDismiss: () -> Unit) {
     LwBottomSheet(onDismiss, "usdt-topup-sheet") {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).navigationBarsPadding().padding(bottom = 16.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
             DialogTitle(stringResource(R.string.usdt_topUp_title, n.native))
+            if (buy) BuyGasButton(w, Modifier.fillMaxWidth(), before = onDismiss)
             BigQr(w.address, LocalTone.current.base, L.drawable.lucide_ic_fuel, credit, markTint = n.tone) { context.copyToClipboard(w.address, copied) }
             CopyValue(short(w.address), w.address, Modifier.testTag("usdt-topup-address"))
             val per = s?.fees?.perTransfer

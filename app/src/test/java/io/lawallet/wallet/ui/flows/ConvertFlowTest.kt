@@ -768,6 +768,62 @@ class ConvertFlowTest : FlowTest() {
         shot("swap_offers", TICKING)
     }
 
+    /** A held payment only ends with the swap: the steps are on screen from the moment it goes out, not a spinner. */
+    private fun aHeldPaymentShowsItsSteps(vararg texts: String) {
+        val satora = FakeConvertProvider("satora", Trust.ATOMIC, fee = 0.01)
+        withSwaps(satora)
+        val w = wallet(TokenNetwork.POLYGON, 12, pol)
+        launch()
+        waitUntil { c.convert.enabled().isNotEmpty() }
+        Intents.routes.trySend(R0.convert(Rail.Lightning.key))
+        waitForTag("convert-from")
+        type("1000")
+        waitForText("Satora", substring = true)
+        waitUntil { !disabled("convert-continue") }
+        tag("convert-continue").performClick()
+        waitForTag("convert-pay")
+        instance.wallet.holdPayments = true
+        tag("convert-pay").performClick()
+        waitForTag("convert-status")
+        waitForText(texts[0])
+        tag("convert-maybe").assertDoesNotExist()
+        tag("convert-pay-now").assertDoesNotExist()
+        val o = satora.created.single()
+        satora.statuses[o.id] = Status.EXCHANGING
+        waitForText(texts[1])
+        assertEquals(1, rule.onAllNodesWithTag("step-done", useUnmergedTree = true).fetchSemanticsNodes().size)
+        shot("swap_steps_held")
+        satora.statuses[o.id] = Status.SENDING
+        waitForText(texts[2])
+        shot("swap_steps_claiming")
+        instance.wallet.releasePayments()
+        satora.statuses[o.id] = Status.DONE
+        waitForText(texts[3])
+        assertEquals(3, rule.onAllNodesWithTag("step-done", useUnmergedTree = true).fetchSemanticsNodes().size)
+        waitUntil { c.convert.order(o.id)!!.payin != null }
+        assertEquals(w.address, satora.payouts[o.id])
+        assertEquals(1, instance.wallet.payRequests.size)
+    }
+
+    @Test fun aHeldPaymentShowsItsStepsEnglish() = aHeldPaymentShowsItsSteps("Sending your payment", "Payment on hold", "Getting your USDT", "Swap complete")
+    @Test @Config(qualifiers = "+es") fun aHeldPaymentShowsItsStepsSpanish() = aHeldPaymentShowsItsSteps("Enviando tu pago", "Pago en espera", "Obteniendo tus USDT", "Swap completo")
+
+    /** Refused once its steps are up: why, and a way to try again. */
+    @Test fun aHeldPaymentTheWalletRefusesSaysWhy() {
+        val satora = FakeConvertProvider("satora", Trust.ATOMIC, fee = 0.01)
+        withSwaps(satora)
+        val w = wallet(TokenNetwork.POLYGON, 12, pol)
+        launch()
+        waitUntil { c.convert.enabled().isNotEmpty() }
+        val o = runBlocking { c.convert.create(satora.quote(Rail.Lightning, Rail.usdt(TokenNetwork.POLYGON), 1_000), null, w.id) }
+        instance.wallet.balanceMsat = 0
+        assertTrue(runBlocking { runCatching { c.convert.pay(o.id) } }.isFailure)
+        Intents.routes.trySend(R0.convertOrder(o.id))
+        waitForTag("convert-refused")
+        waitForText("Waiting for your payment")
+        tag("convert-pay-now").assertExists()
+    }
+
     @Test
     @Config(qualifiers = "+es")
     fun enEspanol() {
@@ -809,5 +865,25 @@ class ConvertFlowTest : FlowTest() {
         assertTrue(rule.onAllNodesWithText("Donations", useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
         // Nor can one with its key here pay.
         assertFalse(OnchainWallet(name = "Private", script = ScriptType.SILENT).paysSwaps)
+    }
+
+    @Test fun theOtherNetworksDollarsWhenTheyComeCheaper() {
+        withSwaps()
+        val w = wallet(TokenNetwork.TRON, 12, trx)
+        started()
+        go(R0.convert(Rail.Lightning.key))
+        waitForText("USDT · Tron")
+        type("20000")
+        waitForTagText("convert-receive-amount", "18.80")
+        assertFalse("one USDT wallet, nothing to compare", tagged("convert-better"))
+        // With a wallet on Polygon too: its payout costs 0.10 USDT, not 1.
+        wallet(TokenNetwork.POLYGON, 12, pol)
+        waitForText("Polygon gives you 0.90 USDT more")
+        shot("swap_better_network")
+        tag("convert-better").performClick()
+        waitForTagText("convert-receive-amount", "19.70")
+        waitForText("USDT · Polygon")
+        waitUntil { !tagged("convert-better") }
+        assertTrue(c.tokens.wallet(w.id) != null)
     }
 }

@@ -18,6 +18,7 @@ import io.lawallet.wallet.core.btc.ScriptType
 import io.lawallet.wallet.core.convert.ConvertOrder.Status
 import io.lawallet.wallet.core.convert.Rail
 import io.lawallet.wallet.core.convert.Trust
+import io.lawallet.wallet.core.convert.gasUnits
 import io.lawallet.wallet.core.ln.Bolt11
 import io.lawallet.wallet.core.store.Prefs
 import io.lawallet.wallet.core.token.TokenNetwork
@@ -39,15 +40,15 @@ import org.junit.runner.RunWith
 import java.math.BigInteger
 
 /**
- * Not a test: the app left open in somebody's hands, with made-up funds in every wallet and four made-up providers, to
+ * Not a test: the app left open in somebody's hands, with made-up funds in every wallet and six made-up providers, to
  * try the swap by touch. Only the price of bitcoin is real, read where the app reads it: nothing here can reach a real
  * wallet, network or provider. Skipped unless asked for:
  *
  *     adb shell pm clear io.lawallet.wallet.e2e
  *     adb shell am instrument -e play 1 -e class io.lawallet.wallet.e2e.SwapPlayground io.lawallet.wallet.e2e.test/androidx.test.runner.AndroidJUnitRunner
  *
- * The provider picked decides how a swap ends: NEAR Intents and FixedFloat complete it, SideShift holds it for review
- * and sends it back, Changelly stops and asks. It runs until the app is closed from outside (`am force-stop`).
+ * The provider picked decides how a swap ends: NEAR Intents, BitcoinVN, FixedFloat, Satora (its payment on hold until the last step)
+ * and CoW Swap complete it, SideShift holds it for review and sends it back, Exolix stops and asks. It runs until the app is closed from outside (`am force-stop`).
  */
 @RunWith(AndroidJUnit4::class)
 class SwapPlayground {
@@ -55,10 +56,13 @@ class SwapPlayground {
     private val instance = FakeInstance()
     private val electrum = FakeElectrumServer()
     private val providers = listOf(
-        FakeConvertProvider("fixedfloat", Trust.EXCHANGE),
+        FakeConvertProvider("bitcoinvn", Trust.EXCHANGE),
+        FakeConvertProvider("fixedfloat", Trust.EXCHANGE, fee = 0.011),
         FakeConvertProvider("nearintents", Trust.BRIDGE, fee = 0.005, lightning = false),
-        FakeConvertProvider("changelly", Trust.EXCHANGE, fee = 0.012, lightning = false).also { it.fixed = false },
+        FakeConvertProvider("exolix", Trust.EXCHANGE, fee = 0.012, lightning = false).also { it.fixed = false },
         FakeConvertProvider("sideshift", Trust.EXCHANGE, fee = 0.02, lightning = false),
+        FakeConvertProvider("satora", Trust.ATOMIC, fee = 0.005, pairs = { from, to -> from == Rail.Lightning && to.network == TokenNetwork.POLYGON }),
+        FakeConvertProvider("cow", Trust.ATOMIC, signed = true),
     )
     private lateinit var c: AppContainer
 
@@ -71,6 +75,7 @@ class SwapPlayground {
             ledger.clear()
             paidHash = { Bolt11.decode(it).paymentHash!! }
             paidMsat = { Bolt11.decode(it).amountMsat!! }
+            holdPayments = true // answered by the loop below: a held one only with its swap
             repeat(200) { server.enqueue(MockResponse().withWebSocketUpgrade(this)) } // hours of coming and going
         }
         // Where the price was on 2026-12-25, until today's arrives. Never a round one: at $100,000 a dollar is 1,000 sats
@@ -109,17 +114,20 @@ class SwapPlayground {
             // An order's id is unique across providers, or the app refuses it.
             providers.forEach { p -> p.nextId = "${p.id.uppercase()}${p.created.size + 1}" }
             providers.forEach { p -> p.created.forEach { o -> runCatching { step(p, o.id, since) } } }
+            // Only Satora's payment waits for its swap to be over.
+            val going = c.convert.order(c.convert.sending.value)
+            if (going?.quote?.provider != "satora" || !going.status.open) instance.wallet.run { releasePayments(); holdPayments = true }
         }
     }
 
     /** Moves a paid order on, each state long enough to be read. */
     private fun step(p: FakeConvertProvider, id: String, since: HashMap<String, Long>) {
-        val o = c.convert.order(id)?.takeIf { it.payin != null } ?: return
+        val o = c.convert.order(id)?.takeIf { it.payin != null || p.id == "satora" && it.maybePaid } ?: return
         val now = p.statuses[id] ?: Status.AWAITING
         val next = when (now) {
-            Status.AWAITING -> Status.CONFIRMING
-            Status.CONFIRMING -> when (p.id) { "sideshift" -> Status.REVIEW; "changelly" -> Status.EMERGENCY; else -> Status.EXCHANGING }
-            Status.EXCHANGING -> Status.SENDING
+            Status.AWAITING -> if (p.id == "satora" || p.id == "cow") Status.EXCHANGING else Status.CONFIRMING
+            Status.CONFIRMING -> when (p.id) { "sideshift" -> Status.REVIEW; "exolix" -> Status.EMERGENCY; else -> Status.EXCHANGING }
+            Status.EXCHANGING -> if (p.id == "cow") Status.DONE else Status.SENDING
             Status.SENDING -> Status.DONE
             Status.REVIEW -> Status.REFUNDING
             Status.REFUNDING -> Status.REFUNDED
@@ -129,8 +137,10 @@ class SwapPlayground {
         }
         val at = since.getOrPut("$id $now") { System.currentTimeMillis() }
         if (System.currentTimeMillis() - at < if (now == Status.REVIEW) 25_000 else 8_000) return
-        if (next == Status.CONFIRMING && o.quote.from.kind == Rail.Kind.LIGHTNING) instance.wallet.ledger.add(0, tx("outgoing", o.depositAmount, o.payin!!))
+        if (now == Status.AWAITING && o.quote.from.kind == Rail.Kind.LIGHTNING) instance.wallet.ledger.add(0, tx("outgoing", o.depositAmount, Bolt11.decode(o.deposit).paymentHash!!))
+        if (next == Status.DONE && p.id == "cow") FakeTokenChain.of(TokenNetwork.POLYGON).usdt -= o.depositAmount
         if (next == Status.DONE) land(o.quote.to, o.quote.receive, p.payouts[id]!!, id)
+        if (next == Status.DONE && o.quote.extra > 0) land(Rail.usdt(o.quote.to.network!!), o.quote.extra, p.payouts[id]!!, id)
         if (next == Status.REFUNDED) land(o.quote.from, o.depositAmount, o.refund!!, id)
         p.statuses[id] = next
     }
@@ -142,6 +152,7 @@ class SwapPlayground {
             tx("incoming", amount, "landed-$id").let { ledger.add(0, it); notify(it) }
         }
         Rail.Kind.USDT -> FakeTokenChain.of(rail.network!!).run { usdt += amount; txs.add(0, TokenTx("landed-$id", amount, FakeConvertProvider.EVM_DEPOSIT, System.currentTimeMillis())); Unit }
+        Rail.Kind.GAS -> FakeTokenChain.of(rail.network!!).run { native += rail.network!!.gasUnits(amount) }
         Rail.Kind.ONCHAIN -> {
             // The wallet asks for what a payment spends too: without it, it can't sync.
             val coin = RawTx(2, listOf(RawTx.In(id.encodeToByteArray().joinToString("") { "%02x".format(it) }.padEnd(64, '0'), 0, 0xffffffffL)), listOf(RawTx.Out(amount + 200, script(FakeConvertProvider.ONCHAIN_DEPOSIT))), 0)

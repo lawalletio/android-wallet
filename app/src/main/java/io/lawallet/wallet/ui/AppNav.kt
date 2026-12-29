@@ -221,6 +221,7 @@ object R0 {
     const val REMOTE_WALLET_ADD = "settings/remote-wallets-add"
     const val CURRENCIES = "settings/currencies"
     const val PAYMENTS = "settings/payments"
+    const val SWAP_PROVIDERS = "settings/swap-providers"
     const val INSTANCE = "settings/instance"
     const val DIAGNOSTICS = "settings/diagnostics"
     const val UPDATES = "settings/updates"
@@ -258,7 +259,11 @@ object R0 {
     const val USDT_IMPORT = "usdt/import"
     fun usdtWallet(id: String) = "usdt/wallet/$id"
     fun usdtWithdraw(id: String, to: String? = null) = "usdt/withdraw/$id" + (to?.let { "?to=$it" } ?: "")
+    /** Everything the wallet holds, USDT and fee coin, to one address. */
+    fun usdtSweep(id: String) = "usdt/sweep/$id"
     fun usdtBackup(id: String) = "usdt/backup/$id"
+    /** Buying the coin that pays wallet [id]'s network fees, with Lightning or USDT. */
+    fun usdtGas(id: String) = "usdt/gas/$id"
     fun usdtReceive(id: String) = "usdt/receive/$id"
     const val USDT_SEND = "usdt/send"
     fun usdtSend(from: String) = "usdt/send?from=$from"
@@ -602,16 +607,19 @@ private fun AppNavHost(container: AppContainer, loggedIn: Boolean) {
                 screen(R0.USDT_IMPORT) { ImportUsdtWalletScreen() }
                 screen("usdt/wallet/{id}") { UsdtWalletScreen(it.arguments?.getString("id").orEmpty()) }
                 screen("usdt/backup/{id}") { UsdtBackupScreen(it.arguments?.getString("id").orEmpty()) }
+                screen("usdt/gas/{id}") { BuyGasScreen(it.arguments?.getString("id").orEmpty()) }
                 screen("usdt/receive/{id}") { UsdtReceiveScreen(it.arguments?.getString("id").orEmpty()) }
                 screen("${R0.USDT_SEND}?from={from}", arguments = listOf(navArgument("from") { nullable = true; defaultValue = null })) { UsdtSendScreen(it.arguments?.getString("from")) }
                 screen(R0.USDT_SEND_AMOUNT) { UsdtSendAmountScreen() }
                 screen(R0.USDT_SEND_REVIEW) { UsdtSendReviewScreen() }
                 screen(R0.USDT_SENT) { UsdtSentScreen() }
                 screen("usdt/withdraw/{id}?to={to}") { UsdtWithdrawScreen(it.arguments?.getString("id").orEmpty(), it.arguments?.getString("to").orEmpty()) }
+                screen("usdt/sweep/{id}") { UsdtSweepScreen(it.arguments?.getString("id").orEmpty()) }
                 screen("usdt/tx/{wallet}/{txid}") { UsdtTxScreen(it.arguments?.getString("wallet").orEmpty(), it.arguments?.getString("txid").orEmpty()) }
                 screen(R0.USDT_SETTINGS) { UsdtSettingsScreen() }
                 screen(R0.CURRENCIES) { CurrenciesScreen() }
                 screen(R0.PAYMENTS) { PaymentsScreen() }
+                screen(R0.SWAP_PROVIDERS) { SwapProvidersScreen() }
                 screen(R0.INSTANCE) { InstanceScreen() }
                 screen(R0.DIAGNOSTICS) { DiagnosticsScreen() }
                 screen(R0.UPDATES) { UpdatesScreen() }
@@ -696,7 +704,7 @@ private fun CrashReportDialog() {
 internal fun toneOf(route: String?, args: android.os.Bundle? = null): Tone = when {
     route == null -> Tone.Lightning
     route.startsWith("onchain/") || route == R0.ONCHAIN_SETTINGS || route == R0.RECEIVE_ONCHAIN -> Tone.Bitcoin
-    route.startsWith("usdt/") || route == R0.USDT_SETTINGS || route.startsWith("convert") -> Tone.Tether
+    route.startsWith("usdt/") || route == R0.USDT_SETTINGS || route == R0.SWAP_PROVIDERS || route.startsWith("convert") -> Tone.Tether
     route.startsWith("cashout/") -> Tone.Bank
     route == R0.SCAN -> PAGE_TONES[HomePager.page]
     route.startsWith("ticker/") -> when (args?.getString("asset")) {

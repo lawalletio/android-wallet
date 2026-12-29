@@ -219,11 +219,12 @@ internal fun FeeTankCard(w: TokenWallet, s: TokenState?, onWithdraw: (() -> Unit
         transfersText(n, left)?.let { Txt(it, Modifier.testTag("usdt-transfers-left"), size = 14.sp, weight = FontWeight.SemiBold, color = tint) }
         s?.fees?.free?.takeIf { it > 0 }?.let { MutedText(stringResource(R.string.usdt_transfers_free, it), size = 12.sp) }
         MutedText(stringResource(R.string.usdt_fees_body, n.native, n.label), size = 12.sp)
+        BuyGasButton(w, Modifier.fillMaxWidth(), BtnSize.Md)
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             if (onWithdraw != null && (s?.native?.signum() ?: 0) > 0) LwButton(stringResource(R.string.withdraw_cta), onWithdraw, Modifier.weight(1f).testTag("usdt-withdraw"),
                 BtnVariant.Glass, size = BtnSize.Md, icon = L.drawable.lucide_ic_arrow_up_right)
-            LwButton(stringResource(R.string.usdt_topUp, n.native), onTopUp, Modifier.weight(1f).testTag("usdt-topup"),
-                if (left == 0) BtnVariant.Primary else BtnVariant.Glass, size = BtnSize.Md, icon = L.drawable.lucide_ic_plus)
+            LwButton(stringResource(if (convertAvailable()) R.string.gas_receiveCoin else R.string.usdt_topUp, n.native), onTopUp, Modifier.weight(1f).testTag("usdt-topup"),
+                if (left == 0 && !convertAvailable()) BtnVariant.Primary else BtnVariant.Glass, size = BtnSize.Md, icon = L.drawable.lucide_ic_plus)
         }
     }
 }
@@ -299,8 +300,9 @@ internal fun GasSheet(w: TokenWallet, s: TokenState?, code: String, rates: Rates
                 fees?.free?.takeIf { it > 0 }?.let { MutedText(stringResource(R.string.usdt_transfers_free, it), size = 12.sp) }
             }
             MutedText(stringResource(R.string.usdt_fees_body, n.native, n.label), align = TextAlign.Center, size = 12.sp)
-            LwButton(stringResource(R.string.usdt_topUp, n.native), onTopUp, Modifier.fillMaxWidth().testTag("usdt-gas-topup"),
-                if (left == 0) BtnVariant.Primary else BtnVariant.Glass, size = BtnSize.Lg, icon = L.drawable.lucide_ic_plus)
+            BuyGasButton(w, Modifier.fillMaxWidth(), before = onDismiss)
+            LwButton(stringResource(if (convertAvailable()) R.string.gas_receiveCoin else R.string.usdt_topUp, n.native), onTopUp, Modifier.fillMaxWidth().testTag("usdt-gas-topup"),
+                if (left == 0 && !convertAvailable()) BtnVariant.Primary else BtnVariant.Glass, size = BtnSize.Lg, icon = L.drawable.lucide_ic_plus)
         }
     }
 }
@@ -563,10 +565,12 @@ fun UsdtWalletScreen(id: String) {
                     if (!w.backedUp) Pill(stringResource(R.string.onchain_notBackedUp), Lw.Warning)
                 }
                 Spacer(Modifier.height(16.dp))
+                // Three in a row leave no room for icons: the words matter more.
+                val swap = convertAvailable()
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    LwButton(stringResource(R.string.home_receive), { nav.navigate(R0.usdtReceive(id)) }, Modifier.weight(1f).testTag("usdt-detail-receive"), BtnVariant.Glass, size = BtnSize.Md, icon = L.drawable.lucide_ic_arrow_down_right)
-                    LwButton(stringResource(R.string.home_send), { c.flow.usdtSend = null; nav.navigate(R0.usdtSend(id)) }, Modifier.weight(1f).testTag("usdt-detail-send"), BtnVariant.Glass, size = BtnSize.Md, icon = L.drawable.lucide_ic_arrow_up_right)
-                    if (convertAvailable()) LwButton(stringResource(R.string.convert_title), { nav.navigate(R0.convert(Rail.usdt(n).key, id)) }, Modifier.weight(1f).testTag("usdt-detail-swap"), BtnVariant.Glass, size = BtnSize.Md, icon = L.drawable.lucide_ic_repeat)
+                    LwButton(stringResource(R.string.home_receive), { nav.navigate(R0.usdtReceive(id)) }, Modifier.weight(1f).testTag("usdt-detail-receive"), BtnVariant.Glass, size = BtnSize.Md, icon = L.drawable.lucide_ic_arrow_down_right.takeIf { !swap })
+                    LwButton(stringResource(R.string.home_send), { c.flow.usdtSend = null; nav.navigate(R0.usdtSend(id)) }, Modifier.weight(1f).testTag("usdt-detail-send"), BtnVariant.Glass, size = BtnSize.Md, icon = L.drawable.lucide_ic_arrow_up_right.takeIf { !swap })
+                    if (swap) LwButton(stringResource(R.string.convert_title), { nav.navigate(R0.convert(Rail.usdt(n).key, id)) }, Modifier.weight(1f).testTag("usdt-detail-swap"), BtnVariant.Glass, size = BtnSize.Md)
                 }
             }
             if (!w.backedUp) Callout(L.drawable.lucide_ic_shield_alert, stringResource(R.string.usdt_backup_warning), Lw.Warning, { nav.navigate(R0.usdtBackup(id)) }, Modifier.testTag("usdt-detail-backup"))
@@ -596,7 +600,11 @@ fun UsdtWalletScreen(id: String) {
                     value = stringResource(when { s?.syncing == true -> R.string.onchain_server_syncing; s?.error != null -> R.string.usdt_settings_unreachable; else -> R.string.onchain_server_online }))
             }
             if (!w.isPrimary) SettingsGroup { SettingsRow(stringResource(R.string.remoteWallets_list_setPrimary), { c.tokens.setPrimary(id) }, icon = L.drawable.lucide_ic_check) }
-            SettingsGroup { SettingsRow(stringResource(R.string.onchain_remove), { removing = true }, Modifier.testTag("usdt-remove"), labelColor = Lw.Danger, icon = L.drawable.lucide_ic_trash_2) }
+            SettingsGroup {
+                SettingsRow(stringResource(R.string.sweep_start), { nav.navigate(R0.usdtSweep(id)) }, Modifier.testTag("usdt-sweep"), icon = L.drawable.lucide_ic_brush_cleaning, subtitle = stringResource(R.string.usdt_sweep_row, n.native))
+                GroupDivider()
+                SettingsRow(stringResource(R.string.onchain_remove), { removing = true }, Modifier.testTag("usdt-remove"), labelColor = Lw.Danger, icon = L.drawable.lucide_ic_trash_2)
+            }
         }
     }
     if (topUp) TopUpSheet(w, s) { topUp = false }

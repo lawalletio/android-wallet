@@ -1,5 +1,8 @@
 package io.lawallet.wallet.ui.screens
 
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
 import androidx.compose.animation.core.LinearEasing
@@ -7,6 +10,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -21,6 +25,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -47,6 +52,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -141,10 +147,14 @@ internal data class ConvertSide(val rail: Rail, val walletId: String?, val name:
     val key get() = "${rail.key}|${walletId.orEmpty()}"
 }
 
-internal val Rail.unit get() = if (kind == Rail.Kind.USDT) "USDT" else "sats"
-/** "20,000 sats", "19.70 USDT" (the decimals it has past the cents, too), as the phone's language writes numbers. */
+internal val Rail.unit get() = when (kind) { Rail.Kind.USDT -> "USDT"; Rail.Kind.GAS -> network?.native.orEmpty(); else -> "sats" }
+/** "20,000 sats", "19.70 USDT", "29.4 TRX" (the decimals it has past the cents, too), as the phone's language writes numbers. */
 internal fun Rail.text(amount: Long): String =
-    (if (kind == Rail.Kind.USDT) NumberFormat.getNumberInstance().apply { minimumFractionDigits = 2; maximumFractionDigits = Usdt.DECIMALS }.format(BigDecimal.valueOf(amount, Usdt.DECIMALS)) else Currencies.formatSats(amount)) + " " + unit
+    when (kind) {
+        Rail.Kind.USDT -> NumberFormat.getNumberInstance().apply { minimumFractionDigits = 2; maximumFractionDigits = Usdt.DECIMALS }.format(BigDecimal.valueOf(amount, Usdt.DECIMALS))
+        Rail.Kind.GAS -> NumberFormat.getNumberInstance().apply { maximumFractionDigits = 2; roundingMode = RoundingMode.DOWN }.format(BigDecimal.valueOf(amount, decimals))
+        else -> Currencies.formatSats(amount)
+    } + " " + unit
 /** [amount] to the cent on USDT, where "10.001" would read as ten thousand: what is sent rounds [up], what lands down. The exact figure is the review's. */
 internal fun Rail.cents(amount: Long, up: Boolean = false): Long {
     val cent = Usdt.UNIT / 100
@@ -154,7 +164,7 @@ private fun ConvertQuote.receiveText() = (if (fixed) "" else "≈ ") + to.text(t
 
 /** What a dollar goes for in this offer, all its fees in: sats per USDT. Null between two networks of the same asset. */
 internal fun ConvertQuote.satsPerUsdt(): Long? = when {
-    (from.kind == Rail.Kind.USDT) == (to.kind == Rail.Kind.USDT) -> null
+    to.kind == Rail.Kind.GAS || (from.kind == Rail.Kind.USDT) == (to.kind == Rail.Kind.USDT) -> null
     from.kind == Rail.Kind.USDT -> (receive * Usdt.UNIT.toDouble() / send).roundToLong()
     else -> (send * Usdt.UNIT.toDouble() / receive).roundToLong()
 }
@@ -168,6 +178,7 @@ internal fun railLabel(rail: Rail): String = when (rail.kind) {
     Rail.Kind.LIGHTNING -> stringResource(R.string.network_lightning)
     Rail.Kind.ONCHAIN -> stringResource(R.string.network_onchain)
     Rail.Kind.USDT -> "USDT · ${rail.network?.label}"
+    Rail.Kind.GAS -> "${rail.network?.native} · ${rail.network?.label}"
 }
 
 /** A network's own mark, in its own colour: the one place a swap page shows a second tone. */
@@ -176,10 +187,11 @@ internal fun RailMark(rail: Rail, size: Int) = when (rail.kind) {
     Rail.Kind.USDT -> UsdtMark(rail.network ?: TokenNetwork.TRON, size)
     Rail.Kind.ONCHAIN -> IconDisc(L.drawable.lucide_ic_bitcoin, size = size.dp, tint = Tone.Bitcoin.base)
     Rail.Kind.LIGHTNING -> IconDisc(L.drawable.lucide_ic_zap, size = size.dp, tint = Tone.Lightning.base)
+    Rail.Kind.GAS -> Image(painterResource((rail.network ?: TokenNetwork.TRON).mark), null, Modifier.size(size.dp))
 }
 
-private fun trustLabel(t: Trust) = when (t) { Trust.EXCHANGE -> R.string.convert_trust_EXCHANGE; Trust.BRIDGE -> R.string.convert_trust_BRIDGE; Trust.ATOMIC -> R.string.convert_trust_ATOMIC }
-private fun trustBody(t: Trust) = when (t) { Trust.EXCHANGE -> R.string.convert_trust_EXCHANGE_body; Trust.BRIDGE -> R.string.convert_trust_BRIDGE_body; Trust.ATOMIC -> R.string.convert_trust_ATOMIC_body }
+internal fun trustLabel(t: Trust) = when (t) { Trust.EXCHANGE -> R.string.convert_trust_EXCHANGE; Trust.BRIDGE -> R.string.convert_trust_BRIDGE; Trust.ATOMIC -> R.string.convert_trust_ATOMIC }
+internal fun trustBody(t: Trust) = when (t) { Trust.EXCHANGE -> R.string.convert_trust_EXCHANGE_body; Trust.BRIDGE -> R.string.convert_trust_BRIDGE_body; Trust.ATOMIC -> R.string.convert_trust_ATOMIC_body }
 
 /**
  * The wallets a swap can use: the Lightning wallet in use, mainnet onchain wallets and USDT wallets. Home's decks
@@ -187,7 +199,7 @@ private fun trustBody(t: Trust) = when (t) { Trust.EXCHANGE -> R.string.convert_
  * [paying]: only those that can sign alone (an order's price holds for minutes: no time for other signers).
  */
 @Composable
-private fun convertSides(paying: Boolean): List<ConvertSide> {
+internal fun convertSides(paying: Boolean): List<ConvertSide> {
     val c = LocalContainer.current
     val ln by c.wallet.client.collectAsState()
     val lnBalance by c.wallet.balance.collectAsState()
@@ -204,12 +216,13 @@ private fun convertSides(paying: Boolean): List<ConvertSide> {
     }
 }
 
-/** Whether the instance has a swap provider switched on: every way into a swap hides without one. */
+/** Whether the instance and the user have a swap provider switched on: every way into a swap hides without one. */
 @Composable
 internal fun convertAvailable(): Boolean {
     val c = LocalContainer.current
     val settings by c.session.settings.collectAsState()
-    return remember(settings) { c.convert.enabled(settings).isNotEmpty() }
+    val off by c.prefs.swapProvidersOff.collectAsState()
+    return remember(settings, off) { c.convert.enabled(settings).isNotEmpty() }
 }
 
 /**
@@ -318,6 +331,23 @@ fun ConvertScreen(fromKey: String?, fromWallet: String?) {
         var offers by remember { mutableStateOf(false) }
         val best = good.firstOrNull { it.provider == pick } ?: good.firstOrNull()
         val sending = if (receiving) best?.send else amount
+        // Dollars on Tron and on Polygon are the same dollars: with a wallet on each, whichever does better here is one tap away.
+        val twin = remember(from.key, to.key, payers, receivers) { usdtTwin(from, to, payers, receivers) }
+        val twinQuote by produceState<ConvertQuote?>(null, twin?.first?.rail, twin?.second?.rail, amount, receiving) {
+            value = null
+            if (twin == null || amount == 0L) return@produceState
+            nav.awaitSettled()
+            delay(300) // still typing
+            while (true) {
+                value = c.convert.quotes(twin.first.rail, twin.second.rail, amount, receiving).firstNotNullOfOrNull { it.getOrNull() }
+                delay(REQUOTE_MS)
+            }
+        }
+        // Right after a side changes the quote is still the last pair's.
+        val better = twinQuote?.takeIf { t ->
+            twin != null && t.from == twin.first.rail && t.to == twin.second.rail && got != null &&
+                (twin.first.balance ?: Long.MAX_VALUE) >= t.send && (best == null || betterBy(best, t, receiving) > 0)
+        }
         val lim = limits
         val over = from.balance != null && sending != null && sending > from.balance
         val outside = lim != null && amount > 0 && if (sending != null) sending < lim.first || sending > lim.second
@@ -385,6 +415,23 @@ fun ConvertScreen(fromKey: String?, fromWallet: String?) {
                 lim != null -> Txt(stringResource(R.string.convert_limits, from.rail.text(lim.first), from.rail.text(lim.second)), Modifier.testTag("convert-limits"), size = 13.sp, color = if (outside) Lw.Warning else Lw.Text3, maxLines = 1)
                 else -> MutedText(" ", size = 13.sp)
             }
+            if (better != null && twin != null) {
+                val label = (if (twin.first.rail != from.rail) twin.first else twin.second).rail.network!!.label
+                val gain = best?.let { betterBy(it, better, receiving) }
+                Row(
+                    Modifier.glass(LwShape.Pill, GlassLevel.Thin).clickable(role = Role.Button) { fromSel = twin.first.key; toSel = twin.second.key }
+                        .padding(horizontal = 12.dp, vertical = 6.dp).testTag("convert-better"), verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Txt(
+                        if (gain == null) stringResource(R.string.convert_worksOn, label)
+                        else if (receiving) stringResource(R.string.convert_betterSend, label, from.rail.text(from.rail.cents(gain)))
+                        else stringResource(R.string.convert_betterReceive, label, to.rail.text(to.rail.cents(gain))),
+                        size = 13.sp, color = Lw.Success, maxLines = 1,
+                    )
+                    Txt(stringResource(R.string.convert_switch), Modifier.padding(start = 8.dp), size = 13.sp, weight = FontWeight.SemiBold, maxLines = 1)
+                    LwIcon(L.drawable.lucide_ic_chevron_right, size = 14.dp, tint = Lw.Text3)
+                }
+            }
             CurrencyToggle(codes, code, { next -> type(side, side.input(amount, next, rates), next) })
             AmountKeypad(raw, { type(side, it, code) }, Currencies.keypadMode(code), Modifier.weight(1f).fillMaxWidth())
         }
@@ -408,6 +455,19 @@ fun ConvertScreen(fromKey: String?, fromWallet: String?) {
         }
     }
 }
+
+/**
+ * The same swap with its USDT on the user's other network: another wallet to land in, else another to pay from. Null when
+ * there is none. Never one on Tron to pay from: sending there costs dollars in TRX, more than the better price makes.
+ */
+internal fun usdtTwin(from: ConvertSide, to: ConvertSide, payers: List<ConvertSide>, receivers: List<ConvertSide>): Pair<ConvertSide, ConvertSide>? {
+    fun List<ConvertSide>.other(of: ConvertSide, not: ConvertSide) = if (of.rail.kind != Rail.Kind.USDT) null else firstOrNull { it.rail.kind == Rail.Kind.USDT && it.rail != of.rail && it.rail != not.rail }
+    return receivers.other(to, from)?.let { from to it } ?: payers.other(from, to)?.takeIf { it.rail.network != TokenNetwork.TRON }?.let { it to to }
+}
+
+/** How much more [b] lands than [a], or with [receiving] how much less it takes; 0 under half a percent, which isn't worth the move. */
+internal fun betterBy(a: ConvertQuote, b: ConvertQuote, receiving: Boolean): Long =
+    (if (receiving) a.send - b.send else b.receive - a.receive).takeIf { it > (if (receiving) a.send else a.receive) / 200 } ?: 0
 
 /** One side of the swap: how much leaves or lands, and the wallet it does. [active]: this is the amount being typed; tapping the other one types there. */
 @Composable
@@ -440,7 +500,7 @@ private fun SidePanel(
 @Composable
 private fun SideSheet(sides: List<ConvertSide>, selected: ConvertSide, tag: String, onDismiss: () -> Unit, onPick: (ConvertSide) -> Unit) = LwBottomSheet(onDismiss, tag) {
     val scope = rememberCoroutineScope()
-    val kinds = Rail.Kind.entries // onchain, Lightning, USDT: Home's pages
+    val kinds = Rail.Kind.entries - Rail.Kind.GAS // onchain, Lightning, USDT: Home's pages
     val pager = rememberPagerState(selected.rail.kind.ordinal) { kinds.size }
     Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
         TabSwitch(listOf(stringResource(R.string.receive_tab_onchain), stringResource(R.string.network_lightning), "USDT"), pager.currentPage, "convert-tab") { scope.launch { pager.animateScrollToPage(it) } }
@@ -463,7 +523,7 @@ private fun SideSheet(sides: List<ConvertSide>, selected: ConvertSide, tag: Stri
 
 /** Every provider's offer for this swap, the best first; the check is the one in use. [receiving]: they all land the same, so each shows what it takes. */
 @Composable
-private fun Offers(quotes: List<ConvertQuote>, selected: String?, receiving: Boolean, enabled: Boolean = true, onPick: (ConvertQuote) -> Unit) = quotes.forEachIndexed { i, o ->
+internal fun Offers(quotes: List<ConvertQuote>, selected: String?, receiving: Boolean, enabled: Boolean = true, onPick: (ConvertQuote) -> Unit) = quotes.forEachIndexed { i, o ->
     val mine = o.provider == selected
     Row(
         Modifier.fillMaxWidth().heightIn(min = 60.dp).clickable(enabled = enabled) { onPick(o) }.alpha(if (enabled || mine) 1f else 0.4f)
@@ -505,7 +565,7 @@ private fun ConvertMarks(q: ConvertQuote, active: Boolean) {
 }
 
 @Composable
-private fun Note(icon: Int, text: String, color: Color, modifier: Modifier = Modifier) = Row(modifier.padding(horizontal = 6.dp)) {
+internal fun Note(icon: Int, text: String, color: Color, modifier: Modifier = Modifier) = Row(modifier.padding(horizontal = 6.dp)) {
     LwIcon(icon, Modifier.padding(top = 2.dp), size = 15.dp, tint = color)
     Spacer(Modifier.width(8.dp))
     Txt(text, size = 13.sp, color = color, lineHeight = 18.sp)
@@ -513,7 +573,7 @@ private fun Note(icon: Int, text: String, color: Color, modifier: Modifier = Mod
 
 /** A swap's failure in the user's words: each wallet's own for its payment, the order's for the rest. */
 @Composable
-private fun convertError(e: Throwable?, from: Rail): String? = when (e) {
+internal fun convertError(e: Throwable?, from: Rail): String? = when (e) {
     null -> null
     is ConvertException -> stringResource(when (e.reason) { ConvertException.Reason.EXPIRED -> R.string.convert_quoteExpired; ConvertException.Reason.MISMATCH -> R.string.convert_err_mismatch; else -> R.string.convert_noProvider })
     is OnchainException -> onchainError(e)
@@ -522,7 +582,7 @@ private fun convertError(e: Throwable?, from: Rail): String? = when (e) {
     else -> payError(e, stringResource(R.string.convert_err_failed))
 }
 
-private fun pct(share: Double) = BankDestination.formatPct(share.coerceAtLeast(0.0) * 100)
+internal fun pct(share: Double) = BankDestination.formatPct(share.coerceAtLeast(0.0) * 100)
 
 /**
  * What a swap gives and costs, who carries it out and how far they're trusted, then the swipe. The swipe opens the
@@ -546,7 +606,7 @@ fun ConvertReviewScreen() {
     val usdtState = c.tokenWallets.states.collectAsState().value[f.fromWallet]
     val onchainState = c.onchainWallets.states.collectAsState().value[f.fromWallet]
     val lnBalance by c.wallet.balance.collectAsState()
-    val balance = when (q.from.kind) { Rail.Kind.LIGHTNING -> lnBalance; Rail.Kind.ONCHAIN -> onchainState?.balance?.total; Rail.Kind.USDT -> usdtState?.usdt }
+    val balance = when (q.from.kind) { Rail.Kind.LIGHTNING -> lnBalance; Rail.Kind.ONCHAIN -> onchainState?.balance?.total; Rail.Kind.USDT -> usdtState?.usdt; Rail.Kind.GAS -> null }
     val short = balance != null && balance < q.send
     var feesAttempt by remember { mutableStateOf(0) }
     val feesResult = if (onchainWallet != null) fees(Chain.MAINNET, feesAttempt) else null
@@ -556,7 +616,7 @@ fun ConvertReviewScreen() {
     val rate = when (tier) { 0 -> fees?.fast; 1 -> fees?.medium; 2 -> fees?.slow; else -> custom }
     // What a USDT transfer takes from the fee coin, as the wallet last saw it; the real quote is made when it pays.
     val gas = usdtState?.fees?.perTransfer?.takeIf { usdtWallet != null }
-    val gasShort = usdtState != null && gas != null && usdtState.native < gas
+    val gasShort = order?.deposit != "" && usdtState != null && gas != null && usdtState.native < gas
     val paymentGate = rememberPaymentGate()
     val leftMs = rememberTimeLeft(order?.expiresAt ?: q.expiresAt)
     val expired = leftMs != null && leftMs <= 0
@@ -595,9 +655,11 @@ fun ConvertReviewScreen() {
             requoting = false
         }
     }
-    LaunchedEffect(run.done, maybePaid) {
+    // An atomic swap's payment only ends with the swap: its steps show from the moment it goes out.
+    val steps = q.trust == Trust.ATOMIC && order?.maybePaid == true
+    LaunchedEffect(run.done, maybePaid, steps) {
         val id = f.orderId ?: return@LaunchedEffect
-        if (!run.done && !maybePaid) return@LaunchedEffect
+        if (!run.done && !maybePaid && !steps) return@LaunchedEffect
         delay(450) // the swipe lands on its check before the screen moves on
         nav.navigate(R0.convertOrder(id)) { popUpTo(R0.HOME) }
     }
@@ -666,7 +728,8 @@ fun ConvertReviewScreen() {
                 }
                 if (gas != null && usdtWallet != null) KeyValueRow(stringResource(R.string.convert_sendFee), "${usdtWallet.network.formatNative(gas)} ${usdtWallet.network.native}")
                 KeyValueRow(stringResource(R.string.convert_eta), stringResource(R.string.convert_etaValue, q.etaMinutes))
-                if (q.from.kind != Rail.Kind.LIGHTNING) KeyValueRow(stringResource(R.string.convert_refund), onchainWallet?.name ?: usdtWallet?.name ?: railLabel(q.from))
+                if (!q.refunds) KeyValueRow(stringResource(R.string.convert_refunds), stringResource(R.string.convert_refundSupport, name))
+                else if (q.from.kind != Rail.Kind.LIGHTNING) KeyValueRow(stringResource(R.string.convert_refund), onchainWallet?.name ?: usdtWallet?.name ?: railLabel(q.from))
             }
             if (cost != null && cost > COSTLY) Note(L.drawable.lucide_ic_triangle_alert, stringResource(R.string.convert_costHigh, pct(cost)), Lw.Warning, Modifier.testTag("convert-costly"))
             if (!q.fixed) Note(L.drawable.lucide_ic_info, stringResource(R.string.convert_floating, name), Lw.Text2)
@@ -729,6 +792,58 @@ private fun statusTitle(s: Status, paid: Boolean) = when (s) {
     Status.REFUNDING -> R.string.convert_status_REFUNDING
 }
 
+/** An atomic swap of Lightning's: the payment is held, and this phone claims the other side. */
+private val ConvertOrder.claimed get() = quote.trust == Trust.ATOMIC && quote.from.kind == Rail.Kind.LIGHTNING
+/** Nothing to send: the wallet signs and the provider takes it. */
+private val ConvertOrder.signed get() = deposit.isEmpty()
+
+/** An order while it moves, in the words of what is really going on. */
+@Composable
+private fun movingTitle(o: ConvertOrder, s: Status, sending: Boolean) = when {
+    sending && s == Status.AWAITING -> stringResource(if (o.signed) R.string.convert_status_SIGNING else R.string.convert_status_PAYING)
+    o.claimed && (s == Status.CONFIRMING || s == Status.EXCHANGING) -> stringResource(R.string.convert_status_HELD)
+    o.claimed && s == Status.SENDING || o.signed && s == Status.EXCHANGING -> stringResource(R.string.convert_status_GETTING, o.quote.to.unit)
+    else -> stringResource(statusTitle(s, !o.unpaid || sending))
+}
+
+/** The swap's steps, each with what it says while live, once done, or where it stopped; and how many are done. */
+@Composable
+private fun orderSteps(o: ConvertOrder, s: Status, sending: Boolean, name: String, wallet: String): Pair<List<Pair<String, String?>>, Int> {
+    val q = o.quote
+    val paid = !o.unpaid && !sending
+    val pays = stringResource(if (o.signed) R.string.convert_step_sign else R.string.convert_step_pay, q.from.text(o.depositAmount))
+    val lands = stringResource(R.string.convert_step_lands, q.to.unit).replaceFirstChar { it.uppercase() }
+    val gas = q.to.kind == Rail.Kind.GAS
+    val done = when {
+        s == Status.DONE -> 4
+        s == Status.AWAITING || s == Status.EXPIRED -> if (paid && !(o.maybePaid && o.payin == null)) 1 else 0
+        s == Status.CONFIRMING -> 1
+        s == Status.SENDING -> if (o.claimed) 2 else 3
+        s == Status.FAILED && o.claimed -> 2
+        else -> if (o.claimed || o.signed) 1 else 2
+    }
+    /** [live] while it is this step's turn, [after] once it isn't. */
+    fun note(i: Int, live: String?, after: String?) = if (i == done && s.open) live else after
+    val steps = when {
+        o.claimed -> listOf(
+            pays to note(0, if (sending) stringResource(R.string.convert_step_pay_held) else null, railLabel(q.from)),
+            stringResource(R.string.convert_step_lock, name) to note(1, stringResource(R.string.convert_step_lock_live), null),
+            lands to note(2, stringResource(if (gas) R.string.convert_step_claim_gas else R.string.convert_step_claim, q.to.unit), wallet.takeIf { done > 2 }),
+        )
+        o.signed -> listOf(
+            pays to note(0, null, stringResource(R.string.convert_step_sign_done)),
+            lands to note(1, stringResource(R.string.convert_step_fill, name), wallet.takeIf { done > 1 }),
+        )
+        else -> listOf(
+            pays to note(0, null, railLabel(q.from)),
+            stringResource(R.string.convert_step_seen, name) to note(1, if (s == Status.CONFIRMING) stringResource(if (q.from.kind == Rail.Kind.ONCHAIN) R.string.convert_step_blocks else R.string.convert_step_confirming) else stringResource(R.string.convert_status_PAID_body, name), null),
+            stringResource(R.string.convert_step_swap, name) to note(2, stringResource(R.string.convert_step_swap_live, q.from.unit, q.to.unit).takeIf { s == Status.EXCHANGING }, null),
+            lands to note(3, stringResource(R.string.convert_status_SENDING_body, name), wallet.takeIf { done > 3 }),
+        )
+    }
+    return steps to done.coerceAtMost(steps.size)
+}
+
 /** What happened and where the funds are. */
 @Composable
 private fun statusBody(s: Status, paid: Boolean, provider: String) = when (s) {
@@ -765,8 +880,21 @@ fun ConvertOrderScreen(id: String) {
     val now by produceState(System.currentTimeMillis(), open) { while (open) { delay(1000); value = System.currentTimeMillis() } }
     val status = o.statusAt(now)
     val paid = !o.unpaid
+    val sending = c.convert.sending.collectAsState().value == id
     // Sent, and nobody said whether it went out: the screen doesn't claim either.
-    val unsure = o.maybePaid && o.payin == null && status == Status.AWAITING
+    val unsure = o.maybePaid && o.payin == null && status == Status.AWAITING && !sending
+    val moving = !unsure && (sending || paid) && status in MOVING
+    val held = unsure || status == Status.EMERGENCY || status == Status.REVIEW
+    // The payment surely didn't go out: why, under the button that tries again.
+    val refused = c.convert.refused.collectAsState().value?.takeIf { it.first == id && o.unpaid }?.second
+    val wallet = when (q.to.kind) {
+        Rail.Kind.ONCHAIN -> c.onchain.wallets.collectAsState().value.firstOrNull { it.id == o.toWallet }?.name
+        Rail.Kind.LIGHTNING -> stringResource(R.string.convert_lightningWallet)
+        else -> c.tokens.wallets.collectAsState().value.firstOrNull { it.id == o.toWallet }?.name
+    }?.takeIf { it.isNotBlank() } ?: railLabel(q.to)
+    val gas = q.to.kind == Rail.Kind.GAS
+    // Its USDT landed and couldn't be turned into the fee coin.
+    val kept = gas && o.claimed && status == Status.FAILED
     var busy by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf<Throwable?>(null) }
     fun answer(refund: Boolean) {
@@ -774,15 +902,31 @@ fun ConvertOrderScreen(id: String) {
         scope.launch { runCatching { c.convert.resolve(id, refund) }.onFailure { failed = it }; busy = false }
     }
     Column(Modifier.fillMaxSize()) {
-        ScreenHeader(null, { if (!nav.popBackStack()) nav.goHome() }, close = true)
+        ScreenHeader(stringResource(if (gas) R.string.gas_buy else R.string.convert_title), { if (!nav.popBackStack()) nav.goHome() }, close = true)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Column(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                StatusHero(phaseOf(status, paid), q.provider)
+                StatusHero(phaseOf(status, paid), q.provider) { ConvertMarks(q, active = moving) }
                 Spacer(Modifier.height(16.dp))
-                Txt(stringResource(if (unsure) R.string.convert_status_UNSURE else statusTitle(status, paid)), align = TextAlign.Center, style = LwType.Title, modifier = Modifier.testTag("convert-status"))
-                if (!unsure) {
+                Txt(
+                    when {
+                        unsure -> stringResource(R.string.convert_status_UNSURE)
+                        gas && status == Status.DONE -> stringResource(R.string.gas_done)
+                        kept -> stringResource(R.string.convert_status_KEPT, q.to.unit)
+                        moving -> movingTitle(o, status, sending)
+                        else -> stringResource(statusTitle(status, paid))
+                    },
+                    align = TextAlign.Center, style = LwType.Title, modifier = Modifier.testTag("convert-status").semantics { liveRegion = LiveRegionMode.Polite },
+                )
+                // While it moves, the step it is on says it.
+                if (!unsure && !moving) {
                     Spacer(Modifier.height(6.dp))
-                    MutedText(statusBody(status, paid, name), align = TextAlign.Center, size = 13.sp)
+                    // Gas is for sending: what matters once it lands is how far it goes.
+                    val goes = if (gas && status == Status.DONE) c.tokenWallets.states.collectAsState().value[o.toWallet]?.transfersLeft?.let { transfersText(q.to.network!!, it) } else null
+                    MutedText(goes ?: when {
+                        kept -> stringResource(R.string.convert_status_KEPT_body)
+                        status == Status.EXPIRED && paid && q.trust == Trust.ATOMIC -> stringResource(R.string.convert_status_EXPIRED_atomic_body)
+                        else -> statusBody(status, paid, name)
+                    }, align = TextAlign.Center, size = 13.sp)
                 }
                 Spacer(Modifier.height(14.dp))
                 AmountDisplay((if (o.received != null || q.fixed) "" else "≈ ") + q.to.text(q.to.cents(o.received ?: q.receive)).substringBeforeLast(' '), q.to.unit, figureTag = "convert-order-receive")
@@ -794,49 +938,43 @@ fun ConvertOrderScreen(id: String) {
                 LwButton(stringResource(R.string.convert_continueAction), { answer(false) }, Modifier.fillMaxWidth().testTag("convert-proceed"), BtnVariant.Glass, enabled = !busy)
                 ErrorText(convertError(failed, q.from), Modifier.fillMaxWidth())
             }
-            StepTimeline(
-                listOf(
-                    stringResource(R.string.swap_step_created) to null,
-                    stringResource(R.string.convert_step_payment) to railLabel(q.from),
-                    stringResource(R.string.convert_step_confirm) to null,
-                    stringResource(R.string.convert_step_swap, name) to null,
-                    stringResource(R.string.convert_step_received) to railLabel(q.to),
-                ),
-                done = when (status) {
-                    Status.AWAITING, Status.EXPIRED -> 1
-                    Status.CONFIRMING -> 2
-                    Status.EXCHANGING, Status.EMERGENCY, Status.FAILED, Status.REFUNDED, Status.REVIEW, Status.REFUNDING -> 3
-                    Status.SENDING -> 4
-                    Status.DONE -> 5
-                },
-                stopped = status == Status.EXPIRED || status == Status.FAILED || status == Status.REFUNDED || status == Status.REFUNDING, failed = status == Status.FAILED,
-            )
+            val (steps, done) = orderSteps(o, status, sending, name, wallet)
+            StepTimeline(steps, done, stopped = status == Status.EXPIRED || status == Status.FAILED || status == Status.REFUNDED || status == Status.REFUNDING, failed = status == Status.FAILED && !kept, held = held, header = if (!moving) null else {
+                {
+                    Txt(stringResource(R.string.convert_stepOf, done + 1, steps.size), Modifier.weight(1f), size = 13.sp, weight = FontWeight.SemiBold, color = LocalTone.current.light)
+                    val late = now - o.createdAt > maxOf(2, q.etaMinutes * 2) * 60_000L
+                    MutedText(stringResource(if (late) R.string.convert_late else R.string.convert_usually, q.etaMinutes), size = 13.sp)
+                }
+            })
+            if (moving) Note(L.drawable.lucide_ic_info, stringResource(if (o.claimed) R.string.convert_stay else R.string.convert_leave), Lw.Text2, Modifier.testTag("convert-hint"))
             Column(Modifier.fillMaxWidth().card().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Txt(stringResource(R.string.swap_details), size = 15.sp, weight = FontWeight.SemiBold)
                 KeyValueRow(stringResource(R.string.cashOut_via), name)
                 KeyValueRow(stringResource(R.string.convert_type), stringResource(trustLabel(q.trust)))
                 KeyValueRow(stringResource(R.string.convert_sent), q.from.text(o.depositAmount))
                 KeyValueRow(stringResource(if (o.received != null) R.string.convert_received else R.string.convert_youReceive), o.received?.let { q.to.text(it) } ?: q.receiveText())
-                KeyValueRow(stringResource(R.string.swap_created), remember { DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT) }.format(Date(o.createdAt)))
+                if (q.extra > 0 && !kept) KeyValueRow(stringResource(R.string.gas_extra), "≈ " + Rail.usdt(q.to.network!!).text(q.extra))
                 CopyRow(stringResource(R.string.swap_order), o.id)
-                if (q.from.kind != Rail.Kind.LIGHTNING) CopyRow(stringResource(R.string.swap_depositAddress), o.deposit)
-                o.payin?.takeIf { it.isNotEmpty() }?.let { CopyRow(stringResource(if (q.from.kind == Rail.Kind.LIGHTNING) R.string.swap_paymentHash else R.string.onchain_tx_id), it) }
+                if (q.from.kind != Rail.Kind.LIGHTNING && !o.signed) CopyRow(stringResource(R.string.swap_depositAddress), o.deposit)
+                o.payin?.takeIf { it.isNotEmpty() && !o.signed }?.let { CopyRow(stringResource(if (q.from.kind == Rail.Kind.LIGHTNING) R.string.swap_paymentHash else R.string.onchain_tx_id), it) }
+                KeyValueRow(stringResource(R.string.swap_created), remember { DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT) }.format(Date(o.createdAt)))
             }
             MutedText(stringResource(R.string.convert_help, name), Modifier.fillMaxWidth().padding(horizontal = 6.dp), size = 13.sp)
             // The deposit, with its confirmations, in the wallet that sent it.
-            val payin = o.payin
-            val wallet = o.fromWallet
-            if (payin != null && wallet != null && q.from.kind == Rail.Kind.ONCHAIN && c.onchain.wallets.collectAsState().value.any { it.id == wallet })
-                LwButton(stringResource(R.string.swap_viewTx), { nav.navigate(R0.onchainTx(wallet, payin)) }, Modifier.fillMaxWidth().testTag("convert-view-tx"), BtnVariant.Glass)
-            else if (payin != null && wallet != null && q.from.kind == Rail.Kind.USDT && c.tokens.wallets.collectAsState().value.any { it.id == wallet })
-                LwButton(stringResource(R.string.swap_viewTx), { nav.navigate(R0.usdtTx(wallet, payin)) }, Modifier.fillMaxWidth().testTag("convert-view-tx"), BtnVariant.Glass)
+            val payin = o.payin?.takeIf { !o.signed }
+            val source = o.fromWallet
+            if (payin != null && source != null && q.from.kind == Rail.Kind.ONCHAIN && c.onchain.wallets.collectAsState().value.any { it.id == source })
+                LwButton(stringResource(R.string.swap_viewTx), { nav.navigate(R0.onchainTx(source, payin)) }, Modifier.fillMaxWidth().testTag("convert-view-tx"), BtnVariant.Glass)
+            else if (payin != null && source != null && q.from.kind == Rail.Kind.USDT && c.tokens.wallets.collectAsState().value.any { it.id == source })
+                LwButton(stringResource(R.string.swap_viewTx), { nav.navigate(R0.usdtTx(source, payin)) }, Modifier.fillMaxWidth().testTag("convert-view-tx"), BtnVariant.Glass)
             // Left unpaid (the app closed on its review): pay it from here while its price holds.
-            if (status == Status.AWAITING && o.unpaid) LwButton(stringResource(R.string.convert_payNow), {
+            if (refused != null) ErrorText(convertError(refused, q.from), Modifier.fillMaxWidth().testTag("convert-refused"))
+            if (status == Status.AWAITING && o.unpaid && !sending) LwButton(stringResource(R.string.convert_payNow), {
                 c.flow.startConvert(FlowStore.Convert(q.from, o.fromWallet, q.to, o.toWallet, q, orderId = o.id))
                 nav.navigate(R0.CONVERT_REVIEW)
             }, Modifier.fillMaxWidth().testTag("convert-pay-now"), BtnVariant.Primary, size = BtnSize.Lg)
             if (status == Status.EXPIRED || status == Status.FAILED || status == Status.REFUNDED)
-                LwButton(stringResource(R.string.convert_again), { nav.navigate(R0.convert(q.from.key, o.fromWallet)) { popUpTo(R0.HOME) } }, Modifier.fillMaxWidth().testTag("convert-again"), BtnVariant.Glass)
+                LwButton(stringResource(R.string.convert_again), { nav.navigate(if (gas) R0.usdtGas(o.toWallet.orEmpty()) else R0.convert(q.from.key, o.fromWallet)) { popUpTo(R0.HOME) } }, Modifier.fillMaxWidth().testTag("convert-again"), BtnVariant.Glass)
             Spacer(Modifier.height(8.dp))
         }
         LwButton(stringResource(R.string.cashOut_done), { if (!nav.popBackStack()) nav.goHome() }, Modifier.fillMaxWidth().padding(16.dp).navigationBarsPadding().testTag("convert-done"), if (status == Status.DONE) BtnVariant.Primary else BtnVariant.Glass, size = BtnSize.Lg)
@@ -887,7 +1025,9 @@ internal fun pendingConverts(kind: Rail.Kind, walletId: String?): List<ConvertOr
     return remember(orders, kind, walletId) { orders.filter { it.status.open && !it.unpaid && it.involves(kind, walletId) } }
 }
 
+/** Paid and on its way, with nothing to answer. */
+private val MOVING = setOf(Status.AWAITING, Status.CONFIRMING, Status.EXCHANGING, Status.SENDING)
 /** A new price every so often while the form is open. */
-private const val REQUOTE_MS = 20_000L
+internal const val REQUOTE_MS = 20_000L
 /** Past this share of what is sent, the review says so. */
-private const val COSTLY = 0.03
+internal const val COSTLY = 0.03

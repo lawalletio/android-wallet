@@ -60,6 +60,29 @@ class SettingsFlowTest : FlowTest() {
         settingsShot()
     }
 
+    /** Each provider has its own switch: off, no new swap asks it, here or after a restart. All off, no swaps at all. */
+    private fun swapProviders() {
+        c.convert.providers = listOf("nearintents", "bitcoinvn", "satora", "cow", "fixedfloat").map { io.lawallet.wallet.testing.FakeConvertProvider(it) }
+        openSettings()
+        fun on() = c.convert.enabled().map { it.id }
+        tag("settings-swap-providers").performScrollTo().performClick()
+        waitForTag("provider-satora")
+        // The instance has this one off: not the user's to switch on.
+        tag("provider-fixedfloat").assertDoesNotExist()
+        assertEquals(listOf("nearintents", "bitcoinvn", "satora", "cow"), on())
+        tag("provider-bitcoinvn").performClick()
+        waitUntil { on() == listOf("nearintents", "satora", "cow") }
+        shot("settings_swap_providers")
+        assertEquals("kept", setOf("bitcoinvn"), io.lawallet.wallet.core.store.Prefs(context).swapProvidersOff.value)
+        listOf("nearintents", "satora", "cow").forEach { tag("provider-$it").performClick() }
+        waitForTag("providers-all-off")
+        assertTrue(on().isEmpty())
+        tag("provider-satora").performClick()
+        waitUntil { on() == listOf("satora") && !tagged("providers-all-off") }
+    }
+    @Test fun swapProvidersEnglish() = swapProviders()
+    @Config(qualifiers = "+es") @Test fun swapProvidersSpanish() = swapProviders()
+
     @Test fun paymentToggles() {
         openSettings()
         tag("settings-payments").performClick()

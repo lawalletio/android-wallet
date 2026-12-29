@@ -89,6 +89,10 @@ class EvmChain(override val network: TokenNetwork, private val rpc: String, priv
         return res["result"] ?: JsonNull
     }
 
+    /** A contract's answer to [data], as of the last block that can't be undone. */
+    suspend fun read(contract: String, data: ByteArray): ByteArray =
+        call("eth_call", buildJsonObject { put("to", contract); put("data", "0x" + data.toHex()) }, JsonPrimitive("finalized")).jsonPrimitive.content.removePrefix("0x").hexToBytes()
+
     private fun JsonElement.big(): BigInteger = jsonPrimitive.content.let { BigInteger(it.removePrefix("0x").ifEmpty { "0" }, 16) }
     private fun hex(n: Long) = JsonPrimitive("0x" + n.toString(16))
     private fun hex(b: ByteArray) = JsonPrimitive("0x" + b.toHex())

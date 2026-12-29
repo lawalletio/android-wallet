@@ -4,32 +4,41 @@ import io.lawallet.wallet.core.token.TokenNetwork
 import io.lawallet.wallet.core.token.Usdt
 import io.lawallet.wallet.core.token.toSats
 import kotlinx.serialization.Serializable
+import java.math.BigInteger
 
 /*
  * Swaps between the app's own networks (onchain, Lightning, USDT), carried out by a provider. "Swap" on screen;
  * `Convert` in code, where `Swap` already means an ARS cash-out. Amounts are base units: sats on Bitcoin, micro-USDT
- * on USDT. None of it (amounts, addresses, invoices, order tokens) goes to logs, breadcrumbs or perf records.
+ * on USDT, millionths of a coin on gas (POL's own 18 decimals don't fit a Long). None of it (amounts, addresses, invoices, order tokens) goes to logs, breadcrumbs or perf records.
  */
 
-/** One side of a swap: a network the app holds funds on. */
+/** One side of a swap: a network the app holds funds on, or the coin that pays a USDT network's fees (only ever bought). */
 @Serializable
 data class Rail(val kind: Kind, val network: TokenNetwork? = null) {
-    enum class Kind { ONCHAIN, LIGHTNING, USDT }
+    enum class Kind { ONCHAIN, LIGHTNING, USDT, GAS }
 
-    /** For routes and test tags: `onchain`, `lightning`, `usdt-tron`. */
-    val key get() = network?.let { "usdt-${it.name.lowercase()}" } ?: kind.name.lowercase()
+    /** For routes and test tags: `onchain`, `lightning`, `usdt-tron`, `gas-tron`. */
+    val key get() = kind.name.lowercase() + (network?.let { "-${it.name.lowercase()}" } ?: "")
+
+    /** Where the decimal point goes in an amount's base units. */
+    val decimals get() = if (kind == Kind.ONCHAIN || kind == Kind.LIGHTNING) 8 else 6
 
     companion object {
         val Onchain = Rail(Kind.ONCHAIN)
         val Lightning = Rail(Kind.LIGHTNING)
         fun usdt(n: TokenNetwork) = Rail(Kind.USDT, n)
+        fun gas(n: TokenNetwork) = Rail(Kind.GAS, n)
+        /** What a swap can go between; gas is bought on its own screen. */
         val all get() = listOf(Lightning, Onchain) + TokenNetwork.entries.map(::usdt)
         fun of(key: String?) = all.firstOrNull { it.key == key }
     }
 }
 
-/** [amount] of a network's funds in sats: as it is on Bitcoin, at the going rate on USDT (null without one). */
-fun Rail.sats(amount: Long, rates: Map<String, Double>?): Long? = if (kind == Rail.Kind.USDT) Usdt.toSats(amount, rates) else amount
+/** [amount] of a network's funds in sats: as it is on Bitcoin, at the going rate on USDT (null without one, and on gas). */
+fun Rail.sats(amount: Long, rates: Map<String, Double>?): Long? = when (kind) { Rail.Kind.USDT -> Usdt.toSats(amount, rates); Rail.Kind.GAS -> null; else -> amount }
+
+/** A gas [amount] (millionths) in the network's own base units (sun, wei). */
+fun TokenNetwork.gasUnits(amount: Long): BigInteger = BigInteger.valueOf(amount) * BigInteger.TEN.pow(nativeDecimals - 6)
 
 /** Who holds the funds while they move: the provider itself, a bridge's solvers, or nobody (an atomic swap). */
 enum class Trust { EXCHANGE, BRIDGE, ATOMIC }
@@ -53,10 +62,14 @@ data class ConvertQuote(
     val trust: Trust,
     /** The provider's own handle for this price, where its order is opened from it. */
     val ref: String? = null,
+    /** Whether a failed swap comes back to the From wallet by itself; false: only through the provider's support. */
+    val refunds: Boolean = true,
+    /** Gas only: what else lands in the To wallet, in micro-USDT. The provider's least is more than this much gas takes, and the rest stays dollars. */
+    val extra: Long = 0,
 ) {
     /**
      * Everything the swap costs, as a share of what is sent (0.012 = 1.2%): fees and the rate's spread together. Null
-     * across Bitcoin and USDT without [rates] to compare them.
+     * across Bitcoin and USDT without [rates] to compare them, and for gas.
      */
     fun cost(rates: Map<String, Double>?): Double? {
         val (out, back) = if (from.kind == Rail.Kind.USDT && to.kind == Rail.Kind.USDT) send to receive else (from.sats(send, rates) ?: return null) to (to.sats(receive, rates) ?: return null)
@@ -72,7 +85,7 @@ data class ConvertQuote(
 data class ConvertOrder(
     val id: String,
     val quote: ConvertQuote,
-    /** Where the From wallet pays: a BOLT11 invoice or an address, and exactly how much. */
+    /** Where the From wallet pays: a BOLT11 invoice or an address, and exactly how much. Empty: nowhere, the provider takes it with a signature ([ConvertProvider.pay]). */
     val deposit: String,
     val depositAmount: Long,
     val expiresAt: Long,
@@ -115,7 +128,9 @@ data class ConvertOrder(
     /** Only ever exactly what the order asks, to its own deposit (EVM addresses compare case-blind). */
     fun exactDeposit(address: String, amount: Long) = amount == depositAmount && depositAmount == quote.send && address.equals(deposit, ignoreCase = quote.from.kind == Rail.Kind.USDT)
 
-    fun involves(kind: Rail.Kind, walletId: String?) = quote.from.kind == kind && fromWallet == walletId || quote.to.kind == kind && toWallet == walletId
+    /** Gas lands in a USDT wallet: it is that wallet's swap too. */
+    fun involves(kind: Rail.Kind, walletId: String?) =
+        quote.from.kind == kind && fromWallet == walletId || (quote.to.kind == kind || quote.to.kind == Rail.Kind.GAS && kind == Rail.Kind.USDT) && toWallet == walletId
 }
 
 class ConvertException(val reason: Reason, val min: Long? = null, val max: Long? = null) : Exception(reason.name) {
@@ -136,7 +151,10 @@ interface ConvertProvider {
     /** [payout]: an address of the To wallet, or its invoice for exactly [ConvertQuote.receive]. [refund]: an address of the From wallet, none on Lightning. */
     suspend fun create(quote: ConvertQuote, payout: String, refund: String?): ConvertOrder
 
-    /** [order] with the provider's side of it brought up to date. */
+    /** Takes the deposit of an [order] that has nowhere to send it: what it gives is already signed. Its reference. */
+    suspend fun pay(order: ConvertOrder): String = throw ConvertException(ConvertException.Reason.UNAVAILABLE)
+
+    /** [order] with the provider's side of it brought up to date; a changed [ConvertOrder.token] is kept for the next time. */
     suspend fun status(order: ConvertOrder): ConvertOrder
 
     /** Answers a stopped order ([ConvertOrder.Status.EMERGENCY]): refund to [refundTo], or with null go on at the market rate. */

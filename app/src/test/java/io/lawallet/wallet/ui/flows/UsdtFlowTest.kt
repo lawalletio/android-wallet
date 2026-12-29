@@ -1,5 +1,6 @@
 package io.lawallet.wallet.ui.flows
 
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -7,10 +8,14 @@ import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
+import io.lawallet.wallet.R
 import io.lawallet.wallet.app.FlowStore
 import io.lawallet.wallet.app.TokenStore
 import io.lawallet.wallet.app.TokenWallet
+import io.lawallet.wallet.core.token.Status
 import io.lawallet.wallet.core.token.TokenNetwork
+import io.lawallet.wallet.core.token.TxState
 import io.lawallet.wallet.core.token.isAddress
 import io.lawallet.wallet.core.store.LockPrefs
 import io.lawallet.wallet.testing.FakeTokenChain
@@ -24,6 +29,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.robolectric.annotation.Config
 import java.math.BigInteger
 
 class UsdtFlowTest : FlowTest() {
@@ -235,6 +241,61 @@ class UsdtFlowTest : FlowTest() {
         shot("usdt_withdraw")
         runBlocking { c.tokenWallets.send(w.id, c.tokenWallets.quoteNative(w.id, TokenNetwork.TRON.contract, null)) }
         assertEquals(BigInteger.ZERO, tron.native)
+    }
+
+    /** From the wallet's page into another of the user's: the USDT, and only once that is confirmed, the fee coin. */
+    private fun sweepsIntoAnotherWallet() {
+        val pol = FakeTokenChain.of(TokenNetwork.POLYGON).also { it.usdt = 12_500_000; it.native = BigInteger.TEN.pow(18) }
+        val w = wallet("Dollars", TokenNetwork.POLYGON, "0x7E5F4552091A69125d5DfCb7b8C2659029395Bdf")
+        val savings = wallet("Savings", TokenNetwork.POLYGON, TokenNetwork.POLYGON.contract)
+        runBlocking { c.tokenWallets.refresh(w.id) }
+        launch()
+        waitForTag("home-settings")
+        Intents.routes.trySend(R0.usdtWallet(w.id))
+        waitForTag("usdt-sweep")
+        tag("usdt-sweep").performScrollTo().performClick()
+        waitForTag("usdt-sweep-own-0")
+        assertTrue("nowhere to send it yet", disabled("usdt-sweep-swipe"))
+        tag("usdt-sweep-own-0").performClick()
+        waitForTag("usdt-sweep-summary")
+        waitForEnabled("usdt-sweep-swipe")
+        shot("usdt_sweep")
+        pol.status = Status(TxState.PENDING)
+        swipe("usdt-sweep-swipe")
+        waitForText(str(R.string.usdt_sweep_step_confirm_live, "POL"))
+        assertEquals("the POL waits for the USDT to be confirmed", listOf(12_500_000L to savings.address), pol.sent.map { it.amount to it.to })
+        shot("usdt_sweep_confirming")
+        pol.status = Status(TxState.CONFIRMED, pol.perTransfer)
+        waitForTag("usdt-sweep-done")
+        assertEquals("then all that was left of it", listOf(0L to savings.address), pol.sent.drop(1).map { it.amount to it.to })
+        assertEquals(0L to BigInteger.ZERO, pol.usdt to pol.native)
+        waitUntil { !tagged("payment-notice") }
+        shot("usdt_sweep_done")
+        tag("usdt-sweep-done").performClick()
+        waitForTag("usdt-rename")
+        assertTrue(c.tokenWallets.sweeps.value.isEmpty())
+    }
+    @Test fun sweepsIntoAnotherWalletEnglish() = sweepsIntoAnotherWallet()
+    @Test @Config(qualifiers = "es-rAR-w393dp-h852dp-mdpi") fun sweepsIntoAnotherWalletSpanish() = sweepsIntoAnotherWallet()
+
+    @Test fun sweepingWithoutGasOffersToBuySome() {
+        tron.usdt = 20_000_000
+        val w = wallet()
+        runBlocking { c.tokenWallets.refresh(w.id) }
+        launch()
+        waitForTag("home-settings")
+        Intents.routes.trySend(R0.usdtSweep(w.id))
+        waitForTag("usdt-sweep-to")
+        tag("usdt-sweep-to").performTextInput(w.address)
+        waitForRes(R.string.usdt_send_self)
+        tag("usdt-sweep-to").performTextReplacement(TokenNetwork.TRON.contract)
+        waitForTag("usdt-sweep-dry")
+        tag("usdt-sweep-to").assertIsNotFocused() // the keyboard would hide what is sent
+        assertTrue(disabled("usdt-sweep-swipe"))
+        // Topped up meanwhile: it can go.
+        tron.native = BigInteger.valueOf(20_000_000)
+        runBlocking { c.tokenWallets.refresh(w.id) }
+        waitForEnabled("usdt-sweep-swipe")
     }
 
     private fun swipe(tag: String = "usdt-send-swipe") = tag(tag).performTouchInput { swipeRight(startX = left + 30f, endX = right - 5f) }

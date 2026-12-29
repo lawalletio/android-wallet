@@ -196,6 +196,7 @@ internal fun UsdtPage(current: Boolean, anchors: HomePages) {
                 }
             },
             below = {
+                val canBuyGas = convertAvailable()
                 when {
                     wallets.isEmpty() -> UsdtCta(Modifier.revealAside(reveal)) { heroExtra = it }
                     primary?.backedUp == false -> Callout(
@@ -203,7 +204,7 @@ internal fun UsdtPage(current: Boolean, anchors: HomePages) {
                         Modifier.revealAside(reveal).padding(start = 16.dp, end = 16.dp, top = 12.dp).testTag("usdt-backup-nudge"),
                     )
                     primary != null && ps?.transfersLeft == 0 -> Callout(
-                        L.drawable.lucide_ic_fuel, stringResource(R.string.usdt_transfers_none, primary.network.native), Lw.Warning, { topUp = primary },
+                        L.drawable.lucide_ic_fuel, stringResource(R.string.usdt_transfers_none, primary.network.native), Lw.Warning, { if (canBuyGas) nav.navigate(R0.usdtGas(primary.id)) else topUp = primary },
                         Modifier.revealAside(reveal).padding(start = 16.dp, end = 16.dp, top = 12.dp).testTag("usdt-fuel-nudge"),
                     )
                 }

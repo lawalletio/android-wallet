@@ -327,13 +327,13 @@ class FakeInstance(nip44: Boolean = true) : Closeable {
          * A syntactically valid mainnet BOLT11 invoice for [sats] (0 = no amount) plus [extraMsat], created now. Its signature is zeros:
          * the app only decodes invoices, the (fake) wallet pays them.
          */
-        fun invoice(sats: Long, description: String = "test", expirySeconds: Long = 3600, extraMsat: Long = 0): String {
+        fun invoice(sats: Long, description: String = "test", expirySeconds: Long = 3600, extraMsat: Long = 0, hash: ByteArray = ByteArray(32).also { SecureRandom().nextBytes(it) }): String {
             val words = ArrayList<Int>()
             fun num(v: Long, n: Int) = (n - 1 downTo 0).map { ((v ushr (5 * it)) and 31).toInt() }
             fun tag(type: Int, data: List<Int>) { words += type; words += num(data.size.toLong(), 2); words += data }
             fun bytes(b: ByteArray) = Bech32.convertBits(b.map { it.toInt() and 0xff }.toIntArray(), 8, 5, true).toList()
             words += num(System.currentTimeMillis() / 1000, 7)
-            tag(1, bytes(ByteArray(32).also { SecureRandom().nextBytes(it) }))
+            tag(1, bytes(hash))
             tag(13, bytes(description.toByteArray()))
             tag(6, num(expirySeconds, 4))
             words += List(104) { 0 }

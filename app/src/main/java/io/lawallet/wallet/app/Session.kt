@@ -45,7 +45,7 @@ enum class AuthState { Loading, LoggedOut, LoggedIn }
 
 /** Instance + identity + API session. One instance at a time; switching keeps the key. */
 class Session(
-    private val prefs: Prefs,
+    val prefs: Prefs,
     private val http: OkHttpClient,
     private val scope: CoroutineScope,
     private val amber: AmberSigner.Factory,

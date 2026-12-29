@@ -350,6 +350,7 @@ fun TransactionRow(tx: Tx, onClick: () -> Unit) {
 fun providerName(id: String) = when (id) {
     "bullbitcoin" -> "Bull Bitcoin"; "wapu" -> "Wapu"
     "fixedfloat" -> "FixedFloat"; "nearintents" -> "NEAR Intents"; "sideshift" -> "SideShift"; "changelly" -> "Changelly"
+    "exolix" -> "Exolix"; "bitcoinvn" -> "BitcoinVN"; "satora" -> "Satora"; "cow" -> "CoW Swap"
     else -> id
 }
 

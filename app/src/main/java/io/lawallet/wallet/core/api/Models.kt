@@ -32,15 +32,19 @@ data class InstanceSettings(
     val integration_nearintents: String? = null,
     val integration_sideshift: String? = null,
     val integration_changelly: String? = null,
+    val integration_exolix: String? = null,
+    val integration_bitcoinvn: String? = null,
+    val integration_satora: String? = null,
+    val integration_cow: String? = null,
     /** The SideShift account swaps are credited to: its public id, never its secret. */
     val sideshift_affiliate_id: String? = null,
 ) {
-    /** Whether the instance has swap provider [id] on. */
+    /** Whether swap provider [id] is on: those that need the instance's account when it says so, the open ones unless it says "false". */
     fun convertOn(id: String) = when (id) {
-        "fixedfloat" -> integration_fixedfloat; "nearintents" -> integration_nearintents
-        "sideshift" -> integration_sideshift; "changelly" -> integration_changelly
-        else -> null
-    } == "true"
+        "fixedfloat" -> integration_fixedfloat == "true"; "sideshift" -> integration_sideshift == "true"; "changelly" -> integration_changelly == "true"
+        "nearintents" -> integration_nearintents != "false"; "exolix" -> integration_exolix != "false"; "bitcoinvn" -> integration_bitcoinvn != "false"; "satora" -> integration_satora != "false"; "cow" -> integration_cow != "false"
+        else -> false
+    }
     val swapsEnabled get() = integration_bullbitcoin == "true" || integration_wapu == "true"
     val bankLookupEnabled get() = integration_alias == "true"
     /** Onchain BTC → ARS: Bull Bitcoin only. */

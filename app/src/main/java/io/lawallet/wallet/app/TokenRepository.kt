@@ -6,6 +6,7 @@ import io.lawallet.wallet.core.diag.Perf
 import io.lawallet.wallet.core.diag.Trail
 import io.lawallet.wallet.core.token.FeeModel
 import io.lawallet.wallet.core.token.LOST_MS
+import io.lawallet.wallet.core.token.NoAnswerException
 import io.lawallet.wallet.core.token.Quote
 import io.lawallet.wallet.core.token.TokenChain
 import io.lawallet.wallet.core.token.TokenException
@@ -49,6 +50,14 @@ data class TokenState(
 ) {
     /** Null until the fee model is known. */
     val transfersLeft: Int? get() = fees?.transfersLeft(native)
+}
+
+/**
+ * A wallet being emptied to [to]: all its USDT, and once that is confirmed, what is left of the coin that paid for it.
+ * [usdt], [native]: what goes out, in each one's own units. Stopped by [error], the same again goes on from there.
+ */
+data class Sweep(val to: String, val usdt: Long, val native: BigInteger = BigInteger.ZERO, val step: Step = Step.USDT, val running: Boolean = true, val error: Exception? = null) {
+    enum class Step { USDT, CONFIRMING, GAS, DONE }
 }
 
 @Serializable
@@ -225,6 +234,95 @@ class TokenRepository(context: Context, private val store: TokenStore, private v
         return txid
     }
 
+    private val _sweeps = MutableStateFlow<Map<String, Sweep>>(emptyMap())
+    /** Wallets being emptied, and how it ended until [endSweep]. */
+    val sweeps: StateFlow<Map<String, Sweep>> = _sweeps
+    fun endSweep(id: String) = _sweeps.update { m -> if (m[id]?.running == true) m else m - id }
+
+    /** Sends everything [id] holds to [to], on the app's scope: leaving the screen doesn't stop it. One at a time per wallet. */
+    fun sweep(id: String, to: String) {
+        val w = store.wallet(id) ?: return
+        var mine = false
+        var moved = 0L
+        _sweeps.update { m ->
+            val last = m[id]
+            mine = last?.running != true
+            // Another go at one that stopped on the fee coin keeps count of the USDT that left.
+            moved = last?.takeIf { it.to == to && it.step == Sweep.Step.GAS }?.usdt ?: 0
+            if (!mine) m else m + (id to Sweep(to, if (moved > 0) moved else state(id).usdt))
+        }
+        if (!mine) return
+        scope.launch {
+            fun step(f: (Sweep) -> Sweep) = _sweeps.update { m -> m[id]?.let { m + (id to f(it)) } ?: m }
+            try {
+                empty(w, to, moved, ::step)
+                step { it.copy(step = Sweep.Step.DONE, running = false) }
+                Trail.add("usdt", "swept on ${w.network.name}")
+            } catch (e: Exception) {
+                step { it.copy(running = false, error = e) }
+                if (e is CancellationException) throw e
+                if (e !is IOException && e !is TokenException) Diagnostics.nonFatal(e)
+            }
+            (listOf(id) + store.wallets.value.filter { it.network == w.network && it.address.equals(to, ignoreCase = true) }.map { it.id }).forEach { refresh(it) }
+        }
+    }
+
+    private suspend fun empty(w: TokenWallet, to: String, already: Long, step: ((Sweep) -> Sweep) -> Unit) {
+        val chain = chain(w.network)
+        // A send still on its way is in the balance too: sent twice, the second one only burns its fee.
+        state(w.id).txs.filter { it.state == TxState.PENDING && !it.incoming }.forEach { settled(chain, it.txid, it.time) }
+        var moved = already
+        // What arrives meanwhile goes too: without the fee coin it would be stuck here.
+        while (true) {
+            val usdt = chain.balances(w.address).usdt
+            if (usdt == 0L) break
+            step { it.copy(usdt = moved + usdt, step = Sweep.Step.USDT) }
+            val q = quote(w.id, to, usdt)
+            if (!q.enough) throw TokenException(TokenException.Reason.NO_FEE)
+            val txid = send(w.id, q)
+            step { it.copy(step = Sweep.Step.CONFIRMING) }
+            if (settled(chain, txid, System.currentTimeMillis()) == TxState.FAILED) throw TokenException(TokenException.Reason.REJECTED, "USDT")
+            moved += usdt
+            // The node may still answer with the balance from before.
+            var tries = 0
+            while (chain.balances(w.address).usdt == usdt) if (++tries < LAGS) delay(SWEEP_MS) else throw NoAnswerException("behind")
+        }
+        step { it.copy(usdt = moved, step = Sweep.Step.GAS) }
+        var tries = 0
+        while (true) try {
+            val q = quoteNative(w.id, to, null)
+            // Less than its own fee: there is nothing to move.
+            if (!q.enough || (q.value?.signum() ?: 0) <= 0) return
+            val txid = send(w.id, q)
+            step { it.copy(native = q.value!!) }
+            if (settled(chain, txid, System.currentTimeMillis()) == TxState.FAILED) throw TokenException(TokenException.Reason.REJECTED, w.network.native)
+            return
+        } catch (e: TokenException) {
+            // Priced on what a node remembered: a refused one never went out, so it is asked again.
+            step { it.copy(native = BigInteger.ZERO) }
+            if (++tries >= 3) throw e
+            delay(SWEEP_MS)
+        }
+    }
+
+    /** How [txid] ended, sent at [sentAt]: waits for as long as the network may still take it. */
+    private suspend fun settled(chain: TokenChain, txid: String, sentAt: Long): TxState {
+        while (true) {
+            try {
+                val s = chain.status(txid).state
+                if (s != TxState.PENDING) return s
+                if (System.currentTimeMillis() - sentAt > LOST_MS && chain.lost(txid, sentAt)) return TxState.FAILED
+            } catch (e: CancellationException) { throw e } catch (e: Exception) { if (e !is IOException && e !is TokenException) throw e } // asked again
+            delay(SWEEP_MS)
+        }
+    }
+
+    /** [hash] signed by the wallet at [address] on [network] (r ‖ s, recovery id), for a transfer someone else puts on the chain. */
+    suspend fun sign(network: TokenNetwork, address: String, hash: ByteArray): Pair<ByteArray, Int> = withContext(Dispatchers.Default) {
+        val key = store.wallets.value.firstOrNull { it.network == network && it.address.equals(address, ignoreCase = true) }?.let { signingKey(it) } ?: throw TokenException(TokenException.Reason.REJECTED, "no key")
+        try { TokenKeys.sign(hash, key) } finally { key.fill(0) }
+    }
+
     /** The wallet's private key, from its phrase or the imported key. Blocking (Keystore, key stretching). */
     fun signingKey(w: TokenWallet): ByteArray? =
         store.secret(w.id)?.let { (words, pass) -> TokenKeys.derive(words, pass, w.network) }
@@ -248,6 +346,8 @@ class TokenRepository(context: Context, private val store: TokenStore, private v
         const val FOREGROUND_MS = 15_000L
         const val BACKGROUND_MS = 60_000L
         const val STATUS_MS = 4_000L
+        private const val SWEEP_MS = 3_000L
+        private const val LAGS = 20
         const val MAX_TXS = 200
         const val PRICE_MS = 5 * 60_000L
     }

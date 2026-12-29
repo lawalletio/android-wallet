@@ -1,5 +1,10 @@
 package io.lawallet.wallet.ui.screens
 
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.animation.core.animateDpAsState
 import io.lawallet.wallet.ui.components.rememberTimeLeft
 import io.lawallet.wallet.ui.components.Countdown
 import io.lawallet.wallet.ui.components.PayBar
@@ -913,10 +918,10 @@ internal fun CopyRow(key: String, value: String) {
 
 /**
  * The order's state as one mark: an orbiting arc around the exchange while it moves, a check that springs in (with
- * rings and a buzz) when the pesos land live, an X when it stopped.
+ * rings and a buzz) when the pesos land live, an X when it stopped. [moving] takes the arc's place while it moves.
  */
 @Composable
-internal fun StatusHero(phase: Phase, provider: String) {
+internal fun StatusHero(phase: Phase, provider: String, moving: (@Composable () -> Unit)? = null) {
     val tone = LocalTone.current
     val haptics = LocalHapticFeedback.current
     // Landing while on screen is celebrated; an order opened already done just shows its check.
@@ -927,9 +932,10 @@ internal fun StatusHero(phase: Phase, provider: String) {
             landed.animateTo(1f, spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow))
         }
     }
-    Box(Modifier.size(128.dp), contentAlignment = Alignment.Center) {
+    val height by animateDpAsState(if (moving != null && (phase == Phase.Awaiting || phase == Phase.Transferring)) 64.dp else 128.dp, tween(Motion.Base, easing = Motion.Out), label = "hero")
+    Box(Modifier.widthIn(min = 128.dp).height(height), contentAlignment = Alignment.Center) {
         when (phase) {
-            Phase.Awaiting, Phase.Transferring -> {
+            Phase.Awaiting, Phase.Transferring -> if (moving != null) moving() else {
                 val turn = rememberInfiniteTransition(label = "orbit").animateFloat(0f, 360f, infiniteRepeatable(tween(1600, easing = LinearEasing)), label = "turn")
                 val color = if (phase == Phase.Transferring) tone.base else Lw.Warning
                 Box(Modifier.size(112.dp).drawBehind {
@@ -984,40 +990,49 @@ private fun Timeline(swap: Swap, phase: Phase, payin: io.lawallet.wallet.app.Onc
     StepTimeline(steps, done, stopped, failed = phase == Phase.Failed)
 }
 
-/** Steps (title, note) down a line that fills as they finish: the one after [done] is live, or where it [stopped]. */
+/**
+ * Steps (title, note) down a line that fills as they finish: the one after [done] is live, or where it [stopped], or
+ * waits on somebody ([held]). [header]: a line over them.
+ */
 @Composable
-internal fun StepTimeline(steps: List<Pair<String, String?>>, done: Int, stopped: Boolean, failed: Boolean) {
+internal fun StepTimeline(steps: List<Pair<String, String?>>, done: Int, stopped: Boolean, failed: Boolean, held: Boolean = false, header: (@Composable RowScope.() -> Unit)? = null) {
     val tone = LocalTone.current
     val fill = animateFloatAsState(done.toFloat(), tween(Motion.Slow, easing = Motion.InOut), label = "timeline")
-    // Only while a step is live: a finished or stopped order animates nothing.
-    val pulse = if (!stopped && done < steps.size) rememberInfiniteTransition(label = "step").animateFloat(0.4f, 1f, infiniteRepeatable(tween(900), androidx.compose.animation.core.RepeatMode.Reverse), label = "pulse") else null
-    Column(Modifier.fillMaxWidth().card().padding(horizontal = 16.dp, vertical = 14.dp)) {
+    // Only while a step is live: a finished, held or stopped order animates nothing.
+    val turn = if (!stopped && !held && done < steps.size) rememberInfiniteTransition(label = "step").animateFloat(0f, 360f, infiniteRepeatable(tween(1100, easing = LinearEasing)), label = "turn") else null
+    Column(Modifier.fillMaxWidth().card().padding(16.dp)) {
+        if (header != null) Row(Modifier.fillMaxWidth().padding(bottom = 16.dp), verticalAlignment = Alignment.CenterVertically, content = header)
         steps.forEachIndexed { i, (title, sub) ->
             val isDone = i < done
             val isLive = i == done && !stopped
             val isStop = i == done && stopped
-            Row(Modifier.fillMaxWidth().height(if (sub != null) 64.dp else 52.dp)) {
+            val last = i == steps.lastIndex
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).testTag(if (isDone) "step-done" else if (isLive) "step-live" else "step-next")) {
                 // Dot plus the connector to the next step, filled up to [fill].
-                Box(Modifier.width(28.dp).fillMaxSize().drawBehind {
-                    if (i < steps.lastIndex) {
+                Box(Modifier.width(28.dp).fillMaxHeight().drawBehind {
+                    if (!last) {
                         val x = size.width / 2
-                        val top = 26.dp.toPx(); val w = 2.dp.toPx()
-                        drawRoundRect(Color.White.copy(alpha = 0.1f), Offset(x - w / 2, top), Size(w, size.height - top + 4.dp.toPx()), CornerRadius(w))
+                        val top = 30.dp.toPx(); val w = 2.dp.toPx(); val h = size.height - top - 4.dp.toPx()
+                        drawRoundRect(Color.White.copy(alpha = 0.1f), Offset(x - w / 2, top), Size(w, h), CornerRadius(w))
                         val p = (fill.value - i).coerceIn(0f, 1f)
-                        if (p > 0f) drawRoundRect(Lw.Success, Offset(x - w / 2, top), Size(w, (size.height - top + 4.dp.toPx()) * p), CornerRadius(w))
+                        if (p > 0f) drawRoundRect(Lw.Success, Offset(x - w / 2, top), Size(w, h * p), CornerRadius(w))
                     }
                 }, contentAlignment = Alignment.TopCenter) {
-                    val dot = Modifier.padding(top = 4.dp)
                     when {
-                        isDone -> IconDisc(L.drawable.lucide_ic_check, dot, size = 20.dp, tint = Lw.Success)
-                        isStop -> IconDisc(L.drawable.lucide_ic_x, dot, size = 20.dp, tint = if (failed) Lw.Danger else Lw.Text2)
-                        else -> Box(dot.size(20.dp).graphicsLayer { if (isLive) alpha = pulse?.value ?: 1f }.clip(CircleShape).background(if (isLive) tone.base else Color.White.copy(alpha = 0.08f)))
+                        isDone -> IconDisc(L.drawable.lucide_ic_check, size = 26.dp, tint = Lw.Success)
+                        isStop -> IconDisc(L.drawable.lucide_ic_x, size = 26.dp, tint = if (failed) Lw.Danger else Lw.Text2)
+                        isLive && held -> IconDisc(L.drawable.lucide_ic_triangle_alert, size = 26.dp, tint = Lw.Warning)
+                        else -> Box(Modifier.size(26.dp).drawBehind {
+                            val line = 2.dp.toPx(); val r = Size(size.width - line, size.height - line); val at = Offset(line / 2, line / 2)
+                            drawCircle(if (isLive) tone.base.copy(alpha = 0.25f) else Color.White.copy(alpha = 0.06f))
+                            if (isLive) drawArc(tone.light, turn?.value ?: 0f, 100f, false, at, r, style = Stroke(line, cap = androidx.compose.ui.graphics.StrokeCap.Round))
+                        }, contentAlignment = Alignment.Center) { Txt("${i + 1}", size = 12.sp, weight = FontWeight.SemiBold, color = if (isLive) Lw.Text else Lw.Text3) }
                     }
                 }
                 Spacer(Modifier.width(12.dp))
-                Column(Modifier.padding(top = 4.dp)) {
-                    Txt(title, size = 14.sp, weight = if (isLive) FontWeight.SemiBold else FontWeight.Medium, color = if (isDone || isLive) Lw.Text else Lw.Text2)
-                    if (sub != null && (isLive || isDone || isStop)) Txt(sub, size = 12.sp, color = Lw.Text3, maxLines = 2)
+                Column(Modifier.weight(1f).heightIn(min = if (last) 0.dp else 52.dp).padding(top = 3.dp, bottom = if (last) 0.dp else 18.dp)) {
+                    Txt(title, size = 15.sp, weight = if (isLive) FontWeight.SemiBold else FontWeight.Medium, color = if (isDone || isLive) Lw.Text else Lw.Text2)
+                    if (sub != null && (isLive || isDone || isStop)) Txt(sub, Modifier.padding(top = 2.dp), size = 13.sp, color = if (isLive) Lw.Text2 else Lw.Text3, lineHeight = 18.sp)
                 }
             }
         }

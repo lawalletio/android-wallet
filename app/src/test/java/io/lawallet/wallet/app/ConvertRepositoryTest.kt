@@ -13,6 +13,7 @@ import io.lawallet.wallet.core.convert.ConvertOrder.Status
 import io.lawallet.wallet.core.convert.ConvertProvider
 import io.lawallet.wallet.core.convert.ConvertQuote
 import io.lawallet.wallet.core.convert.Rail
+import io.lawallet.wallet.core.convert.Trust
 import io.lawallet.wallet.core.ln.Bolt11
 import io.lawallet.wallet.core.token.NoAnswerException
 import io.lawallet.wallet.core.token.TokenException
@@ -30,6 +31,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -124,6 +126,25 @@ class ConvertRepositoryTest {
         assertEquals(Bolt11.decode(o.deposit).paymentHash, c.convert.order(o.id)?.payin)
     }
 
+    /** An atomic swap's payment only goes through once this phone has claimed the other side: the claim is made while it waits. */
+    @Test fun aHeldPaymentIsClaimedWhileItWaits() = runBlocking<Unit> {
+        val atomic = FakeConvertProvider(trust = Trust.ATOMIC)
+        val dollars = c.tokens.add(TokenWallet(name = "Polygon", network = TokenNetwork.POLYGON, address = "0x7E5F4552091A69125d5DfCb7b8C2659029395Bdf", createdAt = 0), TokenStore.KEY + "00".repeat(31) + "01")
+        // The provider's payment is let go by the status that claims it.
+        c.convert.providers = listOf(object : ConvertProvider by atomic {
+            override suspend fun status(order: ConvertOrder): ConvertOrder {
+                if (instance.wallet.heldPayments.isNotEmpty()) { atomic.statuses[order.id] = Status.DONE; instance.wallet.releasePayments() }
+                return atomic.status(order)
+            }
+        })
+        instance.wallet.holdPayments = true
+        val o = c.convert.create(atomic.quote(Rail.Lightning, polygon, 20_000), null, dollars.id)
+        withTimeout(15_000) { c.convert.pay(o.id) }
+        val paid = c.convert.order(o.id)!!
+        assertEquals(listOf(Status.DONE, Bolt11.decode(o.deposit).paymentHash, false), listOf(paid.status, paid.payin, paid.maybePaid))
+        assertTrue("with its secret", atomic.tokens.contains("token-1"))
+    }
+
     @Test fun everyPairLandsInItsOwnWallets() = runBlocking<Unit> {
         val abandon = ("abandon ".repeat(11) + "about").split(" ")
         val btc = c.onchain.add(OnchainWallet(name = "Savings", script = ScriptType.P2WPKH, descriptors = Descriptors.fromPhrase(abandon, null, ScriptType.P2WPKH, Chain.MAINNET)))
@@ -192,8 +213,28 @@ class ConvertRepositoryTest {
         assertEquals(25_000_000L, chain.sent.single().amount)
     }
 
+    @Test fun gasIsBoughtForTheWalletThatSpendsIt() = runBlocking<Unit> {
+        val gas = Rail.gas(TokenNetwork.TRON)
+        val o = c.convert.create(quote(tron, gas, 25_000_000), usdt.id, usdt.id)
+        assertEquals("the same address holds the USDT and pays its fees", usdt.address, ff.payouts[o.id])
+        assertEquals(usdt.address, ff.refunds[o.id])
+        c.convert.pay(o.id)
+        assertEquals(25_000_000L, chain.sent.single().amount)
+        assertEquals("to a wallet of its own network", ConvertException.Reason.UNAVAILABLE, reason { c.convert.create(quote(tron, Rail.gas(TokenNetwork.POLYGON), 25_000_000), usdt.id, usdt.id) })
+        // It is only ever bought.
+        assertEquals(ConvertException.Reason.UNAVAILABLE, reason { c.convert.create(quote(gas, tron, 1_000_000), usdt.id, usdt.id) })
+    }
+
+    @Test fun openProvidersQuoteUnlessTheInstanceSwitchesThemOff() = runBlocking<Unit> {
+        c.convert.providers = listOf("nearintents", "exolix", "bitcoinvn", "sideshift", "changelly").map { FakeConvertProvider(it) }
+        assertEquals(listOf("nearintents", "exolix", "bitcoinvn"), c.convert.enabled().map { it.id })
+        instance.settings = instance.settings + ("integration_bitcoinvn" to "false") + ("integration_sideshift" to "true")
+        c.session.refreshSettings()
+        eventually(10_000, "the new settings") { c.convert.enabled().map { it.id } == listOf("nearintents", "exolix", "sideshift") }
+    }
+
     @Test fun onlyProvidersTheInstanceSwitchedOnQuote() = runBlocking<Unit> {
-        val near = FakeConvertProvider("nearintents")
+        val near = FakeConvertProvider("changelly")
         c.convert.providers = listOf(ff, near)
         assertEquals(listOf("fixedfloat"), c.convert.enabled().map { it.id })
         assertEquals("fixedfloat", c.convert.quotes(tron, polygon, 25_000_000).single().getOrThrow().provider)
