@@ -177,6 +177,56 @@ class WalletRepositoryTest {
         assertEquals(listOf(1L, 2L), notices.filter { it.tx.paymentHash.isEmpty() }.map { it.tx.amountSats })
     }
 
+    private val now = System.currentTimeMillis() / 1000
+    private fun past(hash: String, minutesAgo: Long, type: String = "incoming", sats: Long = 1, description: String = "Coffee") = buildJsonObject {
+        put("type", type); put("amount", sats * 1000); put("payment_hash", hash); put("description", description)
+        put("created_at", now - minutesAgo * 60); put("settled_at", now - minutesAgo * 60)
+    }
+    private fun fee(hash: String, minutesAgo: Long, sats: Long = 1) = past(hash, minutesAgo, "outgoing", sats, "LNCurl hosting fee")
+
+    /** Logs in on [f] after ten days away; what it tells in one go lands in the list returned. */
+    private fun backAfterDays(f: FakeNwcWallet, key: String): List<List<Tx>> = runBlocking {
+        h.prefs.setLastSeen(key, now - 10 * 86_400)
+        val missed = CopyOnWriteArrayList<List<Tx>>()
+        h.scope.launch { h.wallet.notices.collect { notices += it } }
+        h.scope.launch { h.wallet.missed.collect { missed += it } }
+        h.login(me.copy(effectiveNwcString = f.connectionString))
+        missed
+    }
+
+    // Days offline came back as a notification every 2.7 seconds, up to 50, most of them a 1 sat hosting fee.
+    @Test fun whatWasMissedIsToldTogetherWithoutTheHostingFees() {
+        val (f, key) = fakeWallet()
+        // More fees than one answer brings, and the payments from before them.
+        f.history = List(60) { fee("fee$it", it + 1L) } + past("in2", 100, sats = 2_000) + past("out", 110, "outgoing", 500) + past("in1", 120, sats = 16)
+        val missed = backAfterDays(f, key)
+        eventually(message = "told") { missed.isNotEmpty() }
+        eventually(message = "in the activity") { h.wallet.recent.value.map { it.paymentHash }.let { "in1" in it && "fee0" in it && "fee59" in it } }
+        assertEquals(listOf(listOf("in1", "out", "in2")), missed.map { txs -> txs.map { it.paymentHash } })
+        // One charged with the app connected is quiet too; a payment still isn't, nor does anything missed come back.
+        f.notify(fee("live", 0), "payment_sent")
+        deliver(f, past("after", 0))
+        assertEquals(listOf("after"), notices.map { it.tx.paymentHash })
+        assertEquals(1, missed.size)
+        assertTrue(h.wallet.recent.value.any { it.paymentHash == "live" })
+    }
+
+    @Test fun oneMissedPaymentIsToldAsItself() {
+        val (f, key) = fakeWallet()
+        f.history = listOf(fee("fee", 5), past("only", 10))
+        val missed = backAfterDays(f, key)
+        eventually(message = "told") { notices.isNotEmpty() }
+        assertEquals(listOf("only"), notices.map { it.tx.paymentHash })
+        assertTrue(missed.isEmpty())
+    }
+
+    // The label comes from the invoice: it must not keep a real payment out of sight.
+    @Test fun aLargePaymentCalledAHostingFeeIsStillAnnounced() {
+        val (f, _) = fakeWallet()
+        listening(f)
+        deliver(f, fee("drain", 0, sats = 5_000), "payment_sent")
+    }
+
     @Test fun legacyTypeAndHashKeysStillCountAsSeen() {
         val (f, key) = fakeWallet()
         h.prefs.setSeen(key, listOf("payment_received:old"))

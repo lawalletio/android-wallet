@@ -80,6 +80,20 @@ class NotificationsTest {
         assertEquals(setOf("activity/$hash", "activity/" + "ef".repeat(32)), shown().map { it.route }.toSet()) // each opens its own
     }
 
+    @Test fun severalMissedAreOneThatSaysHowMuchEachWay() {
+        val txs = listOf(notice().tx, notice(hash = "ef".repeat(32)).tx, notice("payment_sent", hash = "01".repeat(32)).tx)
+        Notifications.showMissed(app, txs)
+        shown().single().let {
+            assertEquals("3 payments while you were away", it.title)
+            assertEquals("Received +4,200 sats · Sent −2,100 sats", it.text)
+            assertEquals(Notification.VISIBILITY_PRIVATE, it.visibility)
+            assertNull(shadowOf(it.contentIntent).savedIntent.extras) // opens the app, on Home
+        }
+        // Another reconnect adds its own; one way only says only that.
+        Notifications.showMissed(app, txs.take(2))
+        assertEquals(setOf("Received +4,200 sats · Sent −2,100 sats", "Received +4,200 sats"), shown().map { it.text }.toSet())
+    }
+
     // A phone set to hide sensitive notifications on its lock screen only hides those that aren't public.
     @Test fun aLockedPhoneCanHideEveryAmount() {
         showAll()

@@ -133,6 +133,13 @@ class LaWalletApp : Application(), SingletonImageLoader.Factory {
         }
 
         c.scope.launch {
+            c.wallet.missed.collect { txs ->
+                runCatching { PaymentSound.play(this@LaWalletApp, c.prefs.paymentSound.value) }.onFailure { Diagnostics.nonFatal(it) }
+                if (!inForeground) runCatching { Notifications.showMissed(this@LaWalletApp, txs) }.onFailure { Diagnostics.nonFatal(it) }
+            }
+        }
+
+        c.scope.launch {
             c.swaps.notices.collect { swap ->
                 runCatching { PaymentSound.play(this@LaWalletApp, c.prefs.paymentSound.value, "swap:${swap.id}") }.onFailure { Diagnostics.nonFatal(it) }
                 if (!inForeground) runCatching { Notifications.showSwap(this@LaWalletApp, swap) }.onFailure { Diagnostics.nonFatal(it) }

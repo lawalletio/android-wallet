@@ -191,6 +191,21 @@ class AppStartTest {
         assertTrue(payments().isEmpty())
     }
 
+    @Test fun paymentsMissedWhileOfflineAreOneNotification() {
+        start(); open(); listening(); leave()
+        val now = System.currentTimeMillis() / 1000
+        fun missed(type: String, sats: Long, hash: String) = kotlinx.serialization.json.JsonObject(
+            FakeNwcWallet.tx(type, sats * 1000, hash) + listOf("created_at", "settled_at").associateWith { kotlinx.serialization.json.JsonPrimitive(now) },
+        )
+        instance.wallet.history = listOf(missed("outgoing", 40, "c3".repeat(32)), missed("incoming", 250, "b2".repeat(32)), missed("incoming", 100, "a1".repeat(32)))
+        instance.wallet.dropConnections()
+        eventually("notified") { payments().isNotEmpty() }
+        eventually("in the activity") { c.wallet.recent.value.any { it.paymentHash == "c3".repeat(32) } }
+        assertEquals(listOf("3 payments while you were away"), payments().map { it.title })
+        open()
+        assertTrue(payments().isEmpty())
+    }
+
     @Test fun inTheBackgroundItStopsAskingForBalancesAndRates() {
         start(); open()
         assertTrue(c.wallet.active.value && c.rates.active.value)

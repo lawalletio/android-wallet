@@ -4,6 +4,10 @@
     <string name="notif_channel_listener">Background payment listener</string>
     <string name="notif_listener_title">Listening for payments</string>
     <string name="notif_listener_body">Your wallet stays connected so incoming payments arrive instantly.</string>
+    <plurals name="notif_missed">
+        <item quantity="one">%d payment while you were away</item>
+        <item quantity="other">%d payments while you were away</item>
+    </plurals>
     <string name="instance_title">Instance</string>
     <string name="instance_description">The LaWallet community server this wallet uses. Switching keeps your key and signs you in to the new instance.</string>
     <string name="instance_url">Instance URL</string>

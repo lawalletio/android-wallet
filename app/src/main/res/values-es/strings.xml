@@ -3,6 +3,10 @@
     <string name="notif_channel_listener">Escucha de pagos en segundo plano</string>
     <string name="notif_listener_title">Escuchando pagos</string>
     <string name="notif_listener_body">Tu billetera sigue conectada para que los pagos lleguen al instante.</string>
+    <plurals name="notif_missed">
+        <item quantity="one">%d pago mientras no estabas</item>
+        <item quantity="other">%d pagos mientras no estabas</item>
+    </plurals>
     <string name="instance_title">Instancia</string>
     <string name="instance_description">El servidor de la comunidad LaWallet que usa esta billetera. Al cambiar, conservás tu clave e iniciás sesión en la nueva instancia.</string>
     <string name="instance_url">URL de la instancia</string>
