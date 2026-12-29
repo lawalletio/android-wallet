@@ -13,6 +13,8 @@ import androidx.core.content.ContextCompat
 import io.lawallet.wallet.MainActivity
 import io.lawallet.wallet.R
 import io.lawallet.wallet.app.PaymentNotice
+import io.lawallet.wallet.app.Tx
+import io.lawallet.wallet.app.paymentKey
 import io.lawallet.wallet.core.convert.ConvertOrder
 import io.lawallet.wallet.core.fx.Currencies
 import io.lawallet.wallet.core.token.formatNative
@@ -55,6 +57,23 @@ object Notifications {
             .setColor(if (received) 0xFF4ADE80.toInt() else 0xFF4C8DFF.toInt())
             .build()
         NotificationManagerCompat.from(context).notify("payment", notice.id.hashCode(), n)
+    }
+
+    /** Several payments found at once after being offline: how many and how much each way. Opens Home, where they are. */
+    fun showMissed(context: Context, txs: List<Tx>) {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+        val (received, sent) = txs.partition { it.incoming }
+        fun line(label: Int, sign: String, of: List<Tx>) = if (of.isEmpty()) null else "${context.getString(label)} $sign${Currencies.formatSats(of.sumOf { it.amountSats })} sats"
+        val n = NotificationCompat.Builder(context, CHANNEL_PAYMENTS)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(context.resources.getQuantityString(R.plurals.notif_missed, txs.size, txs.size))
+            .setContentText(listOfNotNull(line(R.string.shared_tx_received, "+", received), line(R.string.shared_tx_sent, "−", sent)).joinToString(" · "))
+            .setAutoCancel(true)
+            .setContentIntent(openAppIntent(context))
+            .setColor(if (received.isNotEmpty()) 0xFF4ADE80.toInt() else 0xFF4C8DFF.toInt())
+            .build()
+        // Its own id: a later reconnect adds a summary, it doesn't hide this one.
+        NotificationManagerCompat.from(context).notify("payment", paymentKey(txs.last()).hashCode(), n)
     }
 
     /** An onchain tx got its first confirmation. Opens its detail. */

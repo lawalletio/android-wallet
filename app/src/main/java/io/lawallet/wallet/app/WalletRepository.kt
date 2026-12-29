@@ -75,6 +75,12 @@ data class PaymentNotice(val id: String, val type: String, val tx: Tx)
 fun paymentKey(tx: Tx): String = tx.paymentHash.ifEmpty { "nohash:${tx.invoice ?: "${tx.type}:${tx.createdAt}:${tx.amountSats}"}" }
 
 /**
+ * What LNCurl charges a wallet every few hours to keep it (1 sat): in the activity, never announced. The name comes from
+ * the invoice, which anyone can write, so a payment of more than a few sats is announced whatever it says.
+ */
+internal fun isHostingFee(tx: Tx) = !tx.incoming && tx.amountSats <= 10 && tx.description == "LNCurl hosting fee"
+
+/**
  * Activity rows, newest first: [new] wins over [old] for the same payment. A payment between two addresses on the
  * same wallet shows up in it twice (sent and received, one hash), so the direction is part of a row's identity.
  */
@@ -117,6 +123,10 @@ class WalletRepository(
 
     private val _notices = MutableSharedFlow<PaymentNotice>(extraBufferCapacity = 16)
     val notices: SharedFlow<PaymentNotice> = _notices
+
+    /** Several payments found at once after a reconnect, the oldest first: told together, not one [notices] each. */
+    private val _missed = MutableSharedFlow<List<Tx>>(extraBufferCapacity = 4)
+    val missed: SharedFlow<List<Tx>> = _missed
 
     /**
      * Payments that just arrived (live or caught up), by [paymentKey]: their row plays an entrance once,
@@ -364,33 +374,48 @@ class WalletRepository(
 
     private suspend fun catchUp(c: Wallet, key: String) {
         val since = prefs.lastSeen(key).takeIf { it > 0 } ?: return
-        runCatching { c.listTransactions(from = since, limit = 50) }.getOrNull()
-            ?.map(Tx::from)?.filter { it.state == "settled" }
-            ?.sortedBy { it.settledAt ?: it.createdAt }
-            // A reconnect can bring several at once: each is noticed, but the list is merged (and saved) and the
-            // balance read once for the batch, not once per payment.
-            ?.filter { notice(key, if (it.incoming) "payment_received" else "payment_sent", it) }
-            ?.takeIf { it.isNotEmpty() }
-            ?.let { merge(it, c); refreshBalance() }
+        val new = unseen(key, runCatching { settledSince(c, since) }.getOrNull() ?: return)
+        if (new.isEmpty()) return
+        val told = new.filterNot(::isHostingFee)
+        if (told.size > 1) _missed.emit(told) else told.forEach { announce(if (it.incoming) "payment_received" else "payment_sent", it) }
+        merge(new, c)
+        refreshBalance()
+    }
+
+    /**
+     * In pages, up to what the activity keeps: after days offline the newest 50 can all be hosting fees, and the
+     * payments before them would never be told.
+     */
+    private suspend fun settledSince(c: Wallet, since: Long): List<Tx> {
+        val all = mutableListOf<Tx>()
+        while (all.size < 200) {
+            val page = c.listTransactions(limit = 50, from = since, until = all.minOfOrNull { it.createdAt }?.let { it / 1000 - 1 }).map(Tx::from)
+            all += page
+            if (page.size < 50) break
+        }
+        return all.filter { it.state == "settled" }
     }
 
     private suspend fun onPayment(c: Wallet, key: String, type: String, tx: Tx) {
-        if (!notice(key, type, tx)) return
+        if (unseen(key, listOf(tx)).isEmpty()) return
+        if (!isHostingFee(tx)) announce(type, tx)
         merge(listOf(tx), c)
         refreshBalance()
     }
 
-    /** Marks [tx] seen and announces it; false when it already was (no notice). */
-    private suspend fun notice(key: String, type: String, tx: Tx): Boolean {
-        val id = paymentKey(tx)
+    private suspend fun announce(type: String, tx: Tx) = _notices.emit(PaymentNotice(paymentKey(tx), type, tx))
+
+    /** Marks [txs] seen and returns those that weren't yet, the oldest first. */
+    private fun unseen(key: String, txs: List<Tx>): List<Tx> {
         val seen = prefs.seen(key)
         // Pre-#19 keys were "$type:$hash": honour them so an upgrade doesn't re-notify the last payment.
-        if (id in seen || "$type:${tx.paymentHash}" in seen) return false
-        prefs.setSeen(key, seen + id)
-        prefs.setLastSeen(key, maxOf(prefs.lastSeen(key), (tx.settledAt ?: tx.createdAt) / 1000))
-        fresh += id
-        _notices.emit(PaymentNotice(id, type, tx))
-        return true
+        val new = txs.filter { paymentKey(it) !in seen && "${if (it.incoming) "payment_received" else "payment_sent"}:${it.paymentHash}" !in seen }
+            .distinctBy(::paymentKey).sortedBy { it.settledAt ?: it.createdAt }
+        if (new.isEmpty()) return new
+        prefs.setSeen(key, seen + new.map(::paymentKey))
+        prefs.setLastSeen(key, maxOf(prefs.lastSeen(key), new.maxOf { it.settledAt ?: it.createdAt } / 1000))
+        fresh += new.map(::paymentKey)
+        return new
     }
 
     /** Debug builds only (the web's `?devPayment=`): fake a payment to exercise notices and the balance roll. */
