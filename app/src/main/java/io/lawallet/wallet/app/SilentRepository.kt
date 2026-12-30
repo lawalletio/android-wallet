@@ -1,5 +1,8 @@
 package io.lawallet.wallet.app
 
+import android.util.AtomicFile
+import androidx.core.util.readText
+import androidx.core.util.writeText
 import io.lawallet.wallet.BuildConfig
 import io.lawallet.wallet.core.btc.Chain
 import io.lawallet.wallet.core.btc.Descriptors
@@ -80,7 +83,8 @@ internal class SilentRepository(
         var subscribed = false
         /** Reported transactions that couldn't be fetched: until they are, the scan hasn't got past them. */
         val missed = mutableSetOf<String>()
-        val file get() = File(dir, "${w.id}.sp.json")
+        /** Replaced whole on each save: an interrupted one leaves the last file, not an empty one. */
+        val file get() = AtomicFile(File(dir, "${w.id}.sp.json"))
     }
 
     private val json = io.lawallet.wallet.core.relaxedJson
