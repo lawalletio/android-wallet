@@ -347,8 +347,10 @@ fun ConvertScreen(fromKey: String?, fromWallet: String?) {
             value = null
             nav.awaitSettled()
             delay(300) // still typing
+            var first = true // then the last round's stay until the new one is whole: an offer picked never blinks away
             while (true) {
-                val got = c.convert.quotes(from.rail, to.rail, amount, receiving && amount > 0)
+                val got = c.convert.quotes(from.rail, to.rail, amount, receiving && amount > 0) { if (first) value = it }
+                first = false
                 val refused = got.mapNotNull { it.exceptionOrNull() as? ConvertException }
                 val lo = refused.mapNotNull { it.min }.minOrNull()
                 val hi = refused.mapNotNull { it.max }.maxOrNull()
@@ -371,8 +373,10 @@ fun ConvertScreen(fromKey: String?, fromWallet: String?) {
             if (twin == null || amount == 0L) return@produceState
             nav.awaitSettled()
             delay(300) // still typing
+            var first = true
             while (true) {
-                value = c.convert.quotes(twin.first.rail, twin.second.rail, amount, receiving).firstNotNullOfOrNull { it.getOrNull() }
+                value = c.convert.quotes(twin.first.rail, twin.second.rail, amount, receiving) { if (first) value = it.first().getOrNull() }.firstNotNullOfOrNull { it.getOrNull() }
+                first = false
                 delay(REQUOTE_MS)
             }
         }

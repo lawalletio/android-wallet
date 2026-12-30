@@ -5,7 +5,11 @@ import io.lawallet.wallet.core.diag.Trail
 import java.io.IOException
 import io.lawallet.wallet.core.nostr.Signer
 import io.lawallet.wallet.core.nostr.nip98Header
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -79,6 +83,9 @@ class LaWalletApi(
 
     val baseUrl: String = baseUrl.trimEnd('/')
     private val mintLock = Mutex()
+    /** The renewal on its way, whoever asked: it outlives them, so a signer slow to answer (a person, maybe) is asked once. Under [mintLock]. */
+    private var renewal: Deferred<String>? = null
+    private val renewals = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val jsonType = "application/json".toMediaType()
 
     // ---------- public ----------
@@ -123,10 +130,11 @@ class LaWalletApi(
         return token
     }
 
-    private suspend fun token(): String = mintLock.withLock {
-        val current = tokenStore.load()
-        if (current != null && !expiresSoon(current)) current else mint()
-    }
+    /** The session's token, renewed when it is about to expire, or the server [refused] it. */
+    private suspend fun token(refused: Boolean = false): String = mintLock.withLock {
+        tokenStore.load()?.takeIf { !refused && !expiresSoon(it) }?.let { return it }
+        renewal?.takeIf { it.isActive } ?: renewals.async { mint() }.also { renewal = it }
+    }.await()
 
     // ---------- account ----------
     /** Also materializes the user + courtesy wallet on first call, and revives dead LNCurl wallets. */
@@ -313,7 +321,7 @@ class LaWalletApi(
         fun build(token: String) = Request.Builder().url(baseUrl + path).header("Authorization", "Bearer $token").build()
         return try { executeBytes(build(token())) } catch (e: ApiException) {
             if (e.status != 401) throw e
-            executeBytes(build(mintLock.withLock { mint() }))
+            executeBytes(build(token(refused = true)))
         }
     }
 
@@ -342,7 +350,7 @@ class LaWalletApi(
             execute(build(token()))
         } catch (e: ApiException) {
             if (e.status != 401) throw e
-            execute(build(mintLock.withLock { mint() }))
+            execute(build(token(refused = true)))
         }
         val el = if (text.isBlank()) JsonNull else json.parseToJsonElement(text)
         return json.decodeFromJsonElement(ser, el)
