@@ -7,6 +7,7 @@ import io.lawallet.wallet.core.convert.ConvertQuote
 import io.lawallet.wallet.core.convert.Rail
 import io.lawallet.wallet.core.convert.Trust
 import io.lawallet.wallet.core.token.TokenNetwork
+import kotlinx.coroutines.awaitCancellation
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
@@ -32,6 +33,8 @@ class FakeConvertProvider(
     @Volatile var satsPerUsd = 1_000.0
     /** Every call fails as if offline. */
     @Volatile var down = false
+    /** Its prices never come: neither an answer nor an error. */
+    @Volatile var silent = false
     /** How long a price and an order hold. */
     @Volatile var quoteMs = 60_000L
     @Volatile var orderMs = 600_000L
@@ -67,6 +70,7 @@ class FakeConvertProvider(
     }
 
     override suspend fun quote(from: Rail, to: Rail, amount: Long, receiving: Boolean): ConvertQuote {
+        if (silent) awaitCancellation()
         if (down) throw IOException("fake provider down")
         if (!lightning && Rail.Kind.LIGHTNING in listOf(from.kind, to.kind)) throw ConvertException(ConvertException.Reason.UNAVAILABLE)
         if (!pairs(from, to)) throw ConvertException(ConvertException.Reason.UNAVAILABLE)

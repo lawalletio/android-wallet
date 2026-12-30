@@ -31,6 +31,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -43,8 +44,10 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.io.IOException
 import java.math.BigInteger
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
 
 /** Swaps against a fake provider, with the app's real wallets under them: a fake NWC wallet, BDK offline, USDT in memory. */
 @RunWith(RobolectricTestRunner::class)
@@ -468,5 +471,32 @@ class ConvertRepositoryTest {
         assertEquals(0..Long.MAX_VALUE, c.convert.limits(ff.id, Rail.Lightning, Rail.Onchain))
         assertNull(c.convert.limits(ff.id, Rail.Lightning, Rail.gas(TokenNetwork.POLYGON)))
         assertNull("not one of the app's", c.convert.limits("gone", Rail.Lightning, tron))
+    }
+
+    // regression: a3a417c fix(swap): show offers without waiting for a provider that doesn't answer
+    @Test fun regression_a3a417c_aProviderThatDoesNotAnswerHoldsNobodyBack() = runBlocking<Unit> {
+        val stuck = CountDownLatch(1)
+        // Blocked in its call, as a socket is: cancelling it does nothing.
+        val dead = object : ConvertProvider by FakeConvertProvider("nearintents") {
+            override suspend fun quote(from: Rail, to: Rail, amount: Long, receiving: Boolean) = withContext(Dispatchers.IO) { stuck.await(); throw IOException("too late") }
+        }
+        // Late, and the better price.
+        val late = object : ConvertProvider by FakeConvertProvider("exolix", fee = 0.001) {
+            val fake = FakeConvertProvider("exolix", fee = 0.001)
+            override suspend fun quote(from: Rail, to: Rail, amount: Long, receiving: Boolean) = delay(3_000).let { fake.quote(from, to, amount, receiving) }
+        }
+        try {
+            c.convert.providers = listOf(dead, late, ff)
+            val shown = mutableListOf<List<String>>()
+            val all = withTimeout(20_000) { c.convert.quotes(tron, Rail.Lightning, 25_000_000) { l -> shown += l.map { it.getOrThrow().provider } } }
+            assertEquals("each as it answers, the best first", listOf(listOf("fixedfloat"), listOf("exolix", "fixedfloat")), shown)
+            assertEquals(listOf("exolix", "fixedfloat"), all.take(2).map { it.getOrThrow().provider })
+            assertTrue("the silent one is told as offline", all.size == 3 && all.last().exceptionOrNull() is IOException)
+            // Nothing to show yet isn't "nobody swaps this": the refusal waits for the rest.
+            shown.clear()
+            c.convert.providers = listOf(late, ff)
+            c.convert.quotes(tron, Rail.Lightning, 1) { shown += emptyList<String>() }
+            assertTrue(shown.isEmpty())
+        } finally { stuck.countDown() }
     }
 }

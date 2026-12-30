@@ -248,4 +248,16 @@ class BuyGasFlowTest : FlowTest() {
         assertEquals(12_000L, transfersFor(BigInteger.valueOf(6_500_000L * 12_999), fees))
         assertNull(transfersFor(BigInteger.TEN, null))
     }
+
+    // regression: a3a417c fix(swap): show offers without waiting for a provider that doesn't answer
+    @Test fun regression_a3a417c_gasIsOfferedWhileAnotherProviderIsSilent() {
+        withGas()
+        near.silent = true
+        val w = wallet(TokenNetwork.TRON, 25, BigInteger.ZERO)
+        started()
+        go(R0.usdtGas(w.id))
+        waitForTag("gas-via", 6_000)
+        waitForText("$11.39", 6_000)
+        waitForEnabled("gas-pay")
+    }
 }

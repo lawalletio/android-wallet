@@ -43,12 +43,16 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.builtins.ListSerializer
 import java.io.IOException
+import java.net.SocketTimeoutException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
@@ -178,17 +182,33 @@ class ConvertRepository(
 
     /**
      * Every enabled provider's answer for sending [amount] on this pair, or with [receiving] for getting it: the best
-     * first (the most received, the least sent), then those that couldn't.
+     * first (the most received, the least sent), then those that couldn't. A slow one doesn't hold the rest back: from
+     * [TOGETHER_MS] on, [early] gets what there is each time another answers, once there is an offer; after [ANSWER_MS]
+     * the silent ones count as offline.
      */
-    suspend fun quotes(from: Rail, to: Rail, amount: Long, receiving: Boolean = false): List<Result<ConvertQuote>> = coroutineScope {
-        enabled().map { p ->
-            async {
+    suspend fun quotes(from: Rail, to: Rail, amount: Long, receiving: Boolean = false, early: (List<Result<ConvertQuote>>) -> Unit = {}): List<Result<ConvertQuote>> {
+        fun ranked(answers: List<Result<ConvertQuote>>) = answers.sortedByDescending { r -> r.getOrNull()?.let { if (receiving) -it.send else it.receive } ?: Long.MIN_VALUE }
+        val asked = enabled().map { p ->
+            // Not the caller's children: a blocked call can't be cancelled, and the caller would wait for it.
+            scope.async {
                 // Only an answer to what was asked: this provider's, for this pair and amount, exact where an invoice needs it.
                 runCatching { p.quote(from, to, amount, receiving).also { require(it.provider == p.id && it.from == from && it.to == to && (if (receiving) it.receive else it.send) == amount && it.send > 0 && it.receive > 0 && (it.fixed || to.kind != Rail.Kind.LIGHTNING)) } }
                     .onFailure { currentCoroutineContext().ensureActive() }
             }
-        }.awaitAll()
-    }.sortedByDescending { r -> r.getOrNull()?.let { if (receiving) -it.send else it.receive } ?: Long.MIN_VALUE }
+        }
+        try {
+            withTimeoutOrNull(ANSWER_MS) {
+                withTimeoutOrNull(TOGETHER_MS) { asked.joinAll() }
+                while (true) {
+                    val waiting = asked.filter { !it.isCompleted }
+                    if (waiting.isEmpty()) break
+                    ranked((asked - waiting.toSet()).awaitAll()).takeIf { l -> l.any { it.isSuccess } }?.let(early)
+                    select { waiting.forEach { it.onJoin {} } }
+                }
+            }
+            return ranked(asked.map { if (it.isCompleted) it.await() else Result.failure(SocketTimeoutException("no answer")) })
+        } finally { asked.forEach { it.cancel() } }
+    }
 
     /**
      * Opens [quote]'s order between [fromWallet] and [toWallet] (null: the Lightning wallet in use) and saves it. Where
@@ -366,6 +386,10 @@ class ConvertRepository(
         /** What a deposit gets to reach the network before its order runs out: a late one only comes back, less its fees. */
         const val SEND_MS = 10_000L
         const val LIMITS_MS = 10 * 60_000L
+        /** Quotes that take less show at once, already in order. */
+        const val TOGETHER_MS = 1_500L
+        /** Under the screens' REQUOTE_MS: a silent provider is asked again with the rest. */
+        const val ANSWER_MS = 10_000L
         const val CLAIM_POLL_MS = 2_000L
         /** A payout invoice outlives the slowest deposit: an onchain one can take hours to confirm. */
         const val INVOICE_SECS = 24 * 3600L

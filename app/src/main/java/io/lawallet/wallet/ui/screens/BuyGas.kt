@@ -200,9 +200,12 @@ fun BuyGasScreen(id: String) {
         val rail = payer?.rail ?: return@produceState
         if (ask == null || ask <= 0) return@produceState
         nav.awaitSettled()
+        var first = true
         while (true) {
             if (c.flow.gasBuy.value?.run?.paying != true) {
-                val got = c.convert.quotes(rail, gas, ask, receiving)
+                // A wallet with no gas can only use the signed offer: others alone would read as no way to pay.
+                val got = c.convert.quotes(rail, gas, ask, receiving) { l -> if (first && (!empty(payer) || l.any { it.getOrNull()?.provider == SIGNED })) value = l }
+                first = false
                 val good = got.firstNotNullOfOrNull { it.getOrNull() }
                 if (good != null) worth(rail, good.send)?.minus(good.extra)?.takeIf { it > 0 }?.let { perDollar = good.receive.toDouble() / it }
                 else got.mapNotNull { (it.exceptionOrNull() as? ConvertException)?.takeIf { e -> e.reason == ConvertException.Reason.TOO_SMALL }?.min }.minOrNull()
