@@ -248,9 +248,22 @@ class SilentRepositoryTest {
         assertTrue(frigate.broadcast.isEmpty())
     }
 
+    // regression: f1aef5c fix(silent): replace the saved file whole
+    // It was emptied, then written: a read in between (or the app killed there) found a wallet that knew nothing.
+    @Test fun regression_f1aef5c_aSaveNeverLeavesTheFileHalfWritten() = runBlocking {
+        val (w, repo) = funded()
+        val before = File(context.filesDir, "onchain/${w.id}.sp.json").inputStream()
+        val txid = repo.send(w, repo.draft(w, to, 20_000, 2.0))
+        // Opened before the save, read after it: the old file, whole.
+        val old = before.reader().use { it.readText() }
+        assertTrue(funding.txid in old && txid !in old && old.endsWith("}"))
+    }
+
     @Test fun whatItKnowsSurvivesARestartAndIsWipedWithTheWallet() = runBlocking {
         val (w, repo) = funded()
         until("scanned") { states[w.id]?.syncing == false }
+        // The coin's status is the last thing saved: nothing writes the file after this.
+        until("coin saved") { Descriptors.scripthash(ours) in File(context.filesDir, "onchain/${w.id}.sp.json").readText() }
         repo.stop()
         states.clear()
         frigate.reported.clear()
