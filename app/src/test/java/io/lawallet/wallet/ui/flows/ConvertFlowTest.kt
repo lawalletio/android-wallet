@@ -930,4 +930,18 @@ class ConvertFlowTest : FlowTest() {
         waitUntil { !tagged("convert-better") }
         assertTrue(c.tokens.wallet(w.id) != null)
     }
+
+    // regression: a3a417c fix(swap): show offers without waiting for a provider that doesn't answer
+    @Test fun regression_a3a417c_anOfferShowsWhileAnotherProviderIsSilent() {
+        withSwaps(ff, near, sideshift.also { it.silent = true })
+        wallet(TokenNetwork.POLYGON, 12, pol)
+        started()
+        go(R0.convert(Rail.Lightning.key))
+        waitForText("USDT · Polygon")
+        type("20000")
+        // Under what the silent one gets to answer.
+        waitForTagText("convert-receive-amount", "19.70", 6_000)
+        waitForText("via FixedFloat · about 5 min")
+        waitForEnabled("convert-continue")
+    }
 }

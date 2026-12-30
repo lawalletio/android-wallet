@@ -9,9 +9,15 @@ import io.lawallet.wallet.ui.screens.RECOVERY_MERGE_REQUIRED
 import io.lawallet.wallet.core.nostr.Keys
 import io.lawallet.wallet.core.nostr.LocalSigner
 import io.lawallet.wallet.core.nostr.NostrEvent
+import io.lawallet.wallet.core.nostr.Signer
 import io.lawallet.wallet.core.nostr.sha256
 import io.lawallet.wallet.core.nostr.toHex
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -24,6 +30,7 @@ import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.Base64
+import java.util.concurrent.atomic.AtomicInteger
 
 class LaWalletApiTest {
     private val server = MockWebServer().apply { start() }
@@ -431,5 +438,29 @@ class LaWalletApiTest {
         assertEquals("GET /api/wallet/swaps?page=1&pageSize=50", r1.line()); assertEquals("COMPLETED", list.single().status)
         val (s, r2) = exchange("""{"id":"s 1","provider":"bullbitcoin"}""") { swap("s 1") }
         assertEquals("GET /api/wallet/swaps/s%201", r2.line()); assertEquals("PENDING", s.status)
+    }
+
+    // regression: a3a417c fix(swap): show offers without waiting for a provider that doesn't answer
+    @Test fun regression_a3a417c_aSlowSignerIsAskedOnce() = runBlocking {
+        val asked = AtomicInteger()
+        val answer = CompletableDeferred<Unit>()
+        val slow = object : Signer {
+            override val pubkey = keys.pubkey
+            override suspend fun sign(kind: Int, content: String, tags: List<List<String>>, createdAt: Long): NostrEvent { asked.incrementAndGet(); answer.await(); return LocalSigner(keys).sign(kind, content, tags, createdAt) }
+        }
+        val api = LaWalletApi(server.url("/").toString(), OkHttpClient(), { slow }, object : LaWalletApi.TokenStore {
+            override fun load() = stored
+            override fun save(token: String?) { stored = token }
+        })
+        // Two give up waiting; the request they made stays with the signer, and serves whoever comes next.
+        repeat(2) { assertNull(withTimeoutOrNull(300) { api.remoteWallets() }) }
+        server.enqueue(MockResponse().setBody("""{"token":"${jwt(86_400)}"}"""))
+        server.enqueue(MockResponse().setBody("[]"))
+        val next = async { api.remoteWallets() }
+        delay(100)
+        answer.complete(Unit)
+        assertEquals(0, withTimeout(10_000) { next.await() }.size)
+        assertEquals(1, asked.get())
+        assertEquals(listOf("/api/jwt", "/api/remote-wallets"), List(server.requestCount) { server.takeRequest().path?.substringBefore('?') })
     }
 }
