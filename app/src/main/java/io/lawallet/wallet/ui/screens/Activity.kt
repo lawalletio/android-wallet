@@ -319,6 +319,9 @@ fun ActivityDetailScreen(hash: String) {
     // A cash-out's payment opens the order: rate, recipient, bank transfer, receipt.
     val swap = remember(hash) { c.swaps.byHash(hash) }
     if (swap != null) { CashOutOrderScreen(swap.id); return }
+    // A swap's, either way: its steps, its transactions, its provider.
+    val convert = remember(hash) { c.convert.byTx(hash) }
+    if (convert != null) { ConvertOrderScreen(convert.id); return }
     val nav = LocalNav.current
     val context = LocalContext.current
     val currencies by c.prefs.currencies.collectAsState()

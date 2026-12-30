@@ -1,5 +1,6 @@
 package io.lawallet.wallet.ui.screens
 
+import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import io.lawallet.wallet.ui.components.DialogTitle
@@ -318,6 +319,8 @@ fun HomeScreen() {
     val balance by c.wallet.balance.collectAsState()
     var intro by rememberSaveable { mutableStateOf(true) }
     LaunchedEffect(balance != null) { if (balance != null) { delay(1600); intro = false } }
+    // Swiping past a page isn't using its wallet; staying on it is.
+    LaunchedEffect(pager) { snapshotFlow { pager.settledPage }.collectLatest { delay(1500); usedWallet(c, it) } }
     val anchors = remember { HomePages() }
     // Keep the pages out of sight in the same state as the one in front (only while nothing is swiping, so the
     // page being swiped to is never moved under the finger). A page that can't follow (no activity) stays put.

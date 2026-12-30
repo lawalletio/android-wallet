@@ -98,6 +98,11 @@ class FlowStore {
     /** A swap to review, with a payment of its own. */
     fun startConvert(v: Convert) { convertRun = PayRun(); convert.value = v }
 
+    /** Gas being bought for the wallet [walletId]: the payment, and its order once open. */
+    class GasBuy(val walletId: String, val run: PayRun = PayRun()) { @Volatile var orderId: String? = null }
+    /** One at a time, apart from [convert]: gas can be bought on the way through a swap's review. */
+    val gasBuy = MutableStateFlow<GasBuy?>(null)
+
     /**
      * An onchain payment in progress: who pays, where to, how much ([max]: everything), the receiver's payjoin endpoint,
      * then the built tx and its id, and whether the payjoin happened ([joined]: null when it wasn't tried).

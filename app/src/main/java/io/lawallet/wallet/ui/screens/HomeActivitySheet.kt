@@ -1,5 +1,6 @@
 package io.lawallet.wallet.ui.screens
 
+import io.lawallet.wallet.core.ln.Bolt11
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import io.lawallet.wallet.core.convert.Rail
@@ -249,7 +250,9 @@ internal fun ActivitySheetContent(sheet: ActivitySheet, all: List<Tx>, hasNwc: B
     // A swap still moving is pinned the same way, in place of the payment that funded it.
     val converts = pendingConverts(Rail.Kind.LIGHTNING, null)
     val recent = remember(all, swaps, converts) {
-        val hidden = (pinned.mapNotNull { it.paymentHash } + converts.mapNotNull { it.payin }).toSet()
+        // One held until the swap lands hasn't ended, so its order has no hash yet: its invoice does.
+        val held = converts.filter { it.payin == null && it.quote.from == Rail.Lightning }.mapNotNull { runCatching { Bolt11.decode(it.deposit).paymentHash }.getOrNull() }
+        val hidden = (pinned.mapNotNull { it.paymentHash } + converts.flatMap { listOfNotNull(it.payin, it.payoutTx) } + held).toSet()
         // A delivered cash-out sits at the time the pesos landed, not when its Lightning payment went out.
         val delivered = swaps.mapNotNull { sw -> sw.paymentHash?.let { h -> io.lawallet.wallet.core.ln.BankDestination.deliveredMs(sw)?.let { h to it } } }.toMap()
         if (hidden.isEmpty() && delivered.isEmpty()) all
@@ -272,14 +275,18 @@ internal fun ActivitySheetContent(sheet: ActivitySheet, all: List<Tx>, hasNwc: B
     LaunchedEffect(recent) { ActivitySearch.maxSats = recent.maxOfOrNull { it.amountSats }?.coerceAtLeast(1L) ?: 1L }
     val s = ActivitySearch
     val destinations by c.prefs.paymentDestinations.collectAsState()
-    fun labels(t: Tx): List<String> = if (t.incoming) emptyList() else buildList {
+    val orders by c.convert.orders.collectAsState()
+    val swapWord = stringResource(R.string.convert_title)
+    fun labels(t: Tx): List<String> = buildList {
+        c.convert.byTx(t.paymentHash)?.let { addAll(listOf(swapWord, providerName(it.quote.provider), it.quote.from.unit, it.quote.to.unit)) }
+        if (t.incoming) return@buildList
         c.swaps.byHash(t.paymentHash)?.let { sw ->
             val r = c.swaps.recipientFor(sw.destination)
             addAll(listOfNotNull(sw.holderName, r?.holderName, sw.destination, r?.account?.alias, r?.account?.bank, providerName(sw.provider)))
         }
         destinations[t.paymentHash]?.let { d -> addAll(listOfNotNull(d.name, d.address, d.comment)) }
     }
-    val filtered by remember(recent, swaps, destinations) { derivedStateOf { if (s.active) recent.filter { s.matches(it, labels(it)) } else recent } }
+    val filtered by remember(recent, swaps, destinations, orders) { derivedStateOf { if (s.active) recent.filter { s.matches(it, labels(it)) } else recent } }
     LaunchedEffect(s.query, s.sent, s.received, s.sizeOn, s.size) { if (s.active) list.scrollToItem(0) }
     Column(Modifier.fillMaxSize().padding(top = 16.dp)) {
         // Grabber: says "this moves", firmer as the sheet takes over.
@@ -299,8 +306,8 @@ internal fun ActivitySheetContent(sheet: ActivitySheet, all: List<Tx>, hasNwc: B
         else {
             val labels = rememberDayLabels()
             // Bottom padding lets the last rows scroll clear of the faded tail and the tab bar.
-            // Each cash-out is its own row: they share an invoice description, but not a recipient.
-            val rows = remember(filtered, swaps) { activityRows(filtered, months = true) { !it.incoming && c.swaps.byHash(it.paymentHash) != null } }
+            // Each cash-out or swap is its own row: they share an invoice description, but not a recipient.
+            val rows = remember(filtered, swaps, orders) { activityRows(filtered, months = true) { !it.incoming && c.swaps.byHash(it.paymentHash) != null || c.convert.byTx(it.paymentHash) != null } }
             val expanded by remember { derivedStateOf { sheet.progress > 0.98f } }
             Box(Modifier.weight(1f).sheetTailFade(sheet)) {
                 LazyColumn(Modifier.fillMaxSize().testTag("home-activity"), state = list, contentPadding = PaddingValues(bottom = 260.dp)) {

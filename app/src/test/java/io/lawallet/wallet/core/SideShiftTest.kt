@@ -118,8 +118,8 @@ class SideShiftTest {
     }
 
     @Test fun whatItDoesNotSwapIsNeverAsked() {
-        // No Lightning at SideShift, and Polygon only on variable shifts.
-        listOf(Rail.Lightning to tron, Rail.Onchain to Rail.Lightning, Rail.Onchain to Rail.usdt(TokenNetwork.POLYGON), Rail.usdt(TokenNetwork.POLYGON) to Rail.Onchain)
+        // No Lightning at SideShift.
+        listOf(Rail.Lightning to tron, Rail.Onchain to Rail.Lightning, Rail.Lightning to Rail.gas(TokenNetwork.TRON))
             .forEach { (from, to) -> assertEquals(Reason.UNAVAILABLE, reason { provider.quote(from, to, 1_000_000) }) }
         // Nor anything while there is no account to credit, or one that is not an id.
         account = null

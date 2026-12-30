@@ -1,10 +1,14 @@
 package io.lawallet.wallet.ui.screens
 
+import io.lawallet.wallet.ui.components.lwSwitchColors
+import androidx.compose.material3.Switch
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import io.lawallet.wallet.ui.components.BtnSize
+import io.lawallet.wallet.ui.components.ProviderLogo
+import io.lawallet.wallet.ui.components.providerName
 import io.lawallet.wallet.ui.theme.LwShape
 import io.lawallet.wallet.ui.theme.LocalTone
 import io.lawallet.wallet.ui.components.SettingsPage
@@ -117,6 +121,12 @@ fun SettingsScreen() {
                 GroupDivider()
                 SettingsRow(stringResource(R.string.usdt_settings_title), { nav.navigate(R0.USDT_SETTINGS) }, Modifier.testTag("settings-usdt"), icon = L.drawable.lucide_ic_coins)
                 GroupDivider()
+                val offered = c.session.settings.collectAsState().value.let { s -> remember(s) { (c.convert.available(s).map { it.id } + c.usdtSends.services.map { it.id }) } }
+                if (offered.isNotEmpty()) {
+                    val off by c.prefs.swapProvidersOff.collectAsState()
+                    SettingsRow(stringResource(R.string.swapProviders_title), { nav.navigate(R0.SWAP_PROVIDERS) }, Modifier.testTag("settings-swap-providers"), icon = L.drawable.lucide_ic_arrow_left_right, value = stringResource(R.string.swapProviders_count, offered.count { it !in off }, offered.size))
+                    GroupDivider()
+                }
                 SettingsSwitchRow(stringResource(R.string.bg_listener_title), bg, { c.prefs.setBackgroundListener(it) }, icon = L.drawable.lucide_ic_bell)
                 GroupDivider()
                 SettingsRow(stringResource(R.string.instance_title), { nav.navigate(R0.INSTANCE) }, Modifier.testTag("settings-instance"), icon = L.drawable.lucide_ic_server, value = c.session.instanceHost)
@@ -150,6 +160,43 @@ fun SettingsScreen() {
         stringResource(R.string.settings_removeWalletConfirm), stringResource(R.string.settings_removeWallet), { confirm = false; c.session.logout() }, { confirm = false },
         destructive = true, actionModifier = Modifier.testTag("confirm-remove"),
     )
+}
+
+/** Who can take part in a swap: each one the instance offers, with a switch. */
+@Composable
+fun SwapProvidersScreen() {
+    val c = LocalContainer.current
+    val settings by c.session.settings.collectAsState()
+    val off by c.prefs.swapProvidersOff.collectAsState()
+    val ids = remember(settings) { c.convert.available(settings).map { it.id } }
+    SettingsPage(stringResource(R.string.swapProviders_title)) {
+        MutedText(stringResource(R.string.swapProviders_hint), size = 14.sp)
+        if (ids.isEmpty()) MutedText(stringResource(R.string.swapProviders_none))
+        else ProviderSwitches(ids, off)
+        if (ids.isNotEmpty() && off.containsAll(ids)) Note(L.drawable.lucide_ic_triangle_alert, stringResource(R.string.swapProviders_allOff), Lw.Warning, Modifier.testTag("providers-all-off"))
+        MutedText(stringResource(R.string.swapProviders_ongoing), size = 12.sp)
+        val free = c.usdtSends.services.map { it.id }
+        if (free.isNotEmpty()) {
+            ProviderSwitches(free, off, stringResource(R.string.feeless_title))
+            MutedText(stringResource(R.string.feeless_hint), Modifier.testTag("feeless-hint"), size = 12.sp)
+        }
+    }
+}
+
+@Composable
+private fun ProviderSwitches(ids: List<String>, off: Set<String>, title: String? = null) {
+    val c = LocalContainer.current
+    val nav = LocalNav.current
+    SettingsGroup(title) {
+        ids.forEachIndexed { i, id ->
+            if (i > 0) GroupDivider(68.dp)
+            // The row tells about it; the switch is its own.
+            SettingsRow(providerName(id), { nav.navigate(R0.swapProvider(id)) }, Modifier.testTag("provider-$id"), subtitle = SERVICES[id]?.let { stringResource(it.about) }, leading = { ProviderLogo(id, 40.dp) }) {
+                Spacer(Modifier.width(12.dp))
+                Switch(id !in off, { c.prefs.setSwapProvider(id, it) }, Modifier.semantics { contentDescription = providerName(id) }.testTag("provider-$id-switch"), colors = lwSwitchColors())
+            }
+        }
+    }
 }
 
 @Composable

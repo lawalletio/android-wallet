@@ -299,6 +299,8 @@ class LaWalletApi(
             put("amountArs", amountArs); put("destination", destination); put("network", network); if (holderName != null) put("holderName", holderName)
         }, Swap.serializer())
     /** Refreshes a PENDING order from the provider (at most once per 10 s server-side). */
+    /** Has the instance sign and pass on a FixedFloat API call ([method]: price, create, order or emergency): its account's secret stays there. FixedFloat's own answer. */
+    suspend fun fixedFloat(method: String, body: JsonObject) = send("POST", "/api/wallet/convert/fixedfloat/$method", body, JsonObject.serializer())
     suspend fun swap(id: String) = get("/api/wallet/swaps/${enc(id)}", Swap.serializer())
     suspend fun swapPaid(id: String, preimage: String) =
         send("POST", "/api/wallet/swaps/${enc(id)}/paid", buildJsonObject { put("preimage", preimage) }, Swap.serializer())
@@ -389,8 +391,8 @@ class LaWalletApi(
         /** The API's own path words; any other segment (ids, usernames, keys) is logged as `:id`. */
         private val PATH_WORDS = setOf(
             "account", "account-transfer", "activation-tokens", "addresses", "alias", "api", "auth", "balance", "cancel", "card-recovery", "cards",
-            "check", "claim", "connection-string", "credentials", "currency-prefs", "dismiss", "email", "preview", "request", "grants", "invoices", "jwt",
-            "lightning-addresses", "lncurl", "me", "nostr", "notifications", "oauth", "onchain", "options", "paid", "passkey", "polls", "quote", "receipt", "primary", "profiles",
+            "check", "claim", "connection-string", "convert", "create", "credentials", "currency-prefs", "dismiss", "email", "emergency", "fixedfloat", "preview", "price", "request", "grants", "invoices", "jwt",
+            "lightning-addresses", "lncurl", "me", "nostr", "notifications", "oauth", "onchain", "options", "order", "paid", "passkey", "polls", "quote", "receipt", "primary", "profiles",
             "receive-action", "recovery-check", "registration", "remote-wallets", "response", "settings", "swaps", "usdt", "users", "verify", "version", "wallet",
         )
 

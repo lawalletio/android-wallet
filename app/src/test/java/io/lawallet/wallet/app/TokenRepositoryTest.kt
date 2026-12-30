@@ -4,6 +4,8 @@ import android.app.Application
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import io.lawallet.wallet.core.token.Status
+import io.lawallet.wallet.core.token.TokenException
 import io.lawallet.wallet.core.token.TokenNetwork
 import io.lawallet.wallet.core.token.TokenTx
 import io.lawallet.wallet.core.token.TxState
@@ -99,6 +101,36 @@ class TokenRepositoryTest {
         repo.start()
         eventually { lookups == 3 }
         repo.stop()
+    }
+
+    /** The fee coin stays until the USDT is gone for good: a sweep that stops can be picked up where it was. */
+    @Test fun aSweepStopsWithoutTheFeeCoinLeavingAndGoesOn() {
+        chain.usdt = 9_000_000
+        chain.native = BigInteger.valueOf(1_000)
+        runBlocking { repo.refresh(w.id) }
+        fun ended() = eventually { repo.sweeps.value[w.id]?.running == false }
+        repo.sweep(w.id, "to"); ended()
+        assertEquals(TokenException.Reason.NO_FEE, (repo.sweeps.value[w.id]!!.error as TokenException).reason)
+        assertEquals(0, chain.sent.size)
+
+        // The network refuses the transfer: the coin that would pay for another try stays.
+        chain.native = BigInteger.valueOf(20_000_000)
+        chain.status = Status(TxState.FAILED)
+        repo.sweep(w.id, "to"); ended()
+        assertEquals(TokenException.Reason.REJECTED, (repo.sweeps.value[w.id]!!.error as TokenException).reason)
+        assertEquals(listOf(9_000_000L), chain.sent.map { it.amount })
+
+        // Again, with some more arriving while it is confirmed: that goes too, and only then the coin.
+        chain.usdt = 9_000_000
+        chain.status = Status(TxState.CONFIRMED)
+        var late = 500_000L
+        chain.duringSend = { if (chain.sent.size == 1) { chain.usdt += late; late = 0 } }
+        repo.sweep(w.id, "to"); repo.sweep(w.id, "elsewhere"); ended()
+        assertEquals(listOf(9_000_000L, 500_000L, 0L), chain.sent.drop(1).map { it.amount })
+        assertEquals(setOf("to"), chain.sent.map { it.to }.toSet())
+        assertEquals(listOf(Sweep.Step.DONE, 9_500_000L, BigInteger.ZERO), repo.sweeps.value[w.id]!!.let { listOf(it.step, it.usdt, chain.native) })
+        repo.endSweep(w.id)
+        assertTrue(repo.sweeps.value.isEmpty())
     }
 
     @Test fun aNetworksClientIsKeptUntilItsNodeChanges() {

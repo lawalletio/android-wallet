@@ -1,5 +1,11 @@
 package io.lawallet.wallet.ui.flows
 
+import io.lawallet.wallet.ui.screens.USDT
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.performClick
 import io.lawallet.wallet.app.TokenStore
@@ -65,6 +71,27 @@ class ConvertOnchainFlowTest : OnchainFlowTest() {
         waitForText("Payment sent")
     }
 
+    /** From the page in front, into the wallet used just before it. */
+    @Test fun aSwapStartsAtThePageAndGoesToTheLastWalletUsed() {
+        instance.settings = instance.settings + ("integration_fixedfloat" to "true")
+        c.scope.cancel()
+        c = TestContainer.create(context, instance)
+        c.convert.providers = listOf(ff)
+        c.tokens.add(TokenWallet(name = "Tron dollars", network = TokenNetwork.TRON, address = "TPL66VK2gCXNCD7EJg9pgJRfqcRazjhUZY", createdAt = 0), TokenStore.KEY + "00".repeat(31) + "01")
+        HomePager.show(ONCHAIN)
+        fundedWallet()
+        waitUntil { c.session.settings.value?.convertOn("fixedfloat") == true }
+        waitUntil { c.prefs.recentWallets.firstOrNull() == "onchain|${w.id}" }
+        // Past Lightning, without stopping there.
+        repeat(2) { tag("home-root").performTouchInput { swipeLeft() }; rule.waitForIdle() }
+        waitUntil { HomePager.state?.let { it.settledPage == USDT && !it.isScrollInProgress } == true }
+        tag("home-swap").performClick()
+        waitForTag("convert-from")
+        tag("convert-from").assert(hasAnyDescendant(hasText("USDT · Tron")))
+        // Lightning is the usual other side of dollars, but the bitcoin wallet is the one that was in use.
+        tag("convert-to").assert(hasAnyDescendant(hasText("Bitcoin")))
+    }
+
     // regression: dba7054 fix(swap): keep a sped-up deposit with its order
     @Test fun regression_dba7054_aSpedUpDepositKeepsItsOrder() {
         instance.settings = instance.settings + ("integration_fixedfloat" to "true")
@@ -85,6 +112,6 @@ class ConvertOnchainFlowTest : OnchainFlowTest() {
         tag("onchain-speedup-confirm").performClick()
         waitUntil { server.broadcast.size == 2 }
         val new = server.broadcast.last().txid
-        waitUntil { c.convert.byPayin(new)?.id == id }
+        waitUntil { c.convert.byTx(new)?.id == id }
     }
 }

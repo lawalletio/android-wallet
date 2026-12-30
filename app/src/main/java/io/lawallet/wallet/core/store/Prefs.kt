@@ -128,6 +128,19 @@ class Prefs(context: Context) {
         _lockedAddresses.value = s; sp.edit { putStringSet("locked-addresses", s) }
     }
 
+    /** Swap providers the user switched off (ids): no new swap uses them. */
+    private val _swapProvidersOff = MutableStateFlow(sp.getStringSet("swap-providers-off", null)?.toSet().orEmpty())
+    val swapProvidersOff: StateFlow<Set<String>> = _swapProvidersOff
+    fun setSwapProvider(id: String, on: Boolean) {
+        val s = if (on) _swapProvidersOff.value - id else _swapProvidersOff.value + id
+        _swapProvidersOff.value = s; sp.edit { putStringSet("swap-providers-off", s) }
+    }
+
+    /** The wallets Home rested on, the last first (`usdt-polygon|id`): a swap offers to land in the one before. */
+    var recentWallets: List<String>
+        get() = sp.getString("recent-wallets", null)?.split('\n').orEmpty()
+        set(v) = sp.edit { putString("recent-wallets", v.joinToString("\n")) }
+
     private val _bgListener = MutableStateFlow(sp.getBoolean("bg-listener", true))
     val backgroundListener: StateFlow<Boolean> = _bgListener
     fun setBackgroundListener(v: Boolean) { _bgListener.value = v; sp.edit { putBoolean("bg-listener", v) } }
@@ -255,7 +268,7 @@ class Prefs(context: Context) {
 
     /** Logout: wipes everything except the instance and display preferences (session-cache.ts). */
     fun clearSession() {
-        val keep = setOf("instance", "trusted-origin", "payment-sound", "currencies", "bg-listener", "slide-to-pay", "bunker-relays", "lncurl-provider") + DIAGNOSTICS_KEYS
+        val keep = setOf("instance", "trusted-origin", "payment-sound", "currencies", "bg-listener", "slide-to-pay", "swap-providers-off", "bunker-relays", "lncurl-provider") + DIAGNOSTICS_KEYS
         // First: writes reach the disk in order, so a kill in between can't leave them for the account that comes next.
         cache.edit { clear() }
         sp.edit { sp.all.keys.filter { it !in keep }.forEach { remove(it) } }
@@ -267,7 +280,7 @@ class Prefs(context: Context) {
 
     /** Instance switch: the session and every per-instance cache go; the key stays. */
     fun clearInstanceCaches() {
-        val keep = setOf("instance", "payment-sound", "currencies", "bg-listener", "slide-to-pay", "login-method", "signer-secret", "ext-signer-pubkey", "ext-signer-pkg", "bunker", "bunker-relays", "lock", "nfc-autopay", "nfc-autopay-spent", "lncurl-provider", "address-purchases") + DIAGNOSTICS_KEYS
+        val keep = setOf("instance", "payment-sound", "currencies", "bg-listener", "slide-to-pay", "swap-providers-off", "login-method", "signer-secret", "ext-signer-pubkey", "ext-signer-pkg", "bunker", "bunker-relays", "lock", "nfc-autopay", "nfc-autopay-spent", "lncurl-provider", "address-purchases") + DIAGNOSTICS_KEYS
         cache.edit { clear() }
         sp.edit { sp.all.keys.filter { it !in keep && !it.startsWith("settings:") }.forEach { remove(it) } }
         _destinations.value = emptyMap()

@@ -1,5 +1,10 @@
 package io.lawallet.wallet.ui.components
 
+import io.lawallet.wallet.ui.screens.SERVICES
+import io.lawallet.wallet.ui.screens.convertTitle
+import io.lawallet.wallet.ui.screens.convertLine
+import io.lawallet.wallet.ui.screens.across
+import io.lawallet.wallet.ui.screens.RailMark
 import androidx.annotation.StringRes
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.onClick
@@ -319,6 +324,9 @@ fun TransactionRow(tx: Tx, onClick: () -> Unit) {
     // A cash-out to a bank account: the account's bank and holder, the pesos it got.
     val swaps by c.swaps.swaps.collectAsState()
     val swap = if (tx.incoming) null else remember(swaps, tx.paymentHash) { c.swaps.byHash(tx.paymentHash) }
+    // Either side of a swap between the user's own wallets: the other side, what it gave or took, and through whom.
+    val converts by c.convert.orders.collectAsState()
+    val convert = remember(converts, tx.paymentHash) { c.convert.byTx(tx.paymentHash) }
     val (label, describedComment) = splitPaymentDescription(tx.description)
     val comment = if (dest != null) dest.comment else describedComment
     // Money in is green (disc, sign, amount); money out stays white. Inset + rounded like a group row.
@@ -328,6 +336,7 @@ fun TransactionRow(tx: Tx, onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (swap != null) BankAvatar(c.swaps.recipientFor(swap.destination)?.account?.icon, badge = true)
+        else if (convert != null) RailMark(convert.across(tx.incoming), 40)
         else if (dest != null) BadgedAvatar(c.avatars.of(dest.address), icon, color)
         else IconDisc(icon, tint = color)
         Spacer(Modifier.width(12.dp))
@@ -335,8 +344,11 @@ fun TransactionRow(tx: Tx, onClick: () -> Unit) {
             if (swap != null) {
                 Txt(swap.holderName ?: stringResource(R.string.swap_bankAccount), size = 16.sp, weight = FontWeight.Medium, maxLines = 1)
                 Txt(stringResource(R.string.swap_rowSubtitle, Currencies.formatSats(Math.round(swap.amountArs)), providerName(swap.provider)), size = 13.sp, color = Lw.Text2, maxLines = 1)
+            } else if (convert != null) {
+                Txt(convertTitle(convert, tx.incoming), size = 16.sp, weight = FontWeight.Medium, maxLines = 1)
+                ProviderLine(convert.quote.provider, convertLine(convert, tx.incoming))
             } else Txt(dest?.name ?: dest?.address ?: label.ifEmpty { null } ?: stringResource(if (tx.incoming) R.string.shared_tx_received else R.string.shared_tx_sent), size = 16.sp, weight = FontWeight.Medium, maxLines = 1)
-            if (comment != null && swap == null) Txt("“$comment”", size = 13.sp, color = Lw.Text2, maxLines = 1)
+            if (comment != null && swap == null && convert == null) Txt("“$comment”", size = 13.sp, color = Lw.Text2, maxLines = 1)
             Txt(if (tx.state == "pending") stringResource(R.string.shared_receipt_pending) else if (tx.state == "failed") stringResource(R.string.shared_receipt_failed) else relativeTime(tx.settledAt ?: tx.createdAt), size = 13.sp, color = Lw.Text3)
         }
         Row(verticalAlignment = Alignment.Bottom) {
@@ -350,14 +362,49 @@ fun TransactionRow(tx: Tx, onClick: () -> Unit) {
 fun providerName(id: String) = when (id) {
     "bullbitcoin" -> "Bull Bitcoin"; "wapu" -> "Wapu"
     "fixedfloat" -> "FixedFloat"; "nearintents" -> "NEAR Intents"; "sideshift" -> "SideShift"; "changelly" -> "Changelly"
+    "exolix" -> "Exolix"; "bitcoinvn" -> "BitcoinVN"; "satora" -> "Satora"; "cow" -> "CoW Swap"; "payai" -> "PayAI"; "dexter" -> "Dexter"
     else -> id
 }
 
-/** A cash-out exchange's mark: Bull Bitcoin's bull on glass, Wapu's white squares on its black tile with a pink edge. */
+/**
+ * An order still moving, pinned above the activity until it lands: a cash-out or a swap. [stopped]: it waits on
+ * somebody, so nothing sweeps and its line is a warning.
+ */
 @Composable
-fun ProviderLogo(id: String, size: Dp = 40.dp) = Box(
-    Modifier.size(size).then(
-        if (id == "wapu") Modifier.clip(CircleShape).background(Color.Black).border(1.dp, WAPU_PINK.copy(alpha = 0.6f), CircleShape)
+fun PendingCard(title: String, line: String, gets: String, pays: String, onClick: () -> Unit, modifier: Modifier = Modifier, stopped: Boolean = false, provider: String? = null, leading: @Composable () -> Unit) {
+    val tone = LocalTone.current
+    val sweep = if (stopped) null else rememberInfiniteTransition(label = "pending").animateFloat(-0.3f, 1.3f, infiniteRepeatable(tween(1600, easing = LinearEasing)), label = "sweep")
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).glass(LwShape.Control, GlassLevel.Regular, tint = tone.base.copy(alpha = 0.06f))
+            .clickable(onClick = onClick).then(modifier),
+    ) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            leading()
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Txt(title, size = 14.sp, weight = FontWeight.Medium, maxLines = 1)
+                val color = if (stopped) Lw.Warning else Lw.Text3
+                if (provider != null) ProviderLine(provider, line, 12.sp, color) else Txt(line, size = 12.sp, color = color, maxLines = 1)
+            }
+            Column(horizontalAlignment = Alignment.End) {
+                Txt(gets, size = 14.sp, weight = FontWeight.SemiBold)
+                Txt("−$pays", size = 12.sp, color = Lw.Text3)
+            }
+        }
+        // A light sweeping along the bottom edge: still on its way.
+        Box(Modifier.fillMaxWidth().height(2.dp).drawBehind {
+            val x = (sweep?.value ?: return@drawBehind) * size.width
+            drawRect(Brush.horizontalGradient(listOf(Color.Transparent, tone.base, Color.Transparent), startX = x - size.width * 0.25f, endX = x + size.width * 0.25f))
+        })
+    }
+}
+
+/** A provider's mark: the swap services' on their own colour, Bull Bitcoin's bull on glass, Wapu's white squares on its black tile with a pink edge. */
+@Composable
+fun ProviderLogo(id: String, size: Dp = 40.dp, modifier: Modifier = Modifier) = Box(
+    modifier.size(size).then(
+        if (id in SERVICES) Modifier.clip(CircleShape).border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape)
+        else if (id == "wapu") Modifier.clip(CircleShape).background(Color.Black).border(1.dp, WAPU_PINK.copy(alpha = 0.6f), CircleShape)
         else Modifier.glass(CircleShape, GlassLevel.Strong),
     ),
     contentAlignment = Alignment.Center,
@@ -365,8 +412,17 @@ fun ProviderLogo(id: String, size: Dp = 40.dp) = Box(
     when (id) {
         "bullbitcoin" -> Image(painterResource(R.drawable.ic_bullbitcoin), providerName(id), Modifier.size(size * 0.66f))
         "wapu" -> Image(painterResource(R.drawable.ic_wapu), providerName(id), Modifier.size(size * 0.72f))
+        in SERVICES -> Image(painterResource(SERVICES.getValue(id).logo), providerName(id), Modifier.fillMaxSize())
         else -> Txt(providerName(id).take(1), size = (size.value * 0.42f).sp, weight = FontWeight.Bold)
     }
+}
+
+/** A line that ends in who carried it out, after their mark. */
+@Composable
+fun ProviderLine(id: String, text: String, size: TextUnit = 13.sp, color: Color = Lw.Text2) = Row(verticalAlignment = Alignment.CenterVertically) {
+    ProviderLogo(id, 14.dp)
+    Spacer(Modifier.width(5.dp))
+    Txt(text, size = size, color = color, maxLines = 1)
 }
 
 private val WAPU_PINK = Color(0xFFFA027D)

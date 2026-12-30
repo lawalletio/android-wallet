@@ -820,13 +820,15 @@ fun OnchainWalletDetailScreen(id: String) {
                     if (!w.backedUp) Pill(stringResource(R.string.onchain_notBackedUp), Lw.Warning)
                 }
                 Spacer(Modifier.height(16.dp))
+                // Three in a row leave no room for icons: the words matter more.
+                val swap = w.paysSwaps && convertAvailable()
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    LwButton(stringResource(R.string.home_receive), { nav.navigate(R0.onchainReceive(id)) }, Modifier.weight(1f).testTag("onchain-detail-receive"), BtnVariant.Glass, size = BtnSize.Md, icon = L.drawable.lucide_ic_arrow_down_right)
+                    LwButton(stringResource(R.string.home_receive), { nav.navigate(R0.onchainReceive(id)) }, Modifier.weight(1f).testTag("onchain-detail-receive"), BtnVariant.Glass, size = BtnSize.Md, icon = L.drawable.lucide_ic_arrow_down_right.takeIf { !swap })
                     if (w.canSend) LwButton(stringResource(R.string.home_send), {
                         c.flow.onchainSend = null
                         nav.navigate(R0.onchainSend(id))
-                    }, Modifier.weight(1f).testTag("onchain-detail-send"), BtnVariant.Glass, size = BtnSize.Md, icon = L.drawable.lucide_ic_arrow_up_right)
-                    if (w.paysSwaps && convertAvailable()) LwButton(stringResource(R.string.convert_title), { nav.navigate(R0.convert(Rail.Onchain.key, id)) }, Modifier.weight(1f).testTag("onchain-detail-swap"), BtnVariant.Glass, size = BtnSize.Md, icon = L.drawable.lucide_ic_repeat)
+                    }, Modifier.weight(1f).testTag("onchain-detail-send"), BtnVariant.Glass, size = BtnSize.Md, icon = L.drawable.lucide_ic_arrow_up_right.takeIf { !swap })
+                    if (swap) LwButton(stringResource(R.string.convert_title), { nav.navigate(R0.convert(Rail.Onchain.key, id)) }, Modifier.weight(1f).testTag("onchain-detail-swap"), BtnVariant.Glass, size = BtnSize.Md)
                 }
             }
             if (!w.backedUp) Callout(

@@ -196,6 +196,7 @@ internal fun UsdtPage(current: Boolean, anchors: HomePages) {
                 }
             },
             below = {
+                val canBuyGas = convertAvailable()
                 when {
                     wallets.isEmpty() -> UsdtCta(Modifier.revealAside(reveal)) { heroExtra = it }
                     primary?.backedUp == false -> Callout(
@@ -203,7 +204,7 @@ internal fun UsdtPage(current: Boolean, anchors: HomePages) {
                         Modifier.revealAside(reveal).padding(start = 16.dp, end = 16.dp, top = 12.dp).testTag("usdt-backup-nudge"),
                     )
                     primary != null && ps?.transfersLeft == 0 -> Callout(
-                        L.drawable.lucide_ic_fuel, stringResource(R.string.usdt_transfers_none, primary.network.native), Lw.Warning, { topUp = primary },
+                        L.drawable.lucide_ic_fuel, stringResource(R.string.usdt_transfers_none, primary.network.native), Lw.Warning, { if (canBuyGas) nav.navigate(R0.usdtGas(primary.id)) else topUp = primary },
                         Modifier.revealAside(reveal).padding(start = 16.dp, end = 16.dp, top = 12.dp).testTag("usdt-fuel-nudge"),
                     )
                 }
@@ -354,10 +355,10 @@ private fun UsdtActivity(sheet: ActivitySheet, w: TokenWallet, txs: List<TokenTx
     val swaps by c.swaps.swaps.collectAsState()
     val payins by c.swaps.payins.collectAsState()
     val pinned = remember(swaps, payins, w.id) { swaps.filter { it.usdt && it.status == "PENDING" && payins[it.id]?.walletId == w.id } }
-    // Swaps to or from it too: their transfer out hides until they land.
+    // Swaps to or from it too: their transfers hide until they land.
     val converts = pendingConverts(Rail.Kind.USDT, w.id)
-    val hidden = remember(pinned, payins, converts) { (pinned.mapNotNull { payins[it.id]?.txid } + converts.mapNotNull { it.payin }).toSet() }
-    val shown = remember(txs, hidden) { txs.filter { it.txid !in hidden } }
+    val hidden = remember(pinned, payins) { pinned.mapNotNull { payins[it.id]?.txid }.toSet() }
+    val shown = remember(txs, hidden, converts) { txs.filter { it.txid !in hidden && converts.none { o -> o.moved(it.txid) } } }
     Column(Modifier.fillMaxSize().padding(top = 16.dp)) {
         Box(Modifier.align(Alignment.CenterHorizontally).then(pin).size(36.dp, 4.dp).graphicsLayer { alpha = 0.16f + 0.24f * sheet.progress }.background(Color.White, CircleShape))
         SheetTitle(sheet, pin)
@@ -367,7 +368,7 @@ private fun UsdtActivity(sheet: ActivitySheet, w: TokenWallet, txs: List<TokenTx
                 items(converts.size, key = { "c:" + converts[it].id }) { i -> PendingConvertCard(converts[i]) { nav.navigate(R0.convertOrder(converts[i].id)) } }
                 items(shown.size, key = { shown[it].txid }) { i ->
                     val t = shown[i]
-                    TokenTxRow(t, w.network) { nav.navigate(c.swaps.byHash(t.txid)?.takeIf { !t.incoming }?.let { R0.cashOutOrder(it.id) } ?: c.convert.byPayin(t.txid)?.let { R0.convertOrder(it.id) } ?: R0.usdtTx(w.id, t.txid)) }
+                    TokenTxRow(t, w.network) { nav.navigate(c.swaps.byHash(t.txid)?.takeIf { !t.incoming }?.let { R0.cashOutOrder(it.id) } ?: c.convert.byTx(t.txid)?.let { R0.convertOrder(it.id) } ?: R0.usdtTx(w.id, t.txid)) }
                 }
             }
         }

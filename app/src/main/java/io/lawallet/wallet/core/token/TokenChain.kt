@@ -114,15 +114,19 @@ data class TokenTx(
     val incoming get() = amount > 0 || topUp
     /** A top-up seen only as a balance rise (no indexed history on the network): no txid to show or look up. */
     val inferred get() = txid.startsWith(INFERRED)
+    /** Handed to a service that sends it for free, which hasn't told its transaction: [txid] is only ours until it shows up. */
+    val handed get() = txid.startsWith(FREE)
 
-    companion object { const val INFERRED = "topup-" }
+    companion object { const val INFERRED = "topup-"; const val FREE = "free-" }
 }
 
 /** [next]: the cursor for the following call. */
 data class History(val txs: List<TokenTx>, val next: Long?)
 
 open class TokenException(val reason: Reason, message: String? = null) : Exception(message ?: reason.name) {
-    enum class Reason { RPC, NO_USDT, NO_FEE, BAD_ADDRESS, SELF, REJECTED }
+    enum class Reason { RPC, NO_USDT, NO_FEE, BAD_ADDRESS, SELF, REJECTED,
+        /** Nobody sent it, and nobody can any more. */
+        NOT_SENT }
 }
 
 /** The node's answer never came, or made no sense: what was asked may have been done. */

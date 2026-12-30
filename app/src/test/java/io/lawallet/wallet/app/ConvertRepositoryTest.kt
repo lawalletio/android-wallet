@@ -13,6 +13,7 @@ import io.lawallet.wallet.core.convert.ConvertOrder.Status
 import io.lawallet.wallet.core.convert.ConvertProvider
 import io.lawallet.wallet.core.convert.ConvertQuote
 import io.lawallet.wallet.core.convert.Rail
+import io.lawallet.wallet.core.convert.Trust
 import io.lawallet.wallet.core.ln.Bolt11
 import io.lawallet.wallet.core.token.NoAnswerException
 import io.lawallet.wallet.core.token.TokenException
@@ -30,6 +31,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -109,7 +111,7 @@ class ConvertRepositoryTest {
         val now = c.convert.order(o.id)!!
         assertEquals("fake-tx-1", now.payin)
         assertFalse(now.maybePaid)
-        assertEquals(o.id, c.convert.byPayin("fake-tx-1")?.id)
+        assertEquals(o.id, c.convert.byTx("fake-tx-1")?.id)
         // Paid: backing out no longer drops it.
         c.convert.abandon(o.id)
         assertEquals(o.id, c.convert.orders.value.single().id)
@@ -122,6 +124,25 @@ class ConvertRepositoryTest {
         c.convert.pay(o.id)
         assertEquals(listOf(o.deposit), instance.wallet.payRequests.toList())
         assertEquals(Bolt11.decode(o.deposit).paymentHash, c.convert.order(o.id)?.payin)
+    }
+
+    /** An atomic swap's payment only goes through once this phone has claimed the other side: the claim is made while it waits. */
+    @Test fun aHeldPaymentIsClaimedWhileItWaits() = runBlocking<Unit> {
+        val atomic = FakeConvertProvider(trust = Trust.ATOMIC)
+        val dollars = c.tokens.add(TokenWallet(name = "Polygon", network = TokenNetwork.POLYGON, address = "0x7E5F4552091A69125d5DfCb7b8C2659029395Bdf", createdAt = 0), TokenStore.KEY + "00".repeat(31) + "01")
+        // The provider's payment is let go by the status that claims it.
+        c.convert.providers = listOf(object : ConvertProvider by atomic {
+            override suspend fun status(order: ConvertOrder): ConvertOrder {
+                if (instance.wallet.heldPayments.isNotEmpty()) { atomic.statuses[order.id] = Status.DONE; instance.wallet.releasePayments() }
+                return atomic.status(order)
+            }
+        })
+        instance.wallet.holdPayments = true
+        val o = c.convert.create(atomic.quote(Rail.Lightning, polygon, 20_000), null, dollars.id)
+        withTimeout(15_000) { c.convert.pay(o.id) }
+        val paid = c.convert.order(o.id)!!
+        assertEquals(listOf(Status.DONE, Bolt11.decode(o.deposit).paymentHash, false), listOf(paid.status, paid.payin, paid.maybePaid))
+        assertTrue("with its secret", atomic.tokens.contains("token-1"))
     }
 
     @Test fun everyPairLandsInItsOwnWallets() = runBlocking<Unit> {
@@ -192,8 +213,28 @@ class ConvertRepositoryTest {
         assertEquals(25_000_000L, chain.sent.single().amount)
     }
 
+    @Test fun gasIsBoughtForTheWalletThatSpendsIt() = runBlocking<Unit> {
+        val gas = Rail.gas(TokenNetwork.TRON)
+        val o = c.convert.create(quote(tron, gas, 25_000_000), usdt.id, usdt.id)
+        assertEquals("the same address holds the USDT and pays its fees", usdt.address, ff.payouts[o.id])
+        assertEquals(usdt.address, ff.refunds[o.id])
+        c.convert.pay(o.id)
+        assertEquals(25_000_000L, chain.sent.single().amount)
+        assertEquals("to a wallet of its own network", ConvertException.Reason.UNAVAILABLE, reason { c.convert.create(quote(tron, Rail.gas(TokenNetwork.POLYGON), 25_000_000), usdt.id, usdt.id) })
+        // It is only ever bought.
+        assertEquals(ConvertException.Reason.UNAVAILABLE, reason { c.convert.create(quote(gas, tron, 1_000_000), usdt.id, usdt.id) })
+    }
+
+    @Test fun openProvidersQuoteUnlessTheInstanceSwitchesThemOff() = runBlocking<Unit> {
+        c.convert.providers = listOf("nearintents", "exolix", "bitcoinvn", "sideshift", "changelly").map { FakeConvertProvider(it) }
+        assertEquals(listOf("nearintents", "exolix", "bitcoinvn"), c.convert.enabled().map { it.id })
+        instance.settings = instance.settings + ("integration_bitcoinvn" to "false") + ("integration_sideshift" to "true")
+        c.session.refreshSettings()
+        eventually(10_000, "the new settings") { c.convert.enabled().map { it.id } == listOf("nearintents", "exolix", "sideshift") }
+    }
+
     @Test fun onlyProvidersTheInstanceSwitchedOnQuote() = runBlocking<Unit> {
-        val near = FakeConvertProvider("nearintents")
+        val near = FakeConvertProvider("changelly")
         c.convert.providers = listOf(ff, near)
         assertEquals(listOf("fixedfloat"), c.convert.enabled().map { it.id })
         assertEquals("fixedfloat", c.convert.quotes(tron, polygon, 25_000_000).single().getOrThrow().provider)
@@ -292,7 +333,10 @@ class ConvertRepositoryTest {
         assertEquals(listOf(o.id to Status.DONE), notices.map { it.id to it.status })
         val done = c.convert.order(o.id)!!
         assertEquals(o.quote.receive, done.received)
-        assertEquals("fake-payout", done.payoutTx)
+        // On Lightning it is our own invoice's hash, known from the start: what the wallet lists the payment by.
+        assertEquals(Bolt11.decode(o.payout).paymentHash, o.payoutTx)
+        assertEquals(o.payoutTx, done.payoutTx)
+        assertEquals(o.id, c.convert.byTx(done.payoutTx!!)?.id)
         // The provider only ever changes its own side of an order.
         assertEquals(o.payin, done.payin)
         assertEquals(o.payout, done.payout)
@@ -405,5 +449,24 @@ class ConvertRepositoryTest {
         assertEquals(ConvertException.Reason.EXPIRED, reason { c.convert.pay(o.id) })
         assertTrue(chain.sent.isEmpty())
         assertTrue(c.convert.order(o.id)!!.unpaid)
+    }
+
+    @Test fun aProviderTellsWhatItTakes() = runBlocking<Unit> {
+        val said = CopyOnWriteArrayList<Long>()
+        c.convert.providers = listOf(object : ConvertProvider by ff {
+            override suspend fun quote(from: Rail, to: Rail, amount: Long, receiving: Boolean): ConvertQuote {
+                said += amount
+                if (to == Rail.Onchain && amount == 1L || to.kind == Rail.Kind.GAS) throw ConvertException(ConvertException.Reason.UNAVAILABLE)
+                return ff.quote(from, to, amount, receiving)
+            }
+        })
+        val told = c.convert.limits(ff.id, Rail.Lightning, tron)!!
+        assertTrue("$told", told.first > 1 && told.last < Long.MAX_VALUE)
+        c.convert.limits(ff.id, Rail.Lightning, tron)
+        assertEquals("kept for a while", listOf(1L), said)
+        // It fails on a single sat without saying why, and still swaps.
+        assertEquals(0..Long.MAX_VALUE, c.convert.limits(ff.id, Rail.Lightning, Rail.Onchain))
+        assertNull(c.convert.limits(ff.id, Rail.Lightning, Rail.gas(TokenNetwork.POLYGON)))
+        assertNull("not one of the app's", c.convert.limits("gone", Rail.Lightning, tron))
     }
 }
