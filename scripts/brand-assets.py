@@ -54,13 +54,13 @@ def placed(shapes, x, y, s, white=False):
 # The isotype alone, three colours.
 (res / "drawable/ic_isotype.xml").write_text(vector(48, 100, ISO_W, ISO_H, iso_group(iso, "    "), "LaWallet isotype: lower ring Lightning, upper ring dollars, bar Bitcoin."))
 
-# The logo (wordmark + isotype) for dark backgrounds. 5.52 : 1.
-LW, LH = 552.23, 100.0
+# The logo (wordmark + isotype) for dark backgrounds. The size comes from the kit: its round letters go below the baseline.
+LW, LH = map(float, re.search(r'viewBox="0 0 ([\d.]+) ([\d.]+)"', (kit / "lawallet-logo-on-dark.svg").read_text()).groups())
 wordmark, lockup = logo[0], logo[1:]
 logo_body = (p(wordmark[0], wordmark[1], "    ") + "\n"
              + '    <group android:translateX="504.187" android:scaleX="0.75677" android:scaleY="0.75677">\n'
              + iso_group(lockup, "        ") + "\n    </group>")
-(res / "drawable/ic_logotype.xml").write_text(vector(132.5, 24, LW, LH, logo_body, "LaWallet logo on dark: outlined wordmark with the isotype."))
+(res / "drawable/ic_logotype.xml").write_text(vector(round(24 * LW / LH, 1), 24, LW, LH, logo_body, "LaWallet logo on dark: outlined wordmark with the isotype."))
 
 # Adaptive icon. The visible tile is the middle 72 of 108; the kit puts the isotype at 60% of the tile's height.
 tile = 72.0

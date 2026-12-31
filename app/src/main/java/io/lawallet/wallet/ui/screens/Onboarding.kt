@@ -91,7 +91,7 @@ fun LandingScreen() {
         Column(Modifier.weight(1f).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
             if (brand.name == null) {
                 // LaWallet's own: the logo, never the name typed beside the isotype. 36dp keeps its clear space (one x-height).
-                BrandImage(brand.logotype, R.drawable.ic_logotype, Modifier.width(240.dp).aspectRatio(552.23f / 100f).testTag("landing-logo"), stringResource(R.string.app_name))
+                BrandImage(brand.logotype, R.drawable.ic_logotype, Modifier.width(240.dp).aspectRatio(552.23f / 101.7f).testTag("landing-logo"), stringResource(R.string.app_name))
                 Spacer(Modifier.height(36.dp))
             } else {
                 // A community: its isotype (or ours) with its name.
@@ -385,7 +385,7 @@ fun WelcomeScreen() {
             // One logo per layout, so no isotype above it; 36dp keeps the logo's clear space (one x-height).
             Txt(stringResource(R.string.welcome_headline), Modifier.riseIn(0, true), style = LwType.Headline, align = TextAlign.Center)
             Spacer(Modifier.height(36.dp))
-            BrandImage(brand.logotype, R.drawable.ic_logotype, Modifier.riseIn(1, true).width(240.dp).aspectRatio(552.23f / 100f).testTag("welcome-logotype"), contentDescription = brand.name ?: "lawallet")
+            BrandImage(brand.logotype, R.drawable.ic_logotype, Modifier.riseIn(1, true).width(240.dp).aspectRatio(552.23f / 101.7f).testTag("welcome-logotype"), contentDescription = brand.name ?: "lawallet")
             Spacer(Modifier.height(36.dp))
             MutedText(stringResource(R.string.welcome_tagline), Modifier.riseIn(2, true), align = TextAlign.Center, size = 16.sp)
             Spacer(Modifier.height(28.dp))
