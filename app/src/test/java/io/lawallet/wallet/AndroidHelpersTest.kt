@@ -159,4 +159,20 @@ class AndroidHelpersTest {
         // With its tag it is a tap, which goes another way.
         assertNull(linkPayload(ndef(url).putExtra(NfcAdapter.EXTRA_TAG, io.lawallet.wallet.testing.fakeTag())))
     }
+
+    // regression: 1a3a672 fix(brand): stop cropping the bottom of the logo
+    @Test fun regression_1a3a672_theLogoHoldsItsWholeWordmark() {
+        val android = "http://schemas.android.com/apk/res/android"
+        app.resources.getXml(R.drawable.ic_logotype).use { p ->
+            var height = 0f
+            while (p.next() != XmlPullParser.END_DOCUMENT) {
+                if (p.eventType != XmlPullParser.START_TAG) continue
+                if (p.name == "vector") height = p.getAttributeFloatValue(android, "viewportHeight", 0f)
+                if (p.name == "path") break // the wordmark comes first
+            }
+            // The outline is absolute M, L, C and Z only, so every second number is a y.
+            val ys = Regex("-?[0-9.]+").findAll(p.getAttributeValue(android, "pathData")).map { it.value.toFloat() }.filterIndexed { i, _ -> i % 2 == 1 }
+            assertTrue("the wordmark ends at ${ys.max()}, the logo at $height", ys.max() <= height)
+        }
+    }
 }
