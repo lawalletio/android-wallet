@@ -133,6 +133,34 @@ class OnchainRepositoryTest {
         until("synced") { repo.state(w.id)?.let { it.balance?.total == 0L && it.error == null && !it.syncing } == true }
     }
 
+    // regression: 04c2363 fix(onchain): give each wallet its own connection, with a timeout
+    // Every wallet on a chain shared one BDK connection: two syncs at once could leave one waiting forever.
+    @Test fun regression_04c2363_aWalletSyncsWhileAnotherWaitsForItsAnswer() = runBlocking {
+        val scanning = CountDownLatch(1)
+        val first = java.util.concurrent.atomic.AtomicBoolean(true)
+        // Only the first wallet's connection stops answering.
+        server.before = { method, _ -> if (method == "blockchain.scripthash.get_history" && first.getAndSet(false)) { scanning.countDown(); held.await(30, TimeUnit.SECONDS) } }
+        val w = seed()
+        val repo = repo()
+        assertTrue(scanning.await(10, TimeUnit.SECONDS))
+        val keys = Descriptors.fromPhrase(words, null, ScriptType.P2WPKH, Chain.MAINNET)
+        val cold = store.add(OnchainWallet(name = "Cold", script = ScriptType.P2WPKH, watch = WatchKind.DESCRIPTOR, source = keys.external, descriptors = keys))
+        until("the other wallet synced") { repo.state(cold.id)?.balance?.total == 100_000L }
+        assertTrue(repo.state(w.id)!!.syncing)
+    }
+
+    // regression: 04c2363 fix(onchain): give each wallet its own connection, with a timeout
+    // A server that stopped answering held the wallet's sync, and any send after it, until the app was restarted.
+    @Test fun regression_04c2363_aServerThatStopsAnsweringIsGivenUpOnAndTriedAgain() = runBlocking {
+        server.before = { method, _ -> if (method == "blockchain.scripthash.get_history") held.await(30, TimeUnit.SECONDS) }
+        val w = seed()
+        val repo = OnchainRepository(context, store, scope, OkHttpClient(), answerSeconds = 1u).also { shown = it; it.start() }
+        until("gave up") { repo.state(w.id)?.let { it.error != null && !it.syncing } == true }
+        server.before = { _, _ -> }
+        held.countDown()
+        until("synced") { repo.state(w.id)?.let { it.balance?.total == 100_000L && it.error == null } == true }
+    }
+
     // regression: e7cc309 fix(onchain): date a watched address's transactions by their block
     // Every transaction of a watched address was dated when it was last synced.
     @Test fun regression_e7cc309_aWatchedAddressDatesItsTransactionsByTheirBlock() = runBlocking {
