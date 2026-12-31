@@ -150,7 +150,11 @@ class OnchainException(val reason: Reason) : Exception(reason.name) {
  * kept current through one [Electrum] subscription socket per chain. A changed scripthash status syncs that wallet
  * (a full scan when it was a look-ahead address); nothing polls. Seed phrases are decrypted only to sign.
  */
-class OnchainRepository(context: Context, private val store: OnchainStore, private val scope: CoroutineScope, private val http: OkHttpClient) {
+class OnchainRepository(
+    context: Context, private val store: OnchainStore, private val scope: CoroutineScope, private val http: OkHttpClient,
+    /** How long a wallet's server may go without answering, in seconds: tests shorten it. */
+    private val answerSeconds: UByte = 30u,
+) {
     private val dir = File(context.filesDir, "onchain").apply { mkdirs() }
     private val cache = context.getSharedPreferences("onchain-cache", Context.MODE_PRIVATE)
 
@@ -167,6 +171,8 @@ class OnchainRepository(context: Context, private val store: OnchainStore, priva
         val lock = Mutex()
         var bdk: Wallet? = null
         var persister: Persister? = null
+        /** This wallet's own BDK connection and the server it goes to. Only used holding [lock]. */
+        var client: Pair<String, ElectrumClient>? = null
         /** scripthash → is a look-ahead (unrevealed) script. */
         @Volatile var hashes: Map<String, Boolean> = emptyMap()
         val incoming = ConcurrentHashMap<String, String>() // "": the history was cleared (a ConcurrentHashMap holds no nulls)
@@ -184,7 +190,6 @@ class OnchainRepository(context: Context, private val store: OnchainStore, priva
 
     private val handles = ConcurrentHashMap<String, Handle>()
     private val electrums = ConcurrentHashMap<Chain, Electrum>()
-    private val clients = ConcurrentHashMap<Chain, ElectrumClient>()
     /** Last synced status per scripthash, per chain: unchanged ones need no sync on reconnect. */
     private val seen = ConcurrentHashMap<String, String>()
     private val reconcile = Mutex()
@@ -256,7 +261,6 @@ class OnchainRepository(context: Context, private val store: OnchainStore, priva
     /** The server changed: a new connection; every wallet on the chain re-syncs against it. */
     private fun restart(chain: Chain) {
         electrums.remove(chain)?.stop()
-        clients.remove(chain)?.close()
         handles.values.filter { it.w.chain == chain }.forEach { h -> h.hashes.keys.forEach(seen::remove); if (h.retry?.isActive == true) schedule(h) }
         electrum(chain)
     }
@@ -280,7 +284,7 @@ class OnchainRepository(context: Context, private val store: OnchainStore, priva
     private suspend fun drop(h: Handle) = h.lock.withLock {
         h.job?.cancel(); h.retry?.cancel()
         h.hashes.keys.forEach(seen::remove)
-        h.bdk?.close(); h.persister?.close()
+        h.bdk?.close(); h.persister?.close(); disconnect(h)
         dir.listFiles { f -> f.name.startsWith(h.w.id) }?.forEach { it.delete() }
         cache.edit().remove("bal:${h.w.id}").apply()
         _states.update { it - h.w.id }
@@ -353,11 +357,19 @@ class OnchainRepository(context: Context, private val store: OnchainStore, priva
     /** Re-reads a wallet now (pull to refresh). */
     suspend fun refresh(id: String) { handles[id]?.let { sync(it) } ?: silent.refresh(id) }
 
-    private fun client(chain: Chain): ElectrumClient = clients.getOrPut(chain) {
-        val url = store.electrum(chain).value
+    /**
+     * [h]'s connection, a new one if the server changed. One per wallet: two calls at once on the same [ElectrumClient]
+     * can leave one waiting forever for an answer. The timeout covers a server that stops answering.
+     */
+    private fun client(h: Handle): ElectrumClient {
+        val url = store.electrum(h.w.chain).value
+        h.client?.let { (at, client) -> if (at == url) return client }
+        disconnect(h)
         if (Electrum.parse(url).first == "tcp" && !BuildConfig.DEBUG) throw OnchainException(OnchainException.Reason.NOT_READY)
-        ElectrumClient(url)
+        return ElectrumClient(url, timeout = answerSeconds).also { h.client = url to it }
     }
+
+    private fun disconnect(h: Handle) { h.client?.second?.close(); h.client = null }
 
     private suspend fun sync(h: Handle) = withContext(Dispatchers.IO) {
         h.lock.withLock {
@@ -374,7 +386,7 @@ class OnchainRepository(context: Context, private val store: OnchainStore, priva
                 val bdk = h.bdk
                 if (bdk == null) syncAddress(h) else {
                     val now = (System.currentTimeMillis() / 1000).toULong()
-                    val c = client(w.chain)
+                    val c = client(h)
                     val update = if (full) c.fullScan(bdk.startFullScanAt(now).build(), GAP.toULong(), BATCH, true)
                     else c.sync(bdk.startSyncWithRevealedSpksAt(now).build(), BATCH, true)
                     bdk.applyUpdate(update)
@@ -394,7 +406,7 @@ class OnchainRepository(context: Context, private val store: OnchainStore, priva
                 setState(w.id) { it.copy(syncing = false, error = null) }
             } catch (e: Exception) {
                 if (full) h.full = true
-                clients.remove(w.chain)?.close()
+                disconnect(h)
                 Trail.add("onchain", "sync failed: ${e.javaClass.simpleName}")
                 setState(w.id) { it.copy(syncing = false, error = e.javaClass.simpleName) }
                 // Nothing else would: a wallet that didn't change gets no status, not even when the server reconnects.
@@ -739,8 +751,8 @@ class OnchainRepository(context: Context, private val store: OnchainStore, priva
         if (psbt.input().any { it.finalScriptWitness == null && it.finalScriptSig == null } && !bdk.finalizePsbt(psbt)) throw OnchainException(OnchainException.Reason.NO_KEY)
         val tx = psbt.extractTx()
         val txid = tx.computeTxid().toString()
-        try { client(h.w.chain).transactionBroadcast(tx) } catch (e: Exception) {
-            clients.remove(h.w.chain)?.close()
+        try { client(h).transactionBroadcast(tx) } catch (e: Exception) {
+            disconnect(h)
             // The answer may be what was lost, not the transaction.
             if (!electrum(h.w.chain).also { if (!running) it.start() }.knows(txid)) throw e
         }
